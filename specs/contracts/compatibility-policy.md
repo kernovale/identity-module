@@ -1,0 +1,6 @@
+# Compatibility and Contract Governance (API-004)
+One source of truth per responsibility: Feature specs behavior, accepted ADR architecture, Core public interfaces TypeScript, OpenAPI HTTP, Error Catalog semantics, versioned SQL persistence, tests verification. Conflicts require explicit owner decision. V1 packages fixed version together, HTTP v1 independent.
+
+OpenAPI 3.1 series; draft pins 3.1.2 as a candidate. Validate and freeze exact DTO/status/security profile variants before building each slice. OpenAPI does not prove implementation behavior; run HTTP and packaged consumer contract tests. Breaking review for field removal/type change, new required field, enum expansion affecting exhaustive clients, changed auth result/security semantics, public export or schema migration. Add endpoints/optional fields only if compatible. Public error codes stable. Do not expose Prisma generated types publicly. Security fixes may intentionally break clients only with reviewed version/upgrade notice. Release docs identify supported Runtime/DB, migration order and known limitations.
+
+Acceptance: API spec valid and matches observed responses for each profile; compile isolated consumer with package export map; no deep imports; error/transport/authentication challenge negative paths; compatibility review on public change. Exact wire details not frozen until M0/M1 review.

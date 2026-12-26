@@ -1,0 +1,3131 @@
+openapi: 3.1.2
+info:
+  title: Kernovale Identity Module V1 API
+  version: 1.0.0-design.1
+  description: Design baseline route catalog and candidate wire DTO/headers. Not implemented
+    or frozen. Server policies select transport; see specs/contracts/http-api-contract.md.
+    Shape/variant review required M0/M1.
+servers:
+- url: /api/v1/identity
+  description: Reference mount path; Host configurable
+paths:
+  /auth/register:
+    post:
+      operationId: register
+      summary: Submit registration
+      tags:
+      - auth
+      security: &id001 []
+      x-requirement: AUTH-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '202':
+          description: Generic accepted response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/login:
+    post:
+      operationId: login
+      summary: Primary password authentication
+      tags:
+      - auth
+      security: *id001
+      x-requirement: AUTH-002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/email-verification/confirm:
+    post:
+      operationId: verifyEmail
+      summary: Confirm email ownership; no automatic login
+      tags:
+      - auth
+      security: *id001
+      x-requirement: EMAIL-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailProof'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/email-verification/resend:
+    post:
+      operationId: resendVerification
+      summary: Request verification notification
+      tags:
+      - auth
+      security: *id001
+      x-requirement: EMAIL-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '202':
+          description: Generic accepted response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/password-reset/request:
+    post:
+      operationId: requestPasswordReset
+      summary: Request password reset
+      tags:
+      - auth
+      security: *id001
+      x-requirement: PWD-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailRequest'
+      responses:
+        '202':
+          description: Generic accepted response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Accepted'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Confirm password reset
+      tags:
+      - auth
+      security: *id001
+      x-requirement: PWD-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordReset'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/google/start:
+    post:
+      operationId: startGoogle
+      summary: Start Google login transaction
+      tags:
+      - auth
+      security: *id001
+      x-requirement: OIDC-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleStart'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleStartResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/google/callback:
+    get:
+      operationId: googleCallback
+      summary: OIDC protocol callback; no tokens in redirect URL
+      tags:
+      - auth
+      security: *id001
+      x-requirement: OIDC-004
+      parameters:
+      - name: code
+        in: query
+        schema:
+          type: string
+      - name: state
+        in: query
+        schema:
+          type: string
+      - name: error
+        in: query
+        schema:
+          type: string
+      responses:
+        '303':
+          description: Redirect to allowlisted destination
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /auth/continuation:
+    post:
+      operationId: continueAuth
+      summary: Continue restricted browser workflow
+      tags:
+      - auth
+      security: &id002
+      - {}
+      - workflowCookie: []
+      x-requirement: AUTH-003
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Continuation'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                oneOf:
+                - $ref: '#/components/schemas/AuthenticationResult'
+                - $ref: '#/components/schemas/ReauthConfirmation'
+                description: Constrain by server-stored OIDC transaction intent; do
+                  not substitute login and reauth or link outcomes.
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/account-linking/confirm:
+    post:
+      operationId: confirmLinking
+      summary: Prove existing account and required MFA
+      tags:
+      - auth
+      security: *id002
+      x-requirement: OIDC-002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkingProof'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/mfa/totp/verify:
+    post:
+      operationId: verifyTotp
+      summary: Verify login TOTP challenge
+      tags:
+      - auth
+      security: *id002
+      x-requirement: MFA-002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpProof'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/mfa/recovery/verify:
+    post:
+      operationId: verifyRecovery
+      summary: Enter restricted recovery after primary proof
+      tags:
+      - auth
+      security: *id002
+      x-requirement: MFA-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecoveryProof'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/mfa/enrollment/start:
+    post:
+      operationId: startEnrollment
+      summary: Restricted MFA enrollment or recovery setup
+      tags:
+      - auth
+      security: *id002
+      x-requirement: MFA-001
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Continuation'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetup'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/mfa/enrollment/confirm:
+    post:
+      operationId: confirmEnrollment
+      summary: Confirm new authenticator and finalize policy
+      tags:
+      - auth
+      security: *id002
+      x-requirement: MFA-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnrollmentResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-mandatory-workflow-proof: Bound restricted body token or protected workflow
+        cookie; not anonymous authority.
+  /auth/email-change/cancel:
+    post:
+      operationId: cancelEmailChangeWithToken
+      summary: Cancel exact change request via scoped mail token
+      tags:
+      - auth
+      security: *id001
+      x-requirement: EMAIL-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LinkProof'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+  /me:
+    get:
+      operationId: getMe
+      summary: Read current account
+      tags:
+      - me
+      security: &id003
+      - &id008
+        bearerAuth: []
+      - &id009
+        bffSession: []
+      x-requirement: ACC-003
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/profile:
+    patch:
+      operationId: updateProfile
+      summary: Update allowlisted profile
+      tags:
+      - me
+      security: *id003
+      x-requirement: ACC-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfilePatch'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/deletion:
+    post:
+      operationId: deleteMe
+      summary: Delete current account
+      tags:
+      - me
+      security: &id004
+      - bearerAuth: []
+        reauthGrant: []
+      - bffSession: []
+        reauthGrant: []
+      x-requirement: ACC-004
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/password/set:
+    post:
+      operationId: setPassword
+      summary: Set password for eligible Google-only account
+      tags:
+      - me
+      security: *id004
+      x-requirement: PWD-004
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPassword'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/password/change:
+    post:
+      operationId: changePassword
+      summary: Change password
+      tags:
+      - me
+      security: *id004
+      x-requirement: PWD-004
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewPassword'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/email-change:
+    post:
+      operationId: requestEmailChange
+      summary: Reserve new email after reauthentication
+      tags:
+      - me
+      security: *id004
+      x-requirement: EMAIL-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChange'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+    get:
+      operationId: getEmailChange
+      summary: Read own change request
+      tags:
+      - me
+      security: *id003
+      x-requirement: EMAIL-003
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/email-change/confirm:
+    post:
+      operationId: confirmEmailChange
+      summary: Verify proposed email, begin cooling period
+      tags:
+      - me
+      security: *id003
+      x-requirement: EMAIL-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmailChangeProof'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmailChangeView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/email-change/cancel:
+    post:
+      operationId: cancelEmailChange
+      summary: Cancel own pending change
+      tags:
+      - me
+      security: *id003
+      x-requirement: EMAIL-003
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/external-identities/google/link:
+    post:
+      operationId: linkGoogle
+      summary: Start authenticated linking intent
+      tags:
+      - me
+      security: *id004
+      x-requirement: OIDC-003
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GoogleStart'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GoogleStartResult'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/external-identities/google:
+    delete:
+      operationId: unlinkGoogle
+      summary: Unlink Google if usable primary method remains
+      tags:
+      - me
+      security: *id004
+      x-requirement: OIDC-003
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/mfa:
+    get:
+      operationId: getMfa
+      summary: Read own MFA status
+      tags:
+      - me
+      security: *id003
+      x-requirement: MFA-004
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaStatus'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/mfa/totp/setup:
+    post:
+      operationId: setupMyTotp
+      summary: Create pending setup
+      tags:
+      - me
+      security: *id004
+      x-requirement: MFA-004
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetup'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/mfa/totp/confirm:
+    post:
+      operationId: confirmMyTotp
+      summary: Commit new or replacement TOTP
+      tags:
+      - me
+      security: *id004
+      x-requirement: MFA-004
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/mfa/totp:
+    delete:
+      operationId: disableTotp
+      summary: Disable only if policy permits
+      tags:
+      - me
+      security: *id004
+      x-requirement: MFA-004
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/mfa/recovery-codes/regenerate:
+    post:
+      operationId: regenerateRecovery
+      summary: Regenerate codes once; revoke old
+      tags:
+      - me
+      security: *id004
+      x-requirement: MFA-004
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/reauthentication/start:
+    post:
+      operationId: startReauth
+      summary: Initiate proof for purpose and target
+      tags:
+      - me
+      security: *id003
+      x-requirement: REAUTH-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReauthStart'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthChallenge'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/reauthentication/confirm:
+    post:
+      operationId: confirmReauth
+      summary: Replace session and issue one-time grant
+      tags:
+      - me
+      security: *id003
+      x-requirement: REAUTH-001
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReauthConfirm'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReauthConfirmation'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /me/permissions:
+    get:
+      operationId: getMyPermissions
+      summary: Read effective permissions, not authority for backend
+      tags:
+      - me
+      security: *id003
+      x-requirement: AUTHZ-001
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionSet'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /sessions/refresh:
+    post:
+      operationId: refresh
+      summary: Strict refresh rotation
+      tags:
+      - sessions
+      security:
+      - &id005 {}
+      - &id006
+        refreshCookie: []
+      - &id007
+        bffSession: []
+      x-requirement: SES-003
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CredentialDelivery'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+      x-transport-proof: Native needs valid body refresh (logout may use current access);
+        direct browser uses cookie + CSRF; BFF invokes on trusted server. Idempotent
+        logout returns 204 even if already terminal.
+  /sessions/logout:
+    post:
+      operationId: logout
+      summary: Idempotent logout current session
+      tags:
+      - sessions
+      security:
+      - *id005
+      - *id006
+      - *id007
+      - *id008
+      - *id009
+      x-requirement: SES-004
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+      x-transport-proof: Native needs valid body refresh (logout may use current access);
+        direct browser uses cookie + CSRF; BFF invokes on trusted server. Idempotent
+        logout returns 204 even if already terminal.
+  /sessions/logout-all:
+    post:
+      operationId: logoutAll
+      summary: Revoke all current account sessions
+      tags:
+      - sessions
+      security: *id004
+      x-requirement: SES-004
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /sessions/current:
+    get:
+      operationId: currentSession
+      summary: Read current session
+      tags:
+      - sessions
+      security: *id003
+      x-requirement: SES-004
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /sessions:
+    get:
+      operationId: listSessions
+      summary: List own sessions
+      tags:
+      - sessions
+      security: *id003
+      x-requirement: SES-004
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /sessions/{sessionId}:
+    delete:
+      operationId: revokeOwnSession
+      summary: Revoke owned session
+      tags:
+      - sessions
+      security: *id004
+      x-requirement: SES-004
+      parameters:
+      - name: sessionId
+        in: path
+        required: true
+        schema: &id011
+          type: string
+          format: uuid
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts:
+    get:
+      operationId: adminListAccounts
+      summary: List accounts
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-003
+      x-required-permission: identity.account.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - PENDING_VERIFICATION
+          - ACTIVE
+          - SUSPENDED
+          - DELETED
+      - name: email
+        in: query
+        schema: &id012
+          type: string
+          format: email
+          maxLength: 254
+      - name: createdFrom
+        in: query
+        schema: &id010
+          type: string
+          format: date-time
+      - name: createdTo
+        in: query
+        schema: *id010
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountPage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}:
+    get:
+      operationId: adminGetAccount
+      summary: Read authorized account
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-002
+      x-required-permission: identity.account.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminAccountView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}/suspend:
+    post:
+      operationId: adminSuspend
+      summary: Suspend account
+      tags:
+      - admin
+      security: *id004
+      x-requirement: ADMIN-002
+      x-required-permission: identity.account.suspend
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}/restore:
+    post:
+      operationId: adminRestore
+      summary: Restore account
+      tags:
+      - admin
+      security: *id004
+      x-requirement: ADMIN-002
+      x-required-permission: identity.account.restore
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}/sessions:
+    get:
+      operationId: adminListSessions
+      summary: List target sessions
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-002
+      x-required-permission: identity.session.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - REVOKED
+          - EXPIRED
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionPage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}/sessions/{sessionId}:
+    delete:
+      operationId: adminRevokeSession
+      summary: Revoke target session
+      tags:
+      - admin
+      security: *id004
+      x-requirement: ADMIN-002
+      x-required-permission: identity.session.revoke
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      - name: sessionId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/accounts/{accountId}/roles/{roleId}:
+    put:
+      operationId: adminAssignRole
+      summary: Assign delegable role
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.assign
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+    delete:
+      operationId: adminRevokeRole
+      summary: Revoke delegable role
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.revoke
+      x-admin-mfa-required: true
+      parameters:
+      - name: accountId
+        in: path
+        required: true
+        schema: *id011
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/roles:
+    get:
+      operationId: listRoles
+      summary: List roles
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-003
+      x-required-permission: identity.role.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: type
+        in: query
+        schema:
+          type: string
+          enum:
+          - SYSTEM
+          - CUSTOM
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - ACTIVE
+          - RETIRED
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RolePage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+    post:
+      operationId: createRole
+      summary: Create permitted custom role
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.create
+      x-admin-mfa-required: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleView'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/roles/{roleId}:
+    get:
+      operationId: getRole
+      summary: Read role
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-002
+      x-required-permission: identity.role.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+    patch:
+      operationId: updateRole
+      summary: Update custom role
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.update
+      x-admin-mfa-required: true
+      parameters:
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RolePatch'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/roles/{roleId}/retire:
+    post:
+      operationId: retireRole
+      summary: Retire allowed role
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.retire
+      x-admin-mfa-required: true
+      parameters:
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      responses:
+        '204':
+          description: No content
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/roles/{roleId}/permissions:
+    put:
+      operationId: updateRolePermissions
+      summary: Replace permitted permission set
+      tags:
+      - admin
+      security: *id004
+      x-requirement: AUTHZ-003
+      x-required-permission: identity.role.permissions.update
+      x-admin-mfa-required: true
+      parameters:
+      - name: roleId
+        in: path
+        required: true
+        schema: *id011
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PermissionSet'
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoleView'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/permissions:
+    get:
+      operationId: listPermissions
+      summary: Read deployed catalog
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-003
+      x-required-permission: identity.permission.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PermissionPage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+  /admin/security-events:
+    get:
+      operationId: listAuditEvents
+      summary: Read sanitized security events
+      tags:
+      - admin
+      security: *id003
+      x-requirement: ADMIN-003
+      x-required-permission: identity.audit.read
+      x-admin-mfa-required: true
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: eventType
+        in: query
+        schema:
+          type: string
+      - name: accountId
+        in: query
+        schema: *id011
+      - name: from
+        in: query
+        schema: *id010
+      - name: to
+        in: query
+        schema: *id010
+      - name: outcome
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecurityEventPage'
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        '500':
+          $ref: '#/components/responses/Problem500'
+        '503':
+          $ref: '#/components/responses/Problem503'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          $ref: '#/components/responses/Problem409'
+components:
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        traceId:
+          type: string
+      additionalProperties: true
+      required:
+      - type
+      - title
+      - status
+      - code
+      - traceId
+    Accepted:
+      type: object
+      properties:
+        message:
+          type: string
+          example: If eligible, further instructions will be sent.
+      additionalProperties: false
+      required:
+      - message
+    Registration:
+      type: object
+      properties:
+        email: *id012
+        password: &id014
+          type: string
+          minLength: 15
+          maxLength: 128
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+      - email
+      - password
+    Login:
+      type: object
+      properties:
+        email: *id012
+        password:
+          type: string
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+      - email
+      - password
+    EmailRequest:
+      type: object
+      properties:
+        email: *id012
+      additionalProperties: false
+      required:
+      - email
+    LinkProof:
+      type: object
+      properties:
+        proofToken: &id013
+          type: string
+          minLength: 1
+          writeOnly: true
+      additionalProperties: false
+      required:
+      - proofToken
+    EmailProof:
+      oneOf:
+      - type: object
+        properties:
+          proofToken: *id013
+          password:
+            type: string
+            format: password
+            writeOnly: true
+          newPassword: *id014
+          verificationAction:
+            type: string
+            enum:
+            - CONFIRM_EXISTING_CREDENTIAL
+            - RESTART_REGISTRATION
+        additionalProperties: false
+        required:
+        - proofToken
+      - type: object
+        properties:
+          challengeToken: *id013
+          code:
+            type: string
+            pattern: ^[0-9]{6}$
+          password:
+            type: string
+            format: password
+            writeOnly: true
+          newPassword: *id014
+          verificationAction:
+            type: string
+            enum:
+            - CONFIRM_EXISTING_CREDENTIAL
+            - RESTART_REGISTRATION
+        additionalProperties: false
+        required:
+        - challengeToken
+        - code
+      description: Wire fields are candidates. Require original credential proof or
+        safe verified-owner restart before activation; no email-only activation of
+        unknown credentials.
+    PasswordReset:
+      type: object
+      properties:
+        proofToken: *id013
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - proofToken
+      - newPassword
+    NewPassword:
+      type: object
+      properties:
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - newPassword
+    GoogleStart:
+      type: object
+      properties:
+        redirectKey:
+          type: string
+      additionalProperties: false
+      required:
+      - redirectKey
+    GoogleStartResult:
+      type: object
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+      additionalProperties: false
+      required:
+      - authorizationUrl
+    Continuation:
+      type: object
+      properties:
+        challengeToken: *id013
+      additionalProperties: false
+      description: Browser may instead use trusted protected workflow cookie. Not
+        a general session.
+    TotpProof:
+      type: object
+      properties:
+        challengeToken: *id013
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+      additionalProperties: false
+      required:
+      - code
+      description: Challenge token or server-selected protected context required for
+        restricted flow.
+    RecoveryProof:
+      type: object
+      properties:
+        challengeToken: *id013
+        recoveryCode: *id013
+      additionalProperties: false
+      required:
+      - recoveryCode
+    LinkingProof:
+      type: object
+      properties:
+        challengeToken: *id013
+        password:
+          type: string
+          format: password
+          writeOnly: true
+        totpCode:
+          type: string
+          pattern: ^[0-9]{6}$
+      additionalProperties: false
+      description: Candidate proof envelope; OIDC primary continuation and local MFA
+        as required.
+    Challenge:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+          - MFA_TOTP
+          - MFA_ENROLLMENT
+          - MFA_RECOVERY
+          - EMAIL_VERIFICATION
+          - ACCOUNT_LINKING
+        challengeToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required:
+      - type
+      - expiresIn
+      description: Token omitted when protected workflow cookie transports it.
+    CredentialDelivery:
+      oneOf:
+      - type: object
+        properties:
+          transport:
+            const: NATIVE_TOKEN
+          accessToken:
+            type: string
+          refreshToken:
+            type: string
+          expiresIn:
+            type: integer
+        additionalProperties: false
+        required:
+        - transport
+        - accessToken
+        - refreshToken
+        - expiresIn
+      - type: object
+        properties:
+          transport:
+            const: BROWSER_COOKIE
+          accessToken:
+            type: string
+          expiresIn:
+            type: integer
+        additionalProperties: false
+        required:
+        - transport
+        - accessToken
+        - expiresIn
+      - type: object
+        properties:
+          transport:
+            const: WEB_BFF
+        additionalProperties: false
+        required:
+        - transport
+      description: Server-selected mode. BFF browser never receives identity token;
+        direct browser refresh token only protected cookie.
+    AuthenticationResult:
+      oneOf:
+      - type: object
+        properties:
+          kind:
+            const: AUTHENTICATED
+          session:
+            $ref: '#/components/schemas/CredentialDelivery'
+        additionalProperties: false
+        required:
+        - kind
+        - session
+      - type: object
+        properties:
+          kind:
+            const: CHALLENGE_REQUIRED
+          challenge:
+            $ref: '#/components/schemas/Challenge'
+        additionalProperties: false
+        required:
+        - kind
+        - challenge
+      discriminator:
+        propertyName: kind
+    Profile:
+      type: object
+      properties:
+        displayName:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+        avatarUrl:
+          anyOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: 'null'
+      additionalProperties: false
+      required:
+      - displayName
+      - avatarUrl
+    ProfilePatch:
+      type: object
+      properties:
+        displayName:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+        avatarUrl:
+          anyOf:
+          - type: string
+            format: uri
+            maxLength: 2048
+          - type: 'null'
+      additionalProperties: false
+    AccountView:
+      type: object
+      properties:
+        accountId: *id011
+        email: *id012
+        emailVerified:
+          type: boolean
+        profile:
+          $ref: '#/components/schemas/Profile'
+        authenticationMethods:
+          type: object
+          properties:
+            passwordEnabled:
+              type: boolean
+            googleLinked:
+              type: boolean
+            mfaEnabled:
+              type: boolean
+          additionalProperties: false
+          required:
+          - passwordEnabled
+          - googleLinked
+          - mfaEnabled
+        createdAt: *id010
+      additionalProperties: false
+      required:
+      - accountId
+      - email
+      - emailVerified
+      - profile
+      - authenticationMethods
+      - createdAt
+    AdminAccountView:
+      type: object
+      properties:
+        accountId: *id011
+        email:
+          anyOf:
+          - *id012
+          - type: 'null'
+        status:
+          type: string
+          enum:
+          - PENDING_VERIFICATION
+          - ACTIVE
+          - SUSPENDED
+          - DELETED
+        createdAt: *id010
+      additionalProperties: false
+      required:
+      - accountId
+      - status
+      - createdAt
+    EmailChange:
+      type: object
+      properties:
+        newEmail: *id012
+      additionalProperties: false
+      required:
+      - newEmail
+    EmailChangeView:
+      type: object
+      properties:
+        requestId: *id011
+        status:
+          type: string
+          enum:
+          - PENDING
+          - VERIFIED
+          - COMPLETED
+          - CANCELLED
+          - EXPIRED
+        targetEmail: *id012
+        eligibleAt:
+          anyOf:
+          - *id010
+          - type: 'null'
+        expiresAt: *id010
+      additionalProperties: false
+      required:
+      - requestId
+      - status
+      - targetEmail
+      - expiresAt
+    MfaStatus:
+      type: object
+      properties:
+        totpEnabled:
+          type: boolean
+        policy:
+          type: string
+          enum:
+          - DISABLED
+          - OPTIONAL
+          - REQUIRED
+        recoveryCodesRemaining:
+          type: integer
+          minimum: 0
+      additionalProperties: false
+      required:
+      - totpEnabled
+      - policy
+    TotpSetup:
+      type: object
+      properties:
+        setupId: *id011
+        secret:
+          type: string
+        otpauthUri:
+          type: string
+        expiresIn:
+          type: integer
+      additionalProperties: false
+      required:
+      - setupId
+      - secret
+      - otpauthUri
+      - expiresIn
+    TotpConfirm:
+      type: object
+      properties:
+        setupId: *id011
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+        challengeToken: *id013
+      additionalProperties: false
+      required:
+      - setupId
+      - code
+    RecoveryCodes:
+      type: object
+      properties:
+        codes:
+          type: array
+          items:
+            type: string
+          minItems: 10
+          maxItems: 10
+      additionalProperties: false
+      required:
+      - codes
+    RefreshRequest:
+      type: object
+      properties:
+        refreshToken: *id013
+      additionalProperties: false
+      description: Native required; browser cookie and BFF must not send token in
+        browser body.
+    SessionView:
+      type: object
+      properties:
+        sessionId: *id011
+        current:
+          type: boolean
+        deviceName:
+          anyOf:
+          - type: string
+          - type: 'null'
+        createdAt: *id010
+        lastActivityAt: *id010
+        idleExpiresAt: *id010
+        absoluteExpiresAt: *id010
+      additionalProperties: false
+      required:
+      - sessionId
+      - current
+      - deviceName
+      - createdAt
+      - lastActivityAt
+      - idleExpiresAt
+      - absoluteExpiresAt
+    ReauthStart:
+      type: object
+      properties:
+        purpose:
+          type: string
+          enum:
+          - CHANGE_PASSWORD
+          - SET_PASSWORD
+          - CHANGE_EMAIL
+          - LINK_EXTERNAL_IDENTITY
+          - UNLINK_EXTERNAL_IDENTITY
+          - CHANGE_MFA
+          - REGENERATE_RECOVERY_CODES
+          - DELETE_ACCOUNT
+          - REVOKE_SESSION
+          - REVOKE_ALL_SESSIONS
+          - ADMIN_ACCOUNT_MANAGEMENT
+          - ADMIN_ROLE_MANAGEMENT
+        target:
+          type: object
+          description: 'Candidate shape: purpose-specific canonical allowlisted non-secret
+            target payload; reject unknown fields per purpose.'
+        method:
+          type: string
+          enum:
+          - PASSWORD
+          - GOOGLE
+      additionalProperties: false
+      required:
+      - purpose
+      - target
+      - method
+    ReauthConfirm:
+      type: object
+      properties:
+        challengeToken: *id013
+        password:
+          type: string
+          format: password
+          writeOnly: true
+        totpCode:
+          type: string
+          pattern: ^[0-9]{6}$
+      additionalProperties: false
+      description: Candidate multi-stage proof; Google uses OIDC intent.
+    ReauthResult:
+      type: object
+      properties:
+        session:
+          $ref: '#/components/schemas/CredentialDelivery'
+        reauthenticationGrant:
+          type: string
+        expiresIn:
+          type: integer
+          const: 300
+      additionalProperties: false
+      required:
+      - session
+      - reauthenticationGrant
+      - expiresIn
+    RoleView:
+      type: object
+      properties:
+        roleId: *id011
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        type:
+          type: string
+          enum:
+          - SYSTEM
+          - CUSTOM
+        protected:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - RETIRED
+        permissions:
+          type: array
+          items:
+            type: string
+      additionalProperties: false
+      required:
+      - roleId
+      - code
+      - name
+      - type
+      - protected
+      - status
+    RoleCreate:
+      type: object
+      properties:
+        code:
+          type: string
+          pattern: ^[A-Z][A-Z0-9_]*$
+        name:
+          type: string
+        description:
+          type: string
+      additionalProperties: false
+      required:
+      - code
+      - name
+    RolePatch:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+      additionalProperties: false
+    PermissionSet:
+      type: object
+      properties:
+        permissions:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$
+          uniqueItems: true
+      additionalProperties: false
+      required:
+      - permissions
+    PermissionView:
+      type: object
+      properties:
+        permissionId: *id011
+        code:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum:
+          - ACTIVE
+          - RETIRED
+      additionalProperties: false
+      required:
+      - permissionId
+      - code
+      - status
+    SecurityEventView:
+      type: object
+      properties:
+        eventId: *id011
+        eventType:
+          type: string
+        occurredAt: *id010
+        outcome:
+          type: string
+        accountId:
+          anyOf:
+          - *id011
+          - type: 'null'
+        traceId:
+          anyOf:
+          - type: string
+          - type: 'null'
+      additionalProperties: false
+      required:
+      - eventId
+      - eventType
+      - occurredAt
+      - outcome
+    AccountPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminAccountView'
+          maxItems: 100
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      - hasMore
+    SessionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionView'
+          maxItems: 100
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      - hasMore
+    RolePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoleView'
+          maxItems: 100
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      - hasMore
+    PermissionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PermissionView'
+          maxItems: 100
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      - hasMore
+    SecurityEventPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SecurityEventView'
+          maxItems: 100
+        nextCursor:
+          anyOf:
+          - type: string
+          - type: 'null'
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+      - items
+      - nextCursor
+      - hasMore
+    EmailChangeProof:
+      oneOf:
+      - type: object
+        properties:
+          proofToken:
+            type: string
+            writeOnly: true
+        additionalProperties: false
+        required:
+        - proofToken
+      - type: object
+        properties:
+          challengeToken:
+            type: string
+            writeOnly: true
+          code:
+            type: string
+            pattern: ^[0-9]{6}$
+        additionalProperties: false
+        required:
+        - challengeToken
+        - code
+      description: Proof bound to this email change and authenticated account; no
+        password setting.
+    EnrollmentResult:
+      type: object
+      properties:
+        authentication:
+          $ref: '#/components/schemas/AuthenticationResult'
+        newRecoveryCodes:
+          $ref: '#/components/schemas/RecoveryCodes'
+      additionalProperties: false
+      required:
+      - authentication
+      - newRecoveryCodes
+      description: 'Candidate response: issue fresh batch only once on enrollment/recovery
+        completion; never allow full session before required MFA.'
+    ReauthChallenge:
+      type: object
+      properties:
+        challengeToken:
+          type: string
+        stage:
+          type: string
+          enum:
+          - PRIMARY_PROOF
+          - MFA_PROOF
+          - GOOGLE_REDIRECT
+        expiresIn:
+          type: integer
+          minimum: 1
+        authorizationUrl:
+          type: string
+          format: uri
+      additionalProperties: false
+      required:
+      - stage
+      - expiresIn
+      description: Separate restricted reauthentication workflow, no bearer or full
+        session. Google redirect only for Google step; callback continuation contract
+        to be verified.
+    ReauthConfirmation:
+      oneOf:
+      - type: object
+        properties:
+          kind:
+            const: CHALLENGE_REQUIRED
+          challenge:
+            $ref: '#/components/schemas/ReauthChallenge'
+        additionalProperties: false
+        required:
+        - kind
+        - challenge
+      - type: object
+        properties:
+          kind:
+            const: REAUTHENTICATED
+          result:
+            $ref: '#/components/schemas/ReauthResult'
+        additionalProperties: false
+        required:
+        - kind
+        - result
+      discriminator:
+        propertyName: kind
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    bffSession:
+      type: apiKey
+      in: cookie
+      name: identity_bff
+      description: Candidate BFF cookie name; BFF validates server-side
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: identity_refresh
+      description: Candidate direct-browser refresh cookie
+    workflowCookie:
+      type: apiKey
+      in: cookie
+      name: identity_workflow
+      description: Restricted browser workflow, not full session
+    reauthGrant:
+      type: apiKey
+      in: header
+      name: X-Reauthentication-Grant
+      description: Candidate header; one-use purpose-bound grant
+  responses:
+    Problem400:
+      description: Invalid request or generic authentication failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem401:
+      description: Invalid credentials
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+    Problem403:
+      description: Permission or reauthentication denied
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem404:
+      description: Not found or not disclosed
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem409:
+      description: State conflict
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem429:
+      description: Rate limit
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        Retry-After:
+          schema:
+            type: string
+    Problem500:
+      description: Unexpected failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem503:
+      description: Identity unavailable
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+x-design-notes:
+  status: candidate wire schema; approved route/behavior baseline, no implementation
+    claims
+  csrf: Required for cookie-based login, refresh, logout and mutation; verify origin
+    and CSRF token per trusted profile. Never allow caller profile selection. Cookie
+    names and grant header pending freeze.
+  cache: No-store on sensitive responses
+  restricted: Open security item in restricted / native-body operations means proof
+    is in body or selected protected workflow, not anonymous authority. Mandatory
+    proof still enforced.
+  callback: Validate code/state success or provider error; redirect only to trusted
+    destination.
+  reauth: Grant required for sensitive final mutation; setup/confirm lifecycle and
+    OIDC continuation wire delivery need M0/M1 review.
+  recovery: Candidate EnrollmentResult combines authentication outcome and one-time
+    codes; final exact transport and recovery code delivery reviewed before freeze.
