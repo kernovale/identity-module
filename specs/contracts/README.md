@@ -1,0 +1,4 @@
+# Public Contracts
+API-001: [TypeScript application contract](application-contract.md) exposes domain-oriented services and checked principals. API-002: [HTTP contract](http-api-contract.md) defines route groups and server-owned transport. API-003: [error catalog](error-catalog.md) defines stable semantics and public redaction. API-004: [compatibility policy](compatibility-policy.md) governs change/version/verification. [OpenAPI 3.1 draft](../../docs/api/openapi.v1.yaml) describes approved routes with candidate DTO shapes; freeze in M0/M1, generate and test against adapter implementation. Do not generate production stubs blindly from unreviewed DTO details.
+
+Acceptance: real packaged consumer imports only exports; HTTP route/DTO/error contract tests; variant profiles cannot be switched via client input; invalid principal/challenge rejected; missing route declaration default deny; cursor bounds and redaction verified; package/OpenAPI compatibility review on changes.

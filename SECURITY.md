@@ -1,0 +1,4 @@
+# Security Policy
+Identity Module is in planning/initial development and **not production-ready**. No supported stable release exists yet. Please report vulnerabilities privately to the Kernovale repository maintainer via the project's private reporting channel if enabled; if unavailable, request a private contact method without posting exploit details or credentials publicly. The specific security contact/reporting channel must be configured before public release. Do not include real user data, passwords, tokens or key material. Maintainer triages, confirms receipt and coordinates remediation/disclosure; no guaranteed response time at this stage.
+
+See [security architecture](docs/SECURITY.md), [incident response](docs/security/INCIDENT_RESPONSE.md) and [release policy](docs/RELEASE_POLICY.md).
