@@ -1,0 +1,17 @@
+{
+  "name": "@kernovale/identity-example-nestjs",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@kernovale/identity-core": "workspace:*",
+    "@kernovale/identity-prisma": "workspace:*",
+    "@kernovale/identity-node": "workspace:*",
+    "@kernovale/identity-nestjs": "workspace:*"
+  }
+}

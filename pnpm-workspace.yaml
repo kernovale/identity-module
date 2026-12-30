@@ -1,0 +1,7 @@
+packages:
+  - "packages/*"
+  - "examples/*"
+
+sharedWorkspaceLockfile: true
+linkWorkspacePackages: false
+saveExact: true
