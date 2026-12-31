@@ -1,0 +1,37 @@
+date: 2026-12-31T19:45:22Z
+node: v24.24.0, platform: Darwin arm64
+postgres: 18.7 (postgres:18-bookworm container)
+sources: 6ea1e038dfe585fd (sha256 over file hashes, evidence excluded)
+ ✓ tests/migrations.test.ts > clean and upgrade migration > runs on PostgreSQL 18
+ ✓ tests/migrations.test.ts > clean and upgrade migration > deploys identity next to an existing product without touching it
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > reads and writes identity tables
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > rolls back an interactive transaction
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > keeps the default namespace pointed at the product, so raw SQL must be qualified
+ ✓ tests/migrations.test.ts > clean and upgrade migration > creates the 22 designed tables and no triggers or routines
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > returns every history row through the corrected relation
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: CREATE TABLE identity.x (id int)
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: ALTER TABLE identity.accounts ADD COLUMN x int
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DROP TABLE identity.accounts
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: TRUNCATE identity.accounts CASCADE
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: SELECT * FROM identity._prisma_migrations
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: UPDATE identity.security_events SET outcome = 'SUCCESS'
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.security_events
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: SELECT * FROM public.goals
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: CREATE TABLE public.x (id int)
+ ✓ tests/runtime.test.ts > privileges > migrator cannot run: SELECT * FROM public.goals
+ ✓ tests/runtime.test.ts > privileges > migrator cannot run: CREATE TABLE public.x (id int)
+ ✓ tests/runtime.test.ts > privileges > product cannot run: SELECT * FROM identity.accounts
+ ✓ tests/runtime.test.ts > privileges > product cannot run: CREATE TABLE identity.x (id int)
+ ✓ tests/migrations.test.ts > clean and upgrade migration > reports each history as up to date independently
+ ✓ tests/migrations.test.ts > clean and upgrade migration > is a no-op when repeated
+ ✓ tests/migrations.test.ts > clean and upgrade migration > upgrades populated tables, keeps the data and leaves the product alone
+ ✓ tests/migrations.test.ts > failure and concurrency > lets several pipelines deploy at once and applies each migration once
+ ✓ tests/migrations.test.ts > failure and concurrency > rolls back a failing migration, blocks later deploys, and recovers explicitly
+ ✓ tests/migrations.test.ts > KNOWN HAZARD: without BEGIN and COMMIT a failing migration stays half applied
+ ✓ tests/migrations.test.ts > every shipped migration wraps itself in one transaction
+ ✓ tests/migrations.test.ts > drift and shadow database > replays the history in a shadow database without superuser rights or product noise
+ ✓ tests/migrations.test.ts > drift and shadow database > keeps the committed Prisma schema equal to the SQL
+ ✓ tests/migrations.test.ts > drift and shadow database > detects a dropped partial unique index
+ ✓ tests/migrations.test.ts > drift and shadow database > KNOWN GAP: Prisma misses a dropped CHECK, the catalog fingerprint does not
+ ✓ tests/migrations.test.ts > KNOWN GAP: deploy accepts an edited, already applied migration without a warning
+      Tests  32 passed (32)

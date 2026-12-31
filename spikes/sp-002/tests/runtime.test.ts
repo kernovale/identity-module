@@ -1,0 +1,80 @@
+import { randomUUID } from "node:crypto";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PrismaClient } from "../identity/generated/client.ts";
+import { createTestDatabase, deployIdentity, deployProduct, type TestDatabase } from "../support/db.ts";
+
+let db: TestDatabase;
+let client: PrismaClient;
+const NOW = new Date("2027-01-01T00:00:00Z");
+beforeAll(async () => {
+  db = await createTestDatabase();
+  await deployProduct(db);
+  await deployIdentity(db);
+  // No schema option on purpose: qualified models must not depend on search_path.
+  client = new PrismaClient({ adapter: new PrismaPg({ connectionString: db.url("runtime") }) });
+});
+afterAll(async () => {
+  await client.$disconnect();
+  await db.drop();
+});
+
+const account = (account_id: string) => ({ account_id, status: "ACTIVE", created_at: NOW, updated_at: NOW });
+
+describe("runtime client with the least-privilege role", () => {
+  it("reads and writes identity tables", async () => {
+    const id = randomUUID();
+    await client.accounts.create({ data: account(id) });
+    expect(await client.accounts.findUnique({ where: { account_id: id } })).toMatchObject({ status: "ACTIVE", security_version: 1 });
+  });
+
+  it("rolls back an interactive transaction", async () => {
+    const id = randomUUID();
+    await expect(client.$transaction(async (tx) => {
+      await tx.accounts.create({ data: account(id) });
+      throw new Error("abort");
+    })).rejects.toThrow("abort");
+    expect(await client.accounts.findUnique({ where: { account_id: id } })).toBeNull();
+  });
+
+  it("keeps the default namespace pointed at the product, so raw SQL must be qualified", async () => {
+    await expect(client.$queryRaw`SELECT 1 FROM accounts`).rejects.toMatchObject({ code: "P2010" });
+    await expect(client.$queryRaw`SELECT 1 FROM identity.accounts`).resolves.toBeDefined();
+  });
+
+  it("returns every history row through the corrected relation", async () => {
+    const accountId = randomUUID();
+    const sessionId = randomUUID();
+    const first = randomUUID();
+    await client.accounts.create({ data: account(accountId) });
+    await client.sessions.create({ data: {
+      session_id: sessionId, account_id: accountId, security_version: 1, primary_method: "PASSWORD", created_at: NOW,
+      last_activity_at: NOW, idle_timeout_seconds: 1800, idle_expires_at: new Date(+NOW + 1.8e6), absolute_expires_at: new Date(+NOW + 8.64e7) } });
+    await client.refresh_tokens.create({ data: { refresh_token_id: first, session_id: sessionId, token_digest: new Uint8Array(32).fill(1), issued_at: NOW, consumed_at: NOW } });
+    await client.refresh_tokens.create({ data: { refresh_token_id: randomUUID(), session_id: sessionId, previous_token_id: first, token_digest: new Uint8Array(32).fill(2), issued_at: NOW } });
+    expect(await client.refresh_tokens.count({ where: { session_id: sessionId } })).toBe(2);
+    const loaded = await client.sessions.findUnique({ where: { session_id: sessionId }, include: { refresh_tokens: true } });
+    expect(loaded?.refresh_tokens).toHaveLength(2);
+  });
+});
+
+describe("privileges", () => {
+  const denied = { code: "42501" };
+  it.each([
+    ["runtime", "CREATE TABLE identity.x (id int)"],
+    ["runtime", "ALTER TABLE identity.accounts ADD COLUMN x int"],
+    ["runtime", "DROP TABLE identity.accounts"],
+    ["runtime", "TRUNCATE identity.accounts CASCADE"],
+    ["runtime", "SELECT * FROM identity._prisma_migrations"],
+    ["runtime", "UPDATE identity.security_events SET outcome = 'SUCCESS'"],
+    ["runtime", "DELETE FROM identity.security_events"],
+    ["runtime", "SELECT * FROM public.goals"],
+    ["runtime", "CREATE TABLE public.x (id int)"],
+    ["migrator", "SELECT * FROM public.goals"],
+    ["migrator", "CREATE TABLE public.x (id int)"],
+    ["product", "SELECT * FROM identity.accounts"],
+    ["product", "CREATE TABLE identity.x (id int)"],
+  ] as const)("%s cannot run: %s", async (role, sql) => {
+    await expect(db.query(role, sql)).rejects.toMatchObject(denied);
+  });
+});

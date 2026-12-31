@@ -1,0 +1,20 @@
+# Workspace for the M1 Phase B spikes. SP-001 keeps its own workspace and lockfile.
+packages:
+  - "sp-002"
+  - "sp-003"
+  - "sp-004"
+  - "sp-005"
+
+sharedWorkspaceLockfile: true
+linkWorkspacePackages: false
+saveExact: true
+
+# Patched versions for two advisories in the Prisma CLI tree (see SP-001, SP-002).
+overrides:
+  effect: 3.22.6
+  mysql2: 3.27.0
+
+allowBuilds:
+  "@prisma/engines": false
+  prisma: false
+  argon2: false
