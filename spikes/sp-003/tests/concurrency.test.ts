@@ -30,8 +30,11 @@ beforeAll(async () => {
   replicaB = make();
 });
 afterAll(async () => {
-  await Promise.all([replicaA.$disconnect(), replicaB.$disconnect()]);
-  await db.drop();
+  try {
+    await Promise.all([replicaA.$disconnect(), replicaB.$disconnect()]);
+  } finally {
+    await db.drop();
+  }
 });
 
 /** Holds an account row lock on a raw connection until released. */
@@ -274,6 +277,19 @@ describe("counters", () => {
     expect(await recordPasswordFailure(replicaA, account, later(900_000))).toEqual({ kind: "COUNTED", count: 1 });
   });
 
+  it("reads the lockout clock after waiting for the lock", async () => {
+    const account = await register(replicaA, email(), NOW);
+    for (let i = 0; i < 4; i++) await recordPasswordFailure(replicaA, account, NOW);
+    let now = later(899_999); // a fifth failure now would lock the account
+    const holder = await holdAccount(account);
+    const pending = recordPasswordFailure(replicaA, account, () => now);
+    await waitForWaiters(1);
+    now = later(900_000);
+    await holder.query("COMMIT");
+    await holder.end();
+    expect(await pending).toEqual({ kind: "COUNTED", count: 1 });
+  });
+
   it("escalates 1, 2, 4, 8, 15 minutes and caps there", async () => {
     const account = await register(replicaA, email(), NOW);
     let now = NOW;
@@ -381,18 +397,24 @@ describe("lock order", () => {
     });
   });
 
-  it("refuses protected and retired roles, and records each change", async () => {
-    const admin = async (sql: string) => (await db.query("admin", sql)).rows[0].id as string;
-    const assign = await admin(`INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'identity.role.assign', 'ACTIVE', null, now(), now()) ON CONFLICT (code) DO UPDATE SET status = 'ACTIVE' RETURNING permission_id AS id`);
+  const adminId = async (sql: string) => (await db.query("admin", sql)).rows[0].id as string;
+  const permissionId = (code: string) => adminId(`INSERT INTO identity.permissions VALUES (gen_random_uuid(), '${code}', 'ACTIVE', null, now(), now()) ON CONFLICT (code) DO UPDATE SET status = 'ACTIVE' RETURNING permission_id AS id`);
+
+  it("refuses protected and retired roles and suspended targets, and records each change", async () => {
+    const admin = adminId;
+    const [assign, suspend] = [await permissionId("identity.role.assign"), await permissionId("identity.account.suspend")];
     const role = (code: string, type: string, isProtected: boolean, status: string) => admin(`INSERT INTO identity.roles VALUES (gen_random_uuid(), '${code}', '${type}', ${isProtected}, '${status}', 'x', null, now(), now()) RETURNING role_id AS id`);
     const [granter, plain, guarded, retired] = [await role("GRANTER", "SYSTEM", false, "ACTIVE"), await role("PLAIN", "CUSTOM", false, "ACTIVE"), await role("GUARDED", "SYSTEM", true, "ACTIVE"), await role("RETIRED", "CUSTOM", false, "RETIRED")];
-    await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [granter, assign]);
+    await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now()), ($1, $3, now())", [granter, assign, suspend]);
     const [actor, target] = [await register(replicaA, email(), NOW), await register(replicaA, email(), NOW)];
     await db.query("admin", "INSERT INTO identity.account_roles VALUES ($1, $2, now(), null)", [actor, granter]);
     expect(await changeRole(replicaA, actor, target, guarded, "ASSIGN", NOW)).toBe("DENIED");
     expect(await changeRole(replicaA, actor, target, retired, "ASSIGN", NOW)).toBe("DENIED");
     expect(await changeRole(replicaA, actor, target, plain, "ASSIGN", NOW)).toBe("DONE");
     expect(await count("SELECT count(*) AS n FROM identity.security_events WHERE event_type = 'ROLE_ASSIGNED' AND actor_account_id = $1 AND subject_account_id = $2", [actor, target])).toBe(1);
+    expect(await suspendAccount(replicaA, actor, target, NOW)).toBe("DONE");
+    expect(await count("SELECT count(*) AS n FROM identity.security_events WHERE event_type = 'ACCOUNT_SUSPENDED' AND actor_account_id = $1 AND subject_account_id = $2", [actor, target])).toBe(1);
+    expect(await changeRole(replicaA, actor, target, plain, "ASSIGN", NOW)).toBe("DENIED");
   });
 
   it("takes the gate before any account, in every role operation", async () => {
@@ -413,19 +435,34 @@ describe("lock order", () => {
     const before = await count("SELECT deadlocks AS n FROM pg_stat_database WHERE datname = $1", [db.name]);
     const accounts = await times(4, (i) => register(either(i), email(), NOW));
     const pick = (i: number) => accounts[i % 4]!;
+    // Every actor is authorized, so the write paths run too.
+    const role = (code: string) => adminId(`INSERT INTO identity.roles VALUES (gen_random_uuid(), '${code}', 'CUSTOM', false, 'ACTIVE', 'x', null, now(), now()) RETURNING role_id AS id`);
+    const [admins, plain] = [await role("MIX_ADMIN"), await role("MIX_PLAIN")];
+    for (const code of ["identity.role.assign", "identity.role.manage", "identity.account.suspend"]) {
+      await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [admins, await permissionId(code)]);
+    }
+    for (const id of accounts) await db.query("admin", "INSERT INTO identity.account_roles VALUES ($1, $2, now(), null)", [id, admins]);
+    const done = { suspend: 0, assign: 0, revoke: 0, permission: 0 };
+    const tally = (key: keyof typeof done, result: string) => { if (result === "DONE") done[key]++; };
     const failures: unknown[] = [];
     await times(24, async (i) => {
       for (let step = 0; step < 8; step++) {
         const [actor, target] = [pick(i + step), pick(i * 3 + step + 1)];
         try {
-          if ((i + step) % 4 === 0) await suspendAccount(either(i), actor, target, NOW);
-          else if ((i + step) % 4 === 1) await changeRole(either(i), actor, target, randomUUID(), "REVOKE", NOW);
-          else if ((i + step) % 4 === 2) await removeRolePermission(either(i), actor, randomUUID(), randomUUID(), NOW);
+          const operation = (i * 5 + step) % 5;
+          if (operation === 0) {
+            const result = await suspendAccount(either(i), actor, target, NOW);
+            tally("suspend", result);
+            if (result === "DONE") await db.query("runtime", "UPDATE identity.accounts SET status = 'ACTIVE' WHERE account_id = $1", [target]);
+          } else if (operation === 1) tally("assign", await changeRole(either(i), actor, target, plain, "ASSIGN", NOW));
+          else if (operation === 2) tally("revoke", await changeRole(either(i), actor, target, plain, "REVOKE", NOW));
+          else if (operation === 3) tally("permission", await removeRolePermission(either(i), actor, plain, randomUUID(), NOW));
           else await invalidateAccount(either(i), target, "LOGOUT_ALL", NOW);
         } catch (error) { failures.push({ kind: classify(error), state: sqlState(error) }); }
       }
     });
     expect(failures).toEqual([]);
+    expect(Math.min(...Object.values(done))).toBeGreaterThan(0);
     await db.query("admin", "SELECT pg_stat_force_next_flush()");
     expect(await count("SELECT deadlocks AS n FROM pg_stat_database WHERE datname = $1", [db.name])).toBe(before);
   });
@@ -530,11 +567,12 @@ describe("error mapping", () => {
     expect(classify(error)).toBe("UNAVAILABLE");
   });
 
-  it("maps wrong credentials and a missing database to unavailable", async () => {
-    const [badPassword, noDatabase] = [new URL(db.url("runtime")), new URL(db.url("runtime"))];
+  it("maps wrong credentials, a missing database and refused TLS to unavailable", async () => {
+    const [badPassword, noDatabase, noTls] = [new URL(db.url("runtime")), new URL(db.url("runtime")), new URL(db.url("runtime"))];
+    noTls.searchParams.set("sslmode", "require");
     badPassword.password = "wrong";
     noDatabase.pathname = "/spike_missing";
-    for (const url of [badPassword, noDatabase]) {
+    for (const url of [badPassword, noDatabase, noTls]) {
       const client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString() }) });
       expect(await client.accounts.count().catch(classify)).toBe("UNAVAILABLE");
       await client.$disconnect();

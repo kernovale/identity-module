@@ -50,7 +50,7 @@ export function classify(error: unknown): FailureKind {
   if (state?.startsWith("23") || error.code === "P2003" || error.code === "P2004") return "CONFLICT";
   // Deadlock, serialization failure, lock timeout: nothing was committed, safe to retry.
   if (error.code === "P2034" || state === "40P01" || state === "40001" || state === "55P03") return "RETRY";
-  if (["P1000", "P1001", "P1002", "P1003", "P1008", "P1010", "P1017", "P2024", "P2028", "P2037"].includes(error.code)) return "UNAVAILABLE";
+  if (["P1000", "P1001", "P1002", "P1003", "P1008", "P1010", "P1011", "P1017", "P2024", "P2028", "P2037"].includes(error.code)) return "UNAVAILABLE";
   // Connection, resources, operator intervention or timeout, bad credentials, no database, read-only server.
   if (state !== undefined && (/^(08|28|53|57)/.test(state) || state === "3D000" || state === "25006")) return "UNAVAILABLE";
   return "BUG";

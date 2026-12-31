@@ -9,7 +9,7 @@
 | Schema and migration ownership | [SP-002](SP-002.md#proposed-ownership-and-drift-strategy): SQL is authoritative, the Host pipeline runs it, released files are immutable | SP-002 | Before M2 |
 | Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release | SP-002, SP-003 | Before M2 |
 | Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows | SP-003 | Before M2 |
-| Expiry of an email change | One `expires_at`. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
+| Expiry of an email change | One `expires_at` on the request, which is authoritative. The copy on the email claim changes in the same transaction. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
 | KDF limits | [SP-004](SP-004.md#proposed-baseline): 1 or 2 parallel hashes, 8 waiting, 2 s | SP-004 | Before M2 |
 | Password failure window | Fixed window as tested, or sliding. A fixed window can miss five failures across its edge | SP-003 | M3 |
 | Global rate limit | Not measured. Use the SEC-001 budgets plus the KDF limit; set a global number after the M7 load test | None | M7 |
