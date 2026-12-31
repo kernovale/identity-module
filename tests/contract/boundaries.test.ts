@@ -104,6 +104,7 @@ describe("Core lint rules", () => {
     ["require", 'export const a = require("x");', "no-restricted-globals"],
     ["fetch", 'export const a = fetch("x");', "no-restricted-globals"],
     ["Function", 'export const a = Function("return 1");', "no-restricted-globals"],
+    ["Reflect", "export const a = Reflect.ownKeys({});", "no-restricted-globals"],
     ["new Function", 'export const a = new Function("return 1");', "no-new-func"],
     ["an ambient declaration", "declare const process: { env: object }; export const a = process.env;", "no-restricted-syntax"],
     ["dynamic import", "export const a = (name: string) => import(name);", "no-restricted-syntax"],
@@ -111,6 +112,10 @@ describe("Core lint rules", () => {
     ["any", "export const a: any = 1;", "@typescript-eslint/no-explicit-any"],
   ])("rejects %s", async (_name, source, rule) => {
     expect(await rules("packages/identity-core/src/probe.ts", source)).toContain(rule);
+  });
+
+  it("allows a branded type", async () => {
+    expect(await rules("packages/identity-core/src/probe.ts", "declare const brand: unique symbol; export type A = string & { readonly [brand]: true };")).toEqual([]);
   });
 
   it("covers .mts files", async () => {

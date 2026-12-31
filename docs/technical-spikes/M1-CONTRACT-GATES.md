@@ -29,18 +29,29 @@ The [draft](../api/openapi.v1.yaml) is valid OpenAPI 3.1.2 (`@redocly/cli` 2.99.
 | Topic | Problem in the draft | Proposal | Needed |
 |---|---|---|---|
 | Password length | `maxLength: 128` counts characters before NFC, so some valid passwords are rejected | Raise the raw limit to 2048 and check 15–128 in Core | Before M2 |
-| Cookie names | No `__Host-` prefix, which ASVS V3.3.3 requires | `__Host-identity_bff`, `__Host-identity_refresh`, `__Host-identity_workflow`, all with `Path=/` | M3 |
+| Cookie names | No `__Host-` prefix, which ASVS V3.3.3 requires | `__Host-identity_bff`, `__Host-identity_refresh`, `__Host-identity_workflow`, all with `Path=/`. The prefix forces that path, so the browser sends the refresh cookie to every route of the host | M3 |
 | Password change | The body has only the new password. A user with Google linked can reauthenticate with Google, so the current password is never proven, which ASVS V6.2.3 requires | Require password reauthentication for a change when the account has a password | M4 |
 | Unions | Two discriminators point at inline schemas, so code generators cannot use them | Name the variants | M3 |
 | Transport variants | One schema covers all three profiles, and optional fields hide which ones apply | Publish one resolved document per profile | M3 |
-| Refresh errors | Refresh lists 403, 404 and 409, which SES-003 never produces | Keep 400, 401, 429, 500 and 503 | M3 |
-| CSRF | No header is defined | Check `Origin` on every cookie route, and require a custom header `X-Identity-CSRF: 1` | M3 |
+| Refresh errors | Refresh lists 404 and 409, which SES-003 never produces | Keep 400, 401, 403, 429, 500 and 503. 403 is only for a failed CSRF check | M3 |
+| CSRF | The draft asks for an origin check and a token but defines neither | On every cookie route, including login and refresh: require an allowlisted `Origin` and a fixed custom header `X-Identity-CSRF: 1`. Reject a missing `Origin`. Answer 403 with a new code `CSRF_REJECTED`. The header replaces a token: a foreign site cannot send it without a CORS preflight, so this depends on the exact CORS allowlist | M3 |
 | Reauthentication target | `target` is an open object | One closed schema per purpose, as below | M4 |
 | No pending email change | `GET /me/email-change` does not say what "none" looks like | 404 `RESOURCE_NOT_FOUND` | M5 |
 | Browser continuation | The callback result is described in prose only | Callback sets the workflow cookie and answers 303 to the allowlisted page, which calls `POST /auth/continuation` | M5, after SP-006 |
 
 ### Grant target
-Bind a grant to `SHA-256(version, purpose, sorted field names and values)`, each part length-prefixed as in SP-005. Fields are IDs and codes only, never a password. For role permissions, bind the sorted list of codes. SP-005 tested the encoding for HMAC, not this use.
+Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`, each part length-prefixed as in SP-005. Fields are the canonical, non-secret values that define the change, never a password:
+
+| Purpose | Bound fields |
+|---|---|
+| Change email | Normalized new address |
+| Account administration | Target account, action |
+| Role administration | Role or target account, action, sorted permission codes |
+| Revoke session | Session |
+| Link Google | Redirect key |
+| Others | None; the actor's own account is already bound |
+
+Use a keyed digest instead of plain SHA-256, because an email address can be guessed. This needs its own HMAC purpose. SP-005 tested the encoding for HMAC, not this use.
 
 ### Recovery codes at first enrollment
 The draft already returns `newRecoveryCodes` together with the authentication result. Proposal: create the codes, the factor and the session in one transaction, return the codes once with `no-store`, and never offer them again. If the response is lost, the user signs in with TOTP and regenerates them.

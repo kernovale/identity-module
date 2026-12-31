@@ -18,7 +18,7 @@ export default defineConfig(
     rules: {
       "no-restricted-globals": ["error", "process", "Buffer", "global", "globalThis", "require", "fetch", "Function", "Reflect"],
       "no-restricted-syntax": ["error", { selector: "ImportExpression", message: "Core must not import dynamically." },
-        { selector: ":matches(VariableDeclaration, FunctionDeclaration, TSDeclareFunction, ClassDeclaration, TSModuleDeclaration)[declare=true]", message: "Core must not declare ambient names; use a port." }],
+        { selector: ":matches(VariableDeclaration, FunctionDeclaration, TSDeclareFunction, ClassDeclaration, TSModuleDeclaration)[declare=true]:not(:has(TSTypeOperator[operator='unique']))", message: "Core must not declare ambient names; use a port." }],
       "no-eval": "error",
       "no-new-func": "error",
     },
