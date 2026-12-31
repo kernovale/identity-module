@@ -7,7 +7,7 @@
 | Topic | Proposal | Evidence | Needed |
 |---|---|---|---|
 | Schema and migration ownership | [SP-002](SP-002.md#proposed-ownership-and-drift-strategy): SQL is authoritative, the Host pipeline runs it, released files are immutable | SP-002 | Before M2 |
-| Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release | SP-002, SP-003 | Before M2 |
+| Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release. Additions to DATA_MODEL: `target_key_id` on grants, and an email change token takes its address only from the change request | SP-002, SP-003 | Before M2 |
 | Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows | SP-003 | Before M2 |
 | Expiry of an email change | One `expires_at` on the request, which is authoritative. The copy on the email claim changes in the same transaction. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
 | KDF limits | [SP-004](SP-004.md#proposed-baseline): 1 or 2 parallel hashes, 8 waiting, 2 s | SP-004 | Before M2 |
@@ -34,7 +34,7 @@ The [draft](../api/openapi.v1.yaml) is valid OpenAPI 3.1.2 (`@redocly/cli` 2.99.
 | Unions | Two discriminators point at inline schemas, so code generators cannot use them | Name the variants | M3 |
 | Transport variants | One schema covers all three profiles, and optional fields hide which ones apply | Publish one resolved document per profile | M3 |
 | Refresh errors | Refresh lists 404 and 409, which SES-003 never produces | Keep 400, 401, 403, 429, 500 and 503. 403 is only for a failed CSRF check | M3 |
-| CSRF | The draft asks for an origin check and a token but defines neither | On every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that uses or sets a cookie, including login and refresh: require an allowlisted `Origin` and a fixed custom header `X-Identity-CSRF: 1`. Reject a missing `Origin`. Answer 403 with a new code `CSRF_REJECTED`. `GET` is exempt because browsers send no `Origin` there, so `GET` must never change state. The one exception is the Google callback, protected by one-time state, PKCE and the browser-binding cookie. The header replaces a token: a foreign site cannot send it without a CORS preflight, so this depends on the exact CORS allowlist | M3 |
+| CSRF | The draft asks for an origin check and a token but defines neither | On every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that uses or sets a cookie, including login and refresh: require an allowlisted `Origin` and a fixed custom header `X-Identity-CSRF: 1`. Reject a missing `Origin`. Answer 403 with a new code `CSRF_REJECTED`. `GET` is exempt because same-origin `GET` requests and navigations normally carry no `Origin`, so `GET` must never change state. The one exception is the Google callback, protected by one-time state, PKCE and the browser-binding cookie. The header replaces a token: a foreign site cannot send it without a CORS preflight, so this depends on the exact CORS allowlist | M3 |
 | Reauthentication target | `target` is an open object | One closed schema per purpose, as below | M4 |
 | No pending email change | `GET /me/email-change` does not say what "none" looks like | 404 `RESOURCE_NOT_FOUND` | M5 |
 | Browser continuation | The callback result is described in prose only | Callback sets the workflow cookie and answers 303 to the allowlisted page, which calls `POST /auth/continuation` | M5, after SP-006 |
@@ -47,6 +47,9 @@ Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`,
 | Change email | Normalized new address |
 | Revoke own session | Session ID |
 | Link Google | Redirect key |
+| Set up TOTP | Action `SETUP` |
+| Confirm TOTP | Action `CONFIRM`, setup ID |
+| Disable TOTP | Action `DISABLE` |
 | Suspend or restore an account | Action, account ID |
 | Revoke an account's session | Action, account ID, session ID |
 | Assign or remove a role | Action, account ID, role ID |
@@ -57,6 +60,8 @@ Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`,
 | Other self-service operations | None; actor, session and purpose are already bound |
 
 Every value the request can change must be bound. An operation added later needs its own row.
+
+**Open before M4:** the draft asks for a grant on both TOTP setup and confirm. Grants are single use, and reauthentication replaces the session, so the user would prove identity twice and the pending setup must survive the new session. Alternative: only setup takes a grant, and the pending setup authorizes its own confirmation. That changes REAUTH-002, so the maintainer decides.
 
 Use a keyed digest instead of plain SHA-256, because an email address can be guessed. This needs its own HMAC purpose. The grant stores the key ID, so a rotation does not break open grants. SP-005 tested the encoding for HMAC, not this use.
 

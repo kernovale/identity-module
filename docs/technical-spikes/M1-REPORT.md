@@ -24,7 +24,7 @@ The [roadmap](../ROADMAP.md) asks for the following.
 | Root | 33 | Every boundary rule and Core lint restriction reports a violation |
 | SP-001 | 48 checks | Clean install, builds, packages, isolated pnpm and npm consumers |
 | SP-002 | 40 | Migrations, recovery, drift, rights |
-| SP-003 | 57 | Races, lock order, constraints, error mapping |
+| SP-003 | 58 | Races, lock order, constraints, error mapping |
 | SP-004 | 28 | Argon2id, password limits, hashing gate |
 | SP-005 | 76 | Tokens, encryption, digests, rotation |
 
@@ -50,9 +50,10 @@ Recommendations are ours. None is applied to an approved document.
 | 13 | Remaining ASVS gaps | G3, G5 to G12 as recommended in the map | Per gap |
 | 14 | Which process holds the maintenance role that deletes expired data | A scheduled job of the Host with its own credentials | Before M2 |
 | 15 | Permission code characters | Lower case, digits and underscores, as in the OpenAPI draft | Before M2 |
-| 16 | Product role can take the authorization lock and block role changes | Accept: the product is trusted, and only availability is at risk | Before M2 |
-| 17 | Lockout level reset | Reset after a successful login | M3 |
-| 18 | Fixed rate windows allow twice the budget at a boundary | Accept for V1.0 | M3 |
+| 16 | Product role can take the authorization lock and block role changes | Accept, because the product is trusted. The effect is delay, but that includes removing a role or permission. Account suspension does not use this lock | Before M2 |
+| 17 | Lockout level reset | Reset after a completed login, including MFA when required, and after a password reset (PWD-002, PWD-003) | M3 |
+| 18 | Fixed rate windows allow twice the budget at a boundary | Accept for request budgets. Measure the 60-second email resend from the last send instead. Use sliding limits for guessing codes, where 10 attempts could become 20 | Before M2 |
+| 19 | Grant for TOTP setup and confirmation | One of the two options in the contract gates | Before M4 |
 
 ## Independent review
 Three separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
@@ -64,12 +65,15 @@ Three separate Claude sub-agents reviewed in review-only mode. None took part in
 | Second | `c68a6a1` | SP-002, SP-003 | P1 confirmed fixed. No new P0 to P2, eleven P3 |
 | Second | `c68a6a1` | SP-004, SP-005, tooling, ASVS map, gates | No P0 or P1, two P2 and five P3 |
 | Final | `bafbb3f` | All of M1, by a third reviewer | No P0 or P1, five P2 and six P3 |
+| Final, repeated | `22329fe` | The fixes, by the same third reviewer | Earlier findings fixed. No P0 or P1, two P2 and four P3 |
 
 The P1 was a wrong error class: an exhausted connection pool and a connection lost at `COMMIT` were reported as 500 instead of 503. It is fixed and tested, and a lost `COMMIT` is now reported as an unknown outcome.
 
 The two P2 of the second round were in the contract gates: the grant did not bind a new email address, and the CSRF and refresh rows contradicted each other. Both are corrected.
 
-The final review found that the outbox accepted an encrypted payload without nonce or tag, that grants for administration bound too little, that the CSRF rule blocked normal reads, that the cited CI run was outdated, and that some decisions were missing here. All five P2 and six P3 are addressed. The implementer checked these last fixes with tests; no reviewer has seen them yet.
+The final review found that the outbox accepted an encrypted payload without nonce or tag, that grants for administration bound too little, that the CSRF rule blocked normal reads, that the cited CI run was outdated, and that some decisions were missing here. The repeated review confirmed the fixes.
+
+Its two new P2 were also proposals: a grant for setting up TOTP could be used to disable it, and the effect of fixed rate windows was understated. These and the four P3 are corrected. **No reviewer has seen these last corrections.** They change two CHECK constraints, one test and proposal text.
 
 Other changes caused by the review: narrower database rights, a clock read after the lock, key and policy checks at startup, separate retirement rules for data keys, boundary tests that identify the rule, and corrected performance claims.
 
