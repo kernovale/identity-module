@@ -58,6 +58,17 @@ describe("runtime client with the least-privilege role", () => {
   });
 });
 
+it("KNOWN HAZARD: a partial unique key is not safe as a findUnique selector", async () => {
+  const [accountId, sessionId, first] = [randomUUID(), randomUUID(), randomUUID()];
+  await client.accounts.create({ data: account(accountId) });
+  await client.sessions.create({ data: {
+    session_id: sessionId, account_id: accountId, security_version: 1, primary_method: "PASSWORD", created_at: NOW, last_activity_at: NOW,
+    idle_timeout_seconds: 60, idle_expires_at: new Date(+NOW + 60_000), absolute_expires_at: new Date(+NOW + 60_000) } });
+  await client.refresh_tokens.create({ data: { refresh_token_id: first, session_id: sessionId, token_digest: new Uint8Array(32).fill(7), issued_at: NOW, consumed_at: NOW } });
+  // The index covers current tokens only, yet the client returns a consumed one.
+  expect((await client.refresh_tokens.findUnique({ where: { session_id: sessionId } }))?.consumed_at).toEqual(NOW);
+});
+
 describe("privileges", () => {
   const denied = { code: "42501" };
   it.each([
@@ -68,6 +79,13 @@ describe("privileges", () => {
     ["runtime", "SELECT * FROM identity._prisma_migrations"],
     ["runtime", "UPDATE identity.security_events SET outcome = 'SUCCESS'"],
     ["runtime", "DELETE FROM identity.security_events"],
+    ["runtime", "DELETE FROM identity.accounts"],
+    ["runtime", "DELETE FROM identity.sessions"],
+    ["runtime", "DELETE FROM identity.refresh_tokens"],
+    ["runtime", "INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'a.b', 'ACTIVE', null, now(), now())"],
+    ["runtime", "INSERT INTO identity.roles (role_id, code, type, protected, status, name, created_at, updated_at) VALUES (gen_random_uuid(), 'X', 'SYSTEM', true, 'ACTIVE', 'x', now(), now())"],
+    ["runtime", "UPDATE identity.roles SET protected = false"],
+    ["runtime", "UPDATE identity.roles SET code = 'Y'"],
     ["runtime", "SELECT * FROM public.goals"],
     ["runtime", "CREATE TABLE public.x (id int)"],
     ["migrator", "SELECT * FROM public.goals"],

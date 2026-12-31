@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
+import { connect, createServer, type AddressInfo } from "node:net";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "../../sp-002/identity/generated/client.ts";
@@ -134,11 +135,61 @@ describe("refresh rotation", () => {
     expect((await refresh(replicaA, token, NOW)).kind).toBe("INVALID");
   });
 
-  it("rejects at the exact idle and absolute deadlines", async () => {
+  // Each row changes one thing on an otherwise valid session.
+  it.each<[string, string, number]>([
+    ["idle deadline", "UPDATE identity.sessions SET idle_expires_at = $2::timestamptz + interval '1 second' WHERE session_id = $1", 1000],
+    ["absolute deadline", "UPDATE identity.sessions SET absolute_expires_at = $2::timestamptz + interval '1 second', idle_expires_at = $2::timestamptz + interval '1 second' WHERE session_id = $1", 1000],
+    ["suspended account", "UPDATE identity.accounts SET status = 'SUSPENDED', updated_at = $2 WHERE account_id = (SELECT account_id FROM identity.sessions WHERE session_id = $1)", 0],
+    ["revoked session", "UPDATE identity.sessions SET revoked_at = $2, revoked_reason = 'X' WHERE session_id = $1", 0],
+    ["revoked token", "UPDATE identity.refresh_tokens SET revoked_at = $2 WHERE session_id = $1", 0],
+  ])("rejects on its own: %s", async (_name, sql, at) => {
+    const account = await register(replicaA, email(), NOW);
+    const { sessionId, token } = await createSession(replicaA, account, NOW);
+    if (at > 0) await db.query("runtime", sql, [sessionId, NOW]);
+    expect(at === 0 || (await refresh(replicaA, token, later(at - 1))).kind === "ROTATED").toBe(true);
+    if (at === 0) await db.query("runtime", sql, [sessionId, NOW]);
+    const current = at > 0 ? await createSession(replicaA, account, NOW) : { sessionId, token };
+    if (at > 0) await db.query("runtime", sql, [current.sessionId, NOW]);
+    expect((await refresh(replicaA, current.token, later(at))).kind).toBe("INVALID");
+  });
+
+  it("the absolute deadline counts even if the idle deadline were later", async () => {
+    // The CHECK constraint forbids this state; the application must not depend on it.
+    const other = await createTestDatabase();
+    try {
+      await deployIdentity(other);
+      await other.query("admin", "ALTER TABLE identity.sessions DROP CONSTRAINT sessions_deadline_check");
+      const client = new PrismaClient({ adapter: new PrismaPg({ connectionString: other.url("runtime") }) });
+      const { token } = await createSession(client, await register(client, email(), NOW), NOW);
+      await other.query("admin", "UPDATE identity.sessions SET absolute_expires_at = $1", [later(1000)]);
+      expect((await refresh(client, token, later(1000))).kind).toBe("INVALID");
+      await client.$disconnect();
+    } finally { await other.drop(); }
+  });
+
+  it("reads the clock after waiting for the lock", async () => {
     const account = await register(replicaA, email(), NOW);
     const { token } = await createSession(replicaA, account, NOW);
-    expect((await refresh(replicaA, token, later(1_800_000))).kind).toBe("INVALID");
-    expect((await refresh(replicaA, token, later(1_799_999))).kind).toBe("ROTATED");
+    let now = later(1_799_999); // still valid when the request arrives
+    const holder = await holdAccount(account);
+    const pending = refresh(replicaA, token, () => now);
+    await waitForWaiters(1);
+    now = later(1_800_000);
+    await holder.query("COMMIT");
+    await holder.end();
+    expect((await pending).kind).toBe("INVALID");
+  });
+
+  it("decides on rows read after the lock, for the session too", async () => {
+    const account = await register(replicaA, email(), NOW);
+    const { sessionId, token } = await createSession(replicaA, account, NOW);
+    const holder = await holdAccount(account);
+    const pending = refresh(replicaA, token, NOW);
+    await waitForWaiters(1);
+    await holder.query("UPDATE identity.sessions SET revoked_at = $2, revoked_reason = 'X' WHERE session_id = $1", [sessionId, NOW]);
+    await holder.query("COMMIT");
+    await holder.end();
+    expect((await pending).kind).toBe("INVALID");
   });
 
   it("commits nothing when the connection dies mid-transaction", async () => {
@@ -170,7 +221,13 @@ describe("constraints hold even without application locking", () => {
   const idOf = async (session: string) => (await replicaA.refresh_tokens.findFirstOrThrow({ where: { session_id: session } })).refresh_token_id;
 
   it("rejects a second current token in a session", async () => {
-    await expect(token(a.sessionId).catch(classify)).resolves.toBe("CONFLICT");
+    // Has a predecessor, so only the one-current-token index can object.
+    await expect(token(a.sessionId, { previous_token_id: await idOf(a.sessionId) }).catch(classify)).resolves.toBe("CONFLICT");
+  });
+  it("rejects a second family in a session, even after the first ended", async () => {
+    const c = await createSession(replicaA, account, NOW);
+    await replicaA.refresh_tokens.updateMany({ where: { session_id: c.sessionId }, data: { revoked_at: NOW } });
+    await expect(token(c.sessionId).catch(classify)).resolves.toBe("CONFLICT");
   });
   it("rejects a predecessor from another session", async () => {
     const error = await token(a.sessionId, { previous_token_id: await idOf(b.sessionId), consumed_at: NOW }).catch((e: unknown) => e);
@@ -192,6 +249,7 @@ describe("constraints hold even without application locking", () => {
     ["deleted without timestamp", "UPDATE identity.accounts SET status = 'DELETED'"],
     ["short digest", "UPDATE identity.refresh_tokens SET token_digest = '\\x00'"],
     ["lower-case normalized email", "UPDATE identity.account_email_claims SET normalized_email = lower(normalized_email)"],
+    ["non-ASCII normalized email", "UPDATE identity.account_email_claims SET normalized_email = 'É' || normalized_email"],
     ["idle beyond absolute", "UPDATE identity.sessions SET idle_expires_at = absolute_expires_at + interval '1 second'"],
   ])("rejects %s", async (_name, sql) => {
     await expect(db.query("runtime", sql)).rejects.toMatchObject({ code: "23514" });
@@ -208,6 +266,12 @@ describe("counters", () => {
     await recordPasswordFailure(replicaA, account, later(59_999));
     const row = await replicaA.authentication_lockouts.findFirstOrThrow({ where: { account_id: account } });
     expect(row.locked_until).toEqual(later(60_000));
+  });
+
+  it("forgets failures once the 15-minute window has passed", async () => {
+    const account = await register(replicaA, email(), NOW);
+    for (let i = 0; i < 4; i++) await recordPasswordFailure(replicaA, account, NOW);
+    expect(await recordPasswordFailure(replicaA, account, later(900_000))).toEqual({ kind: "COUNTED", count: 1 });
   });
 
   it("escalates 1, 2, 4, 8, 15 minutes and caps there", async () => {
@@ -280,12 +344,14 @@ describe("lock order", () => {
 
   describe("two administrators removing the same authority from each other's role", () => {
     async function setup() {
-      const permission = (await replicaA.permissions.upsert({ where: { code: "identity.role.manage" }, update: {},
-        create: { permission_id: randomUUID(), code: "identity.role.manage", status: "ACTIVE", created_at: NOW, updated_at: NOW } })).permission_id;
+      const permission = (await db.query("admin", `INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'identity.role.manage', 'ACTIVE', null, now(), now())
+        ON CONFLICT (code) DO UPDATE SET status = 'ACTIVE' RETURNING permission_id`)).rows[0].permission_id as string;
       const admin = async () => {
         const account = await register(replicaA, email(), NOW);
         const role = randomUUID();
-        await replicaA.roles.create({ data: { role_id: role, code: `R${randomBytes(6).toString("hex").toUpperCase()}`, type: "CUSTOM", status: "ACTIVE", name: "R", created_at: NOW, updated_at: NOW } });
+        // Prisma always sends the defaults of type and protected, which runtime may not set.
+        await replicaA.$executeRaw`INSERT INTO identity.roles (role_id, code, status, name, created_at, updated_at)
+          VALUES (${role}::uuid, ${`R${randomBytes(6).toString("hex").toUpperCase()}`}, 'ACTIVE', 'R', ${NOW}, ${NOW})`;
         await replicaA.role_permissions.create({ data: { role_id: role, permission_id: permission, granted_at: NOW } });
         await replicaA.account_roles.create({ data: { account_id: account, role_id: role, assigned_at: NOW } });
         return { account, role };
@@ -313,6 +379,55 @@ describe("lock order", () => {
         expect(results.sort()).toEqual(["DENIED", "DONE"]);
       }
     });
+  });
+
+  it("refuses protected and retired roles, and records each change", async () => {
+    const admin = async (sql: string) => (await db.query("admin", sql)).rows[0].id as string;
+    const assign = await admin(`INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'identity.role.assign', 'ACTIVE', null, now(), now()) ON CONFLICT (code) DO UPDATE SET status = 'ACTIVE' RETURNING permission_id AS id`);
+    const role = (code: string, type: string, isProtected: boolean, status: string) => admin(`INSERT INTO identity.roles VALUES (gen_random_uuid(), '${code}', '${type}', ${isProtected}, '${status}', 'x', null, now(), now()) RETURNING role_id AS id`);
+    const [granter, plain, guarded, retired] = [await role("GRANTER", "SYSTEM", false, "ACTIVE"), await role("PLAIN", "CUSTOM", false, "ACTIVE"), await role("GUARDED", "SYSTEM", true, "ACTIVE"), await role("RETIRED", "CUSTOM", false, "RETIRED")];
+    await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [granter, assign]);
+    const [actor, target] = [await register(replicaA, email(), NOW), await register(replicaA, email(), NOW)];
+    await db.query("admin", "INSERT INTO identity.account_roles VALUES ($1, $2, now(), null)", [actor, granter]);
+    expect(await changeRole(replicaA, actor, target, guarded, "ASSIGN", NOW)).toBe("DENIED");
+    expect(await changeRole(replicaA, actor, target, retired, "ASSIGN", NOW)).toBe("DENIED");
+    expect(await changeRole(replicaA, actor, target, plain, "ASSIGN", NOW)).toBe("DONE");
+    expect(await count("SELECT count(*) AS n FROM identity.security_events WHERE event_type = 'ROLE_ASSIGNED' AND actor_account_id = $1 AND subject_account_id = $2", [actor, target])).toBe(1);
+  });
+
+  it("takes the gate before any account, in every role operation", async () => {
+    const [actor, target] = [await register(replicaA, email(), NOW), await register(replicaA, email(), NOW)];
+    const gate = new pg.Client({ connectionString: db.url("runtime") });
+    await gate.connect();
+    await gate.query("BEGIN");
+    await gate.query("SELECT pg_advisory_xact_lock(hashtext('kernovale.identity'), hashtext('authorization'))");
+    const pending = [changeRole(replicaA, actor, target, randomUUID(), "ASSIGN", NOW), removeRolePermission(replicaB, actor, randomUUID(), randomUUID(), NOW)];
+    await waitForWaiters(2); // both wait for the gate, so neither may hold an account
+    await expect(db.query("runtime", "SELECT 1 FROM identity.accounts WHERE account_id = ANY($1) FOR UPDATE NOWAIT", [[actor, target]])).resolves.toBeDefined();
+    await gate.query("COMMIT");
+    await gate.end();
+    expect(await Promise.all(pending)).toEqual(["DENIED", "DENIED"]);
+  });
+
+  it("mixed administration with overlapping actors and targets never deadlocks", async () => {
+    const before = await count("SELECT deadlocks AS n FROM pg_stat_database WHERE datname = $1", [db.name]);
+    const accounts = await times(4, (i) => register(either(i), email(), NOW));
+    const pick = (i: number) => accounts[i % 4]!;
+    const failures: unknown[] = [];
+    await times(24, async (i) => {
+      for (let step = 0; step < 8; step++) {
+        const [actor, target] = [pick(i + step), pick(i * 3 + step + 1)];
+        try {
+          if ((i + step) % 4 === 0) await suspendAccount(either(i), actor, target, NOW);
+          else if ((i + step) % 4 === 1) await changeRole(either(i), actor, target, randomUUID(), "REVOKE", NOW);
+          else if ((i + step) % 4 === 2) await removeRolePermission(either(i), actor, randomUUID(), randomUUID(), NOW);
+          else await invalidateAccount(either(i), target, "LOGOUT_ALL", NOW);
+        } catch (error) { failures.push({ kind: classify(error), state: sqlState(error) }); }
+      }
+    });
+    expect(failures).toEqual([]);
+    await db.query("admin", "SELECT pg_stat_force_next_flush()");
+    expect(await count("SELECT deadlocks AS n FROM pg_stat_database WHERE datname = $1", [db.name])).toBe(before);
   });
 
   it("survives a mixed workload on the same accounts with no deadlock and intact invariants", async () => {
@@ -370,6 +485,60 @@ describe("error mapping", () => {
     await holder.query("ROLLBACK");
     await holder.end();
     expect([sqlState(error), classify(error)]).toEqual(["55P03", "RETRY"]);
+  });
+
+  it("maps an exhausted connection pool to unavailable", async () => {
+    const small = new PrismaClient({ adapter: new PrismaPg({ connectionString: db.url("runtime"), max: 1, connectionTimeoutMillis: 200 }) });
+    const busy = small.$transaction(async (tx) => { await tx.$queryRaw`SELECT 1 AS x FROM pg_sleep(1)`; });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(await refresh(small, newToken(), NOW).catch(classify)).toBe("UNAVAILABLE");
+    await busy;
+    await small.$disconnect();
+  });
+
+  it("reports an unknown outcome when the connection dies at COMMIT, and the change may exist", async () => {
+    const account = await register(replicaA, email(), NOW);
+    const { sessionId, token } = await createSession(replicaA, account, NOW);
+    const target = new URL(db.url("runtime"));
+    const upstream = { host: target.hostname, port: Number(target.port) };
+    // Forwards COMMIT to the server but cuts the line before the reply returns.
+    const proxy = createServer((client) => {
+      const server = connect(upstream);
+      let cut = false;
+      const close = () => { client.destroy(); server.destroy(); };
+      client.on("data", (d) => { if (d.includes("COMMIT")) { cut = true; setTimeout(close, 200); } server.write(d); });
+      server.on("data", (d) => { if (!cut) client.write(d); });
+      for (const socket of [client, server]) socket.on("error", close).on("close", close);
+    });
+    await new Promise<void>((r) => proxy.listen(0, "127.0.0.1", r));
+    target.port = String((proxy.address() as AddressInfo).port);
+    const cutOff = new PrismaClient({ adapter: new PrismaPg({ connectionString: target.toString() }) });
+    try {
+      expect(await refresh(cutOff, token, NOW).catch(classify)).toBe("OUTCOME_UNKNOWN");
+      expect(await count("SELECT count(*) AS n FROM identity.refresh_tokens WHERE session_id = $1", [sessionId])).toBe(2);
+    } finally {
+      await cutOff.$disconnect().catch(() => undefined);
+      proxy.close();
+    }
+  });
+
+  it.each([
+    ["statement timeout", "SET LOCAL statement_timeout = '20ms'", "SELECT 1 AS x FROM pg_sleep(1)"],
+    ["read-only server", "SET TRANSACTION READ ONLY", "UPDATE identity.accounts SET updated_at = now()"],
+  ])("maps %s to unavailable", async (_name, setup, sql) => {
+    const error = await replicaA.$transaction(async (tx) => { await tx.$executeRawUnsafe(setup); await tx.$executeRawUnsafe(sql); }).catch((e: unknown) => e);
+    expect(classify(error)).toBe("UNAVAILABLE");
+  });
+
+  it("maps wrong credentials and a missing database to unavailable", async () => {
+    const [badPassword, noDatabase] = [new URL(db.url("runtime")), new URL(db.url("runtime"))];
+    badPassword.password = "wrong";
+    noDatabase.pathname = "/spike_missing";
+    for (const url of [badPassword, noDatabase]) {
+      const client = new PrismaClient({ adapter: new PrismaPg({ connectionString: url.toString() }) });
+      expect(await client.accounts.count().catch(classify)).toBe("UNAVAILABLE");
+      await client.$disconnect();
+    }
   });
 
   it("maps an unreachable database to unavailable, never to invalid credentials", async () => {

@@ -31,6 +31,7 @@ model account_email_claims {
 
   @@unique([account_id, claim_type], map: "account_email_claims_one_per_type_key")
   @@index([expires_at], map: "account_email_claims_expiry_idx", where: raw("(expires_at IS NOT NULL)"))
+  @@index([email_change_request_id], map: "account_email_claims_request_idx")
   @@schema("identity")
 }
 
@@ -93,6 +94,7 @@ model authentication_challenges {
 
   @@index([account_id], map: "authentication_challenges_account_idx")
   @@index([expires_at], map: "authentication_challenges_expiry_idx")
+  @@index([session_id], map: "authentication_challenges_session_idx")
   @@schema("identity")
 }
 
@@ -131,6 +133,7 @@ model email_change_requests {
 
   @@unique([request_id, account_id], map: "email_change_requests_account_key")
   @@index([status, eligible_at], map: "email_change_requests_due_idx")
+  @@index([expires_at], map: "email_change_requests_expiry_idx")
   @@schema("identity")
 }
 
@@ -191,6 +194,8 @@ model oidc_transactions {
   sessions               sessions? @relation(fields: [session_id, account_id], references: [session_id, account_id], onDelete: Cascade, onUpdate: NoAction, map: "oidc_transactions_session_fkey")
 
   @@index([expires_at], map: "oidc_transactions_expiry_idx")
+  @@index([account_id], map: "oidc_transactions_account_idx")
+  @@index([session_id], map: "oidc_transactions_session_idx")
   @@schema("identity")
 }
 
@@ -215,6 +220,7 @@ model outbox_messages {
 
   @@index([next_attempt_at], map: "outbox_messages_due_idx", where: raw("(status = 'PENDING'::text)"))
   @@index([lease_until], map: "outbox_messages_lease_idx", where: raw("(status = 'LEASED'::text)"))
+  @@index([completed_at], map: "outbox_messages_completed_idx")
   @@schema("identity")
 }
 
@@ -309,11 +315,12 @@ model refresh_tokens {
   issued_at            DateTime         @db.Timestamptz(6)
   consumed_at          DateTime?        @db.Timestamptz(6)
   revoked_at           DateTime?        @db.Timestamptz(6)
-  refresh_tokens       refresh_tokens?  @relation("refresh_tokensTorefresh_tokens", fields: [session_id, previous_token_id], references: [session_id, refresh_token_id], onDelete: Cascade, onUpdate: NoAction, map: "refresh_tokens_same_family_fkey")
+  refresh_tokens       refresh_tokens?  @relation("refresh_tokensTorefresh_tokens", fields: [session_id, previous_token_id], references: [session_id, refresh_token_id], onDelete: NoAction, onUpdate: NoAction, map: "refresh_tokens_same_family_fkey")
   other_refresh_tokens refresh_tokens[] @relation("refresh_tokensTorefresh_tokens") // corrected
   sessions             sessions         @relation(fields: [session_id], references: [session_id], onDelete: Cascade, onUpdate: NoAction, map: "refresh_tokens_session_fkey")
 
   @@unique([session_id, refresh_token_id], map: "refresh_tokens_session_token_key")
+  @@unique([session_id], map: "refresh_tokens_one_root_key", where: raw("(previous_token_id IS NULL)"))
   @@schema("identity")
 }
 
@@ -333,7 +340,7 @@ model role_permissions {
 model roles {
   role_id          String             @id @db.Uuid
   code             String             @unique
-  type             String
+  type             String @default("CUSTOM")
   protected        Boolean            @default(false)
   status           String
   name             String
@@ -368,6 +375,7 @@ model security_action_tokens {
 
   @@unique([account_id, purpose], map: "security_action_tokens_one_live_key", where: raw("((consumed_at IS NULL) AND (invalidated_at IS NULL))"))
   @@index([expires_at], map: "security_action_tokens_expiry_idx")
+  @@index([email_change_request_id], map: "security_action_tokens_request_idx")
   @@schema("identity")
 }
 

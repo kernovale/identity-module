@@ -39,6 +39,7 @@ CREATE TABLE identity.email_change_requests (
   CONSTRAINT email_change_requests_finished_check CHECK ((status IN ('COMPLETED', 'CANCELLED', 'EXPIRED')) = (finished_at IS NOT NULL))
 );
 CREATE UNIQUE INDEX email_change_requests_one_active_key ON identity.email_change_requests (account_id) WHERE status IN ('PENDING', 'VERIFIED');
+CREATE INDEX email_change_requests_expiry_idx ON identity.email_change_requests (expires_at);
 CREATE INDEX email_change_requests_due_idx ON identity.email_change_requests (status, eligible_at);
 
 -- 2. account_email_claims
@@ -53,11 +54,12 @@ CREATE TABLE identity.account_email_claims (
   created_at              timestamptz NOT NULL,
   CONSTRAINT account_email_claims_request_fkey FOREIGN KEY (email_change_request_id, account_id) REFERENCES identity.email_change_requests (request_id, account_id),
   CONSTRAINT account_email_claims_type_check CHECK (claim_type IN ('CURRENT', 'RESERVED')),
-  CONSTRAINT account_email_claims_normalized_check CHECK (normalized_email = upper(normalized_email) AND octet_length(normalized_email) BETWEEN 3 AND 320),
+  CONSTRAINT account_email_claims_normalized_check CHECK (normalized_email = upper(normalized_email) AND normalized_email ~ '^[!-~]+$' AND octet_length(normalized_email) BETWEEN 3 AND 320),
   CONSTRAINT account_email_claims_request_check CHECK ((claim_type = 'RESERVED') = (email_change_request_id IS NOT NULL)),
   CONSTRAINT account_email_claims_expiry_check CHECK (claim_type = 'CURRENT' OR expires_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX account_email_claims_one_per_type_key ON identity.account_email_claims (account_id, claim_type);
+CREATE INDEX account_email_claims_request_idx ON identity.account_email_claims (email_change_request_id);
 CREATE INDEX account_email_claims_expiry_idx ON identity.account_email_claims (expires_at) WHERE expires_at IS NOT NULL;
 
 -- 4. password_credentials
@@ -164,11 +166,13 @@ CREATE TABLE identity.refresh_tokens (
   consumed_at       timestamptz,
   revoked_at        timestamptz,
   CONSTRAINT refresh_tokens_session_token_key UNIQUE (session_id, refresh_token_id),
-  CONSTRAINT refresh_tokens_same_family_fkey FOREIGN KEY (session_id, previous_token_id) REFERENCES identity.refresh_tokens (session_id, refresh_token_id) ON DELETE CASCADE,
+  CONSTRAINT refresh_tokens_same_family_fkey FOREIGN KEY (session_id, previous_token_id) REFERENCES identity.refresh_tokens (session_id, refresh_token_id),
   CONSTRAINT refresh_tokens_not_self_check CHECK (previous_token_id <> refresh_token_id),
   CONSTRAINT refresh_tokens_digest_check CHECK (octet_length(token_digest) = 32)
 );
 CREATE UNIQUE INDEX refresh_tokens_one_current_key ON identity.refresh_tokens (session_id) WHERE consumed_at IS NULL AND revoked_at IS NULL;
+-- One family per session: only the first token has no predecessor.
+CREATE UNIQUE INDEX refresh_tokens_one_root_key ON identity.refresh_tokens (session_id) WHERE previous_token_id IS NULL;
 
 -- 9. authentication_challenges
 CREATE TABLE identity.authentication_challenges (
@@ -189,6 +193,7 @@ CREATE TABLE identity.authentication_challenges (
   CONSTRAINT authentication_challenges_attempts_check CHECK (max_attempts > 0 AND attempt_count BETWEEN 0 AND max_attempts)
 );
 CREATE INDEX authentication_challenges_account_idx ON identity.authentication_challenges (account_id);
+CREATE INDEX authentication_challenges_session_idx ON identity.authentication_challenges (session_id);
 CREATE INDEX authentication_challenges_expiry_idx ON identity.authentication_challenges (expires_at);
 
 -- 10. oidc_transactions
@@ -217,6 +222,8 @@ CREATE TABLE identity.oidc_transactions (
   CONSTRAINT oidc_transactions_digest_check CHECK (octet_length(state_digest) = 32 AND octet_length(nonce_digest) = 32 AND octet_length(browser_binding_digest) = 32),
   CONSTRAINT oidc_transactions_cipher_check CHECK (octet_length(verifier_nonce) = 12 AND octet_length(verifier_tag) = 16)
 );
+CREATE INDEX oidc_transactions_account_idx ON identity.oidc_transactions (account_id);
+CREATE INDEX oidc_transactions_session_idx ON identity.oidc_transactions (session_id);
 CREATE INDEX oidc_transactions_expiry_idx ON identity.oidc_transactions (expires_at);
 
 -- 11. security_action_tokens
@@ -245,6 +252,7 @@ CREATE TABLE identity.security_action_tokens (
 -- OTP digests may legitimately collide across accounts; link digests may not.
 CREATE UNIQUE INDEX security_action_tokens_link_digest_key ON identity.security_action_tokens (token_digest) WHERE format = 'LINK';
 CREATE UNIQUE INDEX security_action_tokens_one_live_key ON identity.security_action_tokens (account_id, purpose) WHERE consumed_at IS NULL AND invalidated_at IS NULL;
+CREATE INDEX security_action_tokens_request_idx ON identity.security_action_tokens (email_change_request_id);
 CREATE INDEX security_action_tokens_expiry_idx ON identity.security_action_tokens (expires_at);
 
 -- 12. reauthentication_grants
@@ -269,7 +277,7 @@ CREATE INDEX reauthentication_grants_expiry_idx ON identity.reauthentication_gra
 CREATE TABLE identity.roles (
   role_id     uuid        NOT NULL CONSTRAINT roles_pkey PRIMARY KEY,
   code        text        COLLATE "C" NOT NULL CONSTRAINT roles_code_key UNIQUE,
-  type        text        NOT NULL,
+  type        text        NOT NULL DEFAULT 'CUSTOM',
   protected   boolean     NOT NULL DEFAULT false,
   status      text        NOT NULL,
   name        text        NOT NULL,
@@ -289,7 +297,7 @@ CREATE TABLE identity.permissions (
   description   text,
   created_at    timestamptz NOT NULL,
   updated_at    timestamptz NOT NULL,
-  CONSTRAINT permissions_code_check CHECK (code ~ '^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$'),
+  CONSTRAINT permissions_code_check CHECK (code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
   CONSTRAINT permissions_status_check CHECK (status IN ('ACTIVE', 'RETIRED'))
 );
 
@@ -383,6 +391,7 @@ CREATE TABLE identity.outbox_messages (
   CONSTRAINT outbox_messages_lease_check CHECK ((status = 'LEASED') = (lease_until IS NOT NULL AND claim_token IS NOT NULL)),
   CONSTRAINT outbox_messages_completed_check CHECK ((status IN ('DELIVERED', 'FAILED', 'EXPIRED')) = (completed_at IS NOT NULL))
 );
+CREATE INDEX outbox_messages_completed_idx ON identity.outbox_messages (completed_at);
 CREATE INDEX outbox_messages_due_idx ON identity.outbox_messages (next_attempt_at) WHERE status = 'PENDING';
 CREATE INDEX outbox_messages_lease_idx ON identity.outbox_messages (lease_until) WHERE status = 'LEASED';
 

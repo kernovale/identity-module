@@ -1,7 +1,7 @@
-date: 2026-12-31T19:45:22Z
+date: 2026-12-31T20:10:58Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (postgres:18-bookworm container)
-sources: 112d0e51a9c46502 (sha256 over file hashes, evidence excluded)
+sources: 43aa1c5e7aa7caca (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
  ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
  ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
@@ -9,9 +9,17 @@ sources: 112d0e51a9c46502 (sha256 over file hashes, evidence excluded)
  ✓ tests/concurrency.test.ts > refresh rotation > does not revive a revoked family with the successor token
  ✓ tests/concurrency.test.ts > refresh rotation > revalidates after waiting: a version bump committed first wins
  ✓ tests/concurrency.test.ts > refresh rotation > rejects a stale security version even when the session row was not revoked
- ✓ tests/concurrency.test.ts > refresh rotation > rejects at the exact idle and absolute deadlines
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: idle deadline
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: absolute deadline
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: suspended account
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked session
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked token
+ ✓ tests/concurrency.test.ts > refresh rotation > the absolute deadline counts even if the idle deadline were later
+ ✓ tests/concurrency.test.ts > refresh rotation > reads the clock after waiting for the lock
+ ✓ tests/concurrency.test.ts > refresh rotation > decides on rows read after the lock, for the session too
  ✓ tests/concurrency.test.ts > refresh rotation > commits nothing when the connection dies mid-transaction
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second current token in a session
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second family in a session, even after the first ended
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a predecessor from another session
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects two successors of one token
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a grant bound to another account's session
@@ -19,8 +27,10 @@ sources: 112d0e51a9c46502 (sha256 over file hashes, evidence excluded)
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects deleted without timestamp
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects short digest
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case normalized email
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects non-ASCII normalized email
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects idle beyond absolute
  ✓ tests/concurrency.test.ts > counters > counts simultaneous failures exactly, locks at five and never extends the lock
+ ✓ tests/concurrency.test.ts > counters > forgets failures once the 15-minute window has passed
  ✓ tests/concurrency.test.ts > counters > escalates 1, 2, 4, 8, 15 minutes and caps there
  ✓ tests/concurrency.test.ts > counters > admits exactly the budget across replicas
  ✓ tests/concurrency.test.ts > lock order > CONTROL: opposite account order deadlocks
@@ -29,8 +39,16 @@ sources: 112d0e51a9c46502 (sha256 over file hashes, evidence excluded)
  ✓ tests/concurrency.test.ts > lock order > two administrators revoking each other's role: account locks and the re-check stop the second
  ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > CONTROL: without the gate both succeed and nobody is left with authority
  ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > with the gate exactly one succeeds
+ ✓ tests/concurrency.test.ts > lock order > refuses protected and retired roles, and records each change
+ ✓ tests/concurrency.test.ts > lock order > takes the gate before any account, in every role operation
+ ✓ tests/concurrency.test.ts > lock order > mixed administration with overlapping actors and targets never deadlocks
  ✓ tests/concurrency.test.ts > lock order > survives a mixed workload on the same accounts with no deadlock and intact invariants
  ✓ tests/concurrency.test.ts > error mapping > maps a real deadlock to a retryable outcome
  ✓ tests/concurrency.test.ts > error mapping > maps a lock timeout to a retryable outcome
+ ✓ tests/concurrency.test.ts > error mapping > maps an exhausted connection pool to unavailable
+ ✓ tests/concurrency.test.ts > error mapping > reports an unknown outcome when the connection dies at COMMIT, and the change may exist
+ ✓ tests/concurrency.test.ts > error mapping > maps statement timeout to unavailable
+ ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable
+ ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials and a missing database to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
-      Tests  31 passed (31)
+      Tests  49 passed (49)

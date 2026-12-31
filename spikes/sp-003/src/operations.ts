@@ -4,8 +4,9 @@
 //   1. authorization gate (advisory lock), only for role administration
 //   2. accounts, in ascending account_id order
 //   3. rows that belong to a locked account
-// State is always read again after the account lock is held.
+// State and time are always read again after the account lock is held.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { classify, OutcomeUnknownError } from "./errors.ts";
 import type { Prisma, PrismaClient } from "../../sp-002/identity/generated/client.ts";
 
 type Tx = Prisma.TransactionClient;
@@ -14,6 +15,25 @@ export type Hooks = { readonly beforeLock?: () => Promise<void> };
 
 export const digest = (token: string): Uint8Array<ArrayBuffer> => new Uint8Array(createHash("sha256").update(token, "utf8").digest());
 export const newToken = (): string => randomBytes(32).toString("base64url");
+
+/** Tests may pass a fixed time. Production code passes a clock, read only after the lock is granted. */
+export type Clock = Date | (() => Date);
+const read = (clock: Clock): Date => (typeof clock === "function" ? clock() : clock);
+
+/** Separates "nothing happened" from "the answer to COMMIT was lost". */
+export async function inTransaction<T>(db: PrismaClient, work: (tx: Tx) => Promise<T>): Promise<T> {
+  let finished = false;
+  try {
+    return await db.$transaction(async (tx) => {
+      const result = await work(tx);
+      finished = true;
+      return result;
+    });
+  } catch (error) {
+    if (finished && ["UNAVAILABLE", "BUG"].includes(classify(error))) throw new OutcomeUnknownError("commit outcome unknown", { cause: error });
+    throw error;
+  }
+}
 
 interface AccountRow { account_id: string; status: string; security_version: number }
 
@@ -40,7 +60,7 @@ const notice = (type: string, now: Date) => ({
 
 export async function register(db: PrismaClient, email: string, now: Date): Promise<string> {
   const id = randomUUID();
-  await db.$transaction(async (tx) => {
+  await inTransaction(db, async (tx) => {
     await tx.accounts.create({ data: { account_id: id, status: "ACTIVE", created_at: now, updated_at: now } });
     await tx.account_email_claims.create({ data: {
       normalized_email: email.toUpperCase(), original_email: email, account_id: id, claim_type: "CURRENT", created_at: now } });
@@ -51,7 +71,7 @@ export async function register(db: PrismaClient, email: string, now: Date): Prom
 
 export async function reserveEmail(db: PrismaClient, accountId: string, email: string, now: Date): Promise<string> {
   const requestId = randomUUID();
-  await db.$transaction(async (tx) => {
+  await inTransaction(db, async (tx) => {
     const account = (await lockAccounts(tx, [accountId])).get(accountId);
     if (account?.status !== "ACTIVE") throw new Error("not active");
     const expires = new Date(+now + 86_400_000);
@@ -68,7 +88,7 @@ export async function reserveEmail(db: PrismaClient, accountId: string, email: s
 export async function createSession(db: PrismaClient, accountId: string, now: Date) {
   const sessionId = randomUUID();
   const token = newToken();
-  await db.$transaction(async (tx) => {
+  await inTransaction(db, async (tx) => {
     const account = (await lockAccounts(tx, [accountId])).get(accountId);
     if (account?.status !== "ACTIVE") throw new Error("not active");
     await tx.sessions.create({ data: {
@@ -95,9 +115,9 @@ export type RefreshResult =
   | { readonly kind: "INVALID" };
 
 /** The rejection is a returned value, so the revocation it caused is committed. */
-export async function refresh(db: PrismaClient, token: string, now: Date, hooks: Hooks = {}): Promise<RefreshResult> {
+export async function refresh(db: PrismaClient, token: string, clock: Clock, hooks: Hooks = {}): Promise<RefreshResult> {
   const tokenDigest = digest(token);
-  return db.$transaction(async (tx): Promise<RefreshResult> => {
+  return inTransaction(db, async (tx): Promise<RefreshResult> => {
     // Unlocked lookup, used only to learn which account to lock.
     const found = await tx.refresh_tokens.findUnique({
       where: { token_digest: tokenDigest }, select: { refresh_token_id: true, session_id: true, sessions: { select: { account_id: true } } } });
@@ -105,6 +125,7 @@ export async function refresh(db: PrismaClient, token: string, now: Date, hooks:
     await hooks.beforeLock?.();
     const accountId = found.sessions.account_id;
     const account = (await lockAccounts(tx, [accountId])).get(accountId);
+    const now = read(clock);
     // Read committed: these statements see everything committed before the lock was granted.
     const session = await tx.sessions.findUnique({ where: { session_id: found.session_id } });
     const current = await tx.refresh_tokens.findUnique({ where: { refresh_token_id: found.refresh_token_id } });
@@ -129,7 +150,7 @@ export async function refresh(db: PrismaClient, token: string, now: Date, hooks:
 
 /** Password change, logout-all and similar: bump the version and revoke everything. */
 export async function invalidateAccount(db: PrismaClient, accountId: string, reason: string, now: Date): Promise<void> {
-  await db.$transaction(async (tx) => {
+  await inTransaction(db, async (tx) => {
     await lockAccounts(tx, [accountId]);
     await tx.accounts.update({ where: { account_id: accountId }, data: { security_version: { increment: 1 }, updated_at: now } });
     await revokeSessions(tx, { account_id: accountId }, reason, now);
@@ -141,9 +162,10 @@ const LOCK_MINUTES = [1, 2, 4, 8, 15] as const;
 export type FailureOutcome = { readonly kind: "COUNTED"; readonly count: number } | { readonly kind: "LOCKED"; readonly until: Date } | { readonly kind: "BLOCKED" };
 
 /** PWD-002: 5 failures in 15 minutes, escalating lock, blocked attempts never extend it. */
-export async function recordPasswordFailure(db: PrismaClient, accountId: string, now: Date): Promise<FailureOutcome> {
-  return db.$transaction(async (tx): Promise<FailureOutcome> => {
+export async function recordPasswordFailure(db: PrismaClient, accountId: string, clock: Clock): Promise<FailureOutcome> {
+  return inTransaction(db, async (tx): Promise<FailureOutcome> => {
     await lockAccounts(tx, [accountId]);
+    const now = read(clock);
     const key = { account_id_category: { account_id: accountId, category: "PASSWORD" } };
     const row = await tx.authentication_lockouts.findUnique({ where: key });
     if (row?.locked_until && row.locked_until > now) return { kind: "BLOCKED" };
@@ -179,28 +201,33 @@ async function hasPermission(tx: Tx, accountId: string, code: string): Promise<b
 export type AdminResult = "DONE" | "DENIED";
 
 export async function suspendAccount(db: PrismaClient, actorId: string, targetId: string, now: Date): Promise<AdminResult> {
-  return db.$transaction(async (tx): Promise<AdminResult> => {
+  return inTransaction(db, async (tx): Promise<AdminResult> => {
     const accounts = await lockAccounts(tx, [actorId, targetId]);
     if (actorId === targetId || accounts.get(actorId)?.status !== "ACTIVE" || accounts.get(targetId)?.status !== "ACTIVE") return "DENIED";
     if (!(await hasPermission(tx, actorId, "identity.account.suspend"))) return "DENIED";
     await tx.accounts.update({ where: { account_id: targetId }, data: { status: "SUSPENDED", security_version: { increment: 1 }, updated_at: now } });
     await revokeSessions(tx, { account_id: targetId }, "SUSPENDED", now);
+    await tx.security_events.create({ data: { ...event("ACCOUNT_SUSPENDED", "SUCCESS", now, targetId), actor_account_id: actorId } });
     return "DONE";
   });
 }
 
 export async function changeRole(db: PrismaClient, actorId: string, targetId: string, roleId: string, change: "ASSIGN" | "REVOKE", now: Date): Promise<AdminResult> {
-  return db.$transaction(async (tx): Promise<AdminResult> => {
+  return inTransaction(db, async (tx): Promise<AdminResult> => {
     await lockAuthorizationGate(tx);
     const accounts = await lockAccounts(tx, [actorId, targetId]);
-    if (actorId === targetId || accounts.get(actorId)?.status !== "ACTIVE") return "DENIED";
+    if (actorId === targetId || accounts.get(actorId)?.status !== "ACTIVE" || !accounts.has(targetId)) return "DENIED";
     if (!(await hasPermission(tx, actorId, "identity.role.assign"))) return "DENIED";
+    const role = await tx.roles.findUnique({ where: { role_id: roleId } });
+    if (!role || role.protected) return "DENIED";
+    if (change === "ASSIGN" && (role.status !== "ACTIVE" || accounts.get(targetId)?.status !== "ACTIVE")) return "DENIED";
     const key = { account_id: targetId, role_id: roleId };
     if (change === "ASSIGN") {
       await tx.account_roles.createMany({ data: [{ ...key, assigned_at: now, assigned_by_account_id: actorId }], skipDuplicates: true });
     } else {
       await tx.account_roles.deleteMany({ where: key });
     }
+    await tx.security_events.create({ data: { ...event(change === "ASSIGN" ? "ROLE_ASSIGNED" : "ROLE_REVOKED", "SUCCESS", now, targetId), actor_account_id: actorId } });
     return "DONE";
   });
 }
@@ -208,7 +235,7 @@ export async function changeRole(db: PrismaClient, actorId: string, targetId: st
 /** Touches no target account, so only the gate serializes two of these. */
 export async function removeRolePermission(db: PrismaClient, actorId: string, roleId: string, permissionId: string, now: Date,
   test: { readonly skipGate?: boolean; readonly beforeWrite?: () => Promise<void> } = {}): Promise<AdminResult> {
-  return db.$transaction(async (tx): Promise<AdminResult> => {
+  return inTransaction(db, async (tx): Promise<AdminResult> => {
     if (!test.skipGate) await lockAuthorizationGate(tx);
     if ((await lockAccounts(tx, [actorId])).get(actorId)?.status !== "ACTIVE") return "DENIED";
     if (!(await hasPermission(tx, actorId, "identity.role.manage"))) return "DENIED";
