@@ -1,0 +1,42 @@
+// EXPERIMENTAL. Maps database failures to safe outcomes, never exposing SQL.
+import { Prisma } from "../../sp-002/identity/generated/client.ts";
+
+export type FailureKind = "EMAIL_CLAIMED" | "CONFLICT" | "RETRY" | "UNAVAILABLE" | "BUG";
+
+/** Constraint names that carry a business meaning. Everything else is a generic conflict. */
+const EMAIL_CONSTRAINTS = new Set(["account_email_claims_pkey"]);
+
+interface DriverCause {
+  readonly originalCode?: string;
+  readonly kind?: string;
+  readonly constraint?: { readonly index?: string; readonly fields?: readonly string[] };
+}
+
+function driverCause(error: Prisma.PrismaClientKnownRequestError): DriverCause {
+  const meta = error.meta as { driverAdapterError?: { cause?: DriverCause } } | undefined;
+  return meta?.driverAdapterError?.cause ?? {};
+}
+
+export function sqlState(error: unknown): string | undefined {
+  if (error instanceof Prisma.PrismaClientKnownRequestError) return driverCause(error).originalCode;
+  return undefined;
+}
+
+export function classify(error: unknown): FailureKind {
+  if (error instanceof Prisma.PrismaClientInitializationError) return "UNAVAILABLE";
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return "BUG";
+  const cause = driverCause(error);
+  const state = cause.originalCode;
+  if (error.code === "P2002" || state === "23505") {
+    const name = cause.constraint?.index;
+    const fields = cause.constraint?.fields ?? [];
+    const isEmail = name ? EMAIL_CONSTRAINTS.has(name) : fields.length === 1 && fields[0] === "normalized_email";
+    return isEmail ? "EMAIL_CLAIMED" : "CONFLICT";
+  }
+  if (state?.startsWith("23") || error.code === "P2003" || error.code === "P2004") return "CONFLICT";
+  // Deadlock, serialization failure, lock timeout: nothing was committed, safe to retry.
+  if (error.code === "P2034" || state === "40P01" || state === "40001" || state === "55P03") return "RETRY";
+  if (["P1001", "P1002", "P1008", "P1017", "P2024", "P2028"].includes(error.code)) return "UNAVAILABLE";
+  if (state?.startsWith("08") || state?.startsWith("57P") || state?.startsWith("53")) return "UNAVAILABLE";
+  return "BUG";
+}

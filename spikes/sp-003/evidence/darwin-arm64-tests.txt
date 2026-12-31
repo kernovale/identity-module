@@ -1,0 +1,36 @@
+date: 2026-12-31T19:45:22Z
+node: v24.24.0, platform: Darwin arm64
+postgres: 18.7 (postgres:18-bookworm container)
+sources: 112d0e51a9c46502 (sha256 over file hashes, evidence excluded)
+ ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
+ ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
+ ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
+ ✓ tests/concurrency.test.ts > refresh rotation > rotates once, then revokes the family, for 10 simultaneous uses of one token
+ ✓ tests/concurrency.test.ts > refresh rotation > does not revive a revoked family with the successor token
+ ✓ tests/concurrency.test.ts > refresh rotation > revalidates after waiting: a version bump committed first wins
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects a stale security version even when the session row was not revoked
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects at the exact idle and absolute deadlines
+ ✓ tests/concurrency.test.ts > refresh rotation > commits nothing when the connection dies mid-transaction
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second current token in a session
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a predecessor from another session
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects two successors of one token
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a grant bound to another account's session
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects invalid status
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects deleted without timestamp
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects short digest
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case normalized email
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects idle beyond absolute
+ ✓ tests/concurrency.test.ts > counters > counts simultaneous failures exactly, locks at five and never extends the lock
+ ✓ tests/concurrency.test.ts > counters > escalates 1, 2, 4, 8, 15 minutes and caps there
+ ✓ tests/concurrency.test.ts > counters > admits exactly the budget across replicas
+ ✓ tests/concurrency.test.ts > lock order > CONTROL: opposite account order deadlocks
+ ✓ tests/concurrency.test.ts > lock order > always waits on the lowest account id first and holds nothing else meanwhile
+ ✓ tests/concurrency.test.ts > lock order > two administrators suspending each other: one wins, the other is re-checked and denied
+ ✓ tests/concurrency.test.ts > lock order > two administrators revoking each other's role: account locks and the re-check stop the second
+ ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > CONTROL: without the gate both succeed and nobody is left with authority
+ ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > with the gate exactly one succeeds
+ ✓ tests/concurrency.test.ts > lock order > survives a mixed workload on the same accounts with no deadlock and intact invariants
+ ✓ tests/concurrency.test.ts > error mapping > maps a real deadlock to a retryable outcome
+ ✓ tests/concurrency.test.ts > error mapping > maps a lock timeout to a retryable outcome
+ ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
+      Tests  31 passed (31)
