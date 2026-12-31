@@ -34,7 +34,7 @@ The [draft](../api/openapi.v1.yaml) is valid OpenAPI 3.1.2 (`@redocly/cli` 2.99.
 | Unions | Two discriminators point at inline schemas, so code generators cannot use them | Name the variants | M3 |
 | Transport variants | One schema covers all three profiles, and optional fields hide which ones apply | Publish one resolved document per profile | M3 |
 | Refresh errors | Refresh lists 404 and 409, which SES-003 never produces | Keep 400, 401, 403, 429, 500 and 503. 403 is only for a failed CSRF check | M3 |
-| CSRF | The draft asks for an origin check and a token but defines neither | On every cookie route, including login and refresh: require an allowlisted `Origin` and a fixed custom header `X-Identity-CSRF: 1`. Reject a missing `Origin`. Answer 403 with a new code `CSRF_REJECTED`. The header replaces a token: a foreign site cannot send it without a CORS preflight, so this depends on the exact CORS allowlist | M3 |
+| CSRF | The draft asks for an origin check and a token but defines neither | On every state-changing request (`POST`, `PUT`, `PATCH`, `DELETE`) that uses or sets a cookie, including login and refresh: require an allowlisted `Origin` and a fixed custom header `X-Identity-CSRF: 1`. Reject a missing `Origin`. Answer 403 with a new code `CSRF_REJECTED`. `GET` is exempt because browsers send no `Origin` there, so `GET` must never change state. The one exception is the Google callback, protected by one-time state, PKCE and the browser-binding cookie. The header replaces a token: a foreign site cannot send it without a CORS preflight, so this depends on the exact CORS allowlist | M3 |
 | Reauthentication target | `target` is an open object | One closed schema per purpose, as below | M4 |
 | No pending email change | `GET /me/email-change` does not say what "none" looks like | 404 `RESOURCE_NOT_FOUND` | M5 |
 | Browser continuation | The callback result is described in prose only | Callback sets the workflow cookie and answers 303 to the allowlisted page, which calls `POST /auth/continuation` | M5, after SP-006 |
@@ -42,16 +42,23 @@ The [draft](../api/openapi.v1.yaml) is valid OpenAPI 3.1.2 (`@redocly/cli` 2.99.
 ### Grant target
 Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`, each part length-prefixed as in SP-005. Fields are the canonical, non-secret values that define the change, never a password:
 
-| Purpose | Bound fields |
+| Operation | Bound fields |
 |---|---|
 | Change email | Normalized new address |
-| Account administration | Target account, action |
-| Role administration | Role or target account, action, sorted permission codes |
-| Revoke session | Session |
+| Revoke own session | Session ID |
 | Link Google | Redirect key |
-| Others | None; the actor's own account is already bound |
+| Suspend or restore an account | Action, account ID |
+| Revoke an account's session | Action, account ID, session ID |
+| Assign or remove a role | Action, account ID, role ID |
+| Create a role | Action and every request field |
+| Update a role | Action, role ID and every changed field |
+| Retire a role | Action, role ID |
+| Replace role permissions | Action, role ID, sorted permission codes |
+| Other self-service operations | None; actor, session and purpose are already bound |
 
-Use a keyed digest instead of plain SHA-256, because an email address can be guessed. This needs its own HMAC purpose. SP-005 tested the encoding for HMAC, not this use.
+Every value the request can change must be bound. An operation added later needs its own row.
+
+Use a keyed digest instead of plain SHA-256, because an email address can be guessed. This needs its own HMAC purpose. The grant stores the key ID, so a rotation does not break open grants. SP-005 tested the encoding for HMAC, not this use.
 
 ### Recovery codes at first enrollment
 The draft already returns `newRecoveryCodes` together with the authentication result. Proposal: create the codes, the factor and the session in one transaction, return the codes once with `no-store`, and never offer them again. If the response is lost, the user signs in with TOTP and regenerates them.
