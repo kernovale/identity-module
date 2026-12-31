@@ -1,6 +1,6 @@
 import { argon2Sync } from "node:crypto";
 import * as reference from "argon2";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { KdfGate, KdfOverloadedError } from "../src/kdf-gate.ts";
 import { hashPassword, needsRehash, normalizeForLogin, parsePhc, POLICY, preparePassword, verifyPassword } from "../src/password.ts";
 
@@ -109,13 +109,20 @@ describe("KDF gate", () => {
     expect(g.load).toEqual({ running: 0, queued: 0 });
   });
   it("does not let the timer of a started job remove another waiter", async () => {
-    const g = new KdfGate({ concurrency: 1, queue: 2, maxWaitMs: 60 });
-    const hold = (ms: number) => () => new Promise<string>((r) => setTimeout(() => r("done"), ms));
-    const first = g.run(hold(20));
-    const second = g.run(hold(80)); // starts at 20 ms and outlives its own wait limit
-    await new Promise((r) => setTimeout(r, 45));
-    const third = g.run(hold(1)); // queued at 45 ms; its limit is 105 ms
-    await expect(Promise.all([first, second, third])).resolves.toEqual(["done", "done", "done"]);
+    vi.useFakeTimers();
+    try {
+      const g = new KdfGate({ concurrency: 1, queue: 2, maxWaitMs: 60 });
+      const hold = (ms: number) => () => new Promise<string>((r) => setTimeout(() => r("done"), ms));
+      const first = g.run(hold(20));
+      const second = g.run(hold(80)); // starts at 20 ms and outlives its own wait limit
+      await vi.advanceTimersByTimeAsync(45);
+      const third = g.run(hold(1)); // queued at 45 ms, limit at 105 ms, starts at 100 ms
+      const all = Promise.allSettled([first, second, third]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect((await all).map((r) => r.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
   it.each([0, NaN, Infinity, 1.5])("refuses a wait limit of %d", (maxWaitMs) => {
     expect(() => new KdfGate({ concurrency: 1, queue: 1, maxWaitMs })).toThrow(RangeError);

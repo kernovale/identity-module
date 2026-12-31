@@ -1,6 +1,6 @@
 {
   "environment": {
-    "date": "2026-12-31T19:41:49.873Z",
+    "date": "2026-12-31T20:17:41.515Z",
     "node": "v24.24.0",
     "openssl": "3.5.10",
     "platform": "darwin-arm64",
@@ -19,97 +19,97 @@
     {
       "concurrency": 1,
       "hashes": 60,
-      "perSecond": 42.8,
-      "p50": 23.3,
-      "p95": 23.6,
-      "p99": 23.7,
+      "perSecond": 44,
+      "p50": 22.7,
+      "p95": 23,
+      "p99": 23.4,
       "peakRssMiB": 145,
       "eventLoopP99Ms": 1.5
     },
     {
       "concurrency": 2,
       "hashes": 60,
-      "perSecond": 56.6,
-      "p50": 35.1,
-      "p95": 37.2,
-      "p99": 42.6,
+      "perSecond": 57.5,
+      "p50": 34.6,
+      "p95": 36.3,
+      "p99": 38,
       "peakRssMiB": 211,
       "eventLoopP99Ms": 1.7
     },
     {
       "concurrency": 4,
       "hashes": 60,
-      "perSecond": 69.7,
-      "p50": 56.4,
-      "p95": 60.6,
-      "p99": 73.9,
-      "peakRssMiB": 340,
-      "eventLoopP99Ms": 4.1
+      "perSecond": 71.5,
+      "p50": 55.5,
+      "p95": 59.3,
+      "p99": 63.2,
+      "peakRssMiB": 339,
+      "eventLoopP99Ms": 3.5
     },
     {
       "concurrency": 8,
       "hashes": 60,
-      "perSecond": 68.5,
-      "p50": 114.3,
-      "p95": 131.7,
-      "p99": 132.5,
-      "peakRssMiB": 340,
-      "eventLoopP99Ms": 3.9
+      "perSecond": 71.5,
+      "p50": 111.2,
+      "p95": 116.1,
+      "p99": 119.2,
+      "peakRssMiB": 339,
+      "eventLoopP99Ms": 3.7
     }
   ],
   "package": [
     {
       "concurrency": 1,
       "hashes": 60,
-      "perSecond": 47.3,
-      "p50": 21.1,
-      "p95": 21.5,
-      "p99": 22.2,
+      "perSecond": 48.6,
+      "p50": 20.5,
+      "p95": 20.8,
+      "p99": 21.1,
       "peakRssMiB": 146,
-      "eventLoopP99Ms": 1.7
+      "eventLoopP99Ms": 1.3
     },
     {
       "concurrency": 2,
       "hashes": 60,
-      "perSecond": 59.5,
-      "p50": 33.4,
-      "p95": 36.4,
-      "p99": 36.7,
+      "perSecond": 60.8,
+      "p50": 32.9,
+      "p95": 34.9,
+      "p99": 35.8,
       "peakRssMiB": 211,
-      "eventLoopP99Ms": 1.8
+      "eventLoopP99Ms": 1.6
     },
     {
       "concurrency": 4,
       "hashes": 60,
-      "perSecond": 73.5,
-      "p50": 54.3,
-      "p95": 56.9,
-      "p99": 58.3,
-      "peakRssMiB": 340,
+      "perSecond": 74.8,
+      "p50": 53.1,
+      "p95": 56.7,
+      "p99": 57.7,
+      "peakRssMiB": 339,
       "eventLoopP99Ms": 3.6
     },
     {
       "concurrency": 8,
       "hashes": 60,
-      "perSecond": 72.7,
-      "p50": 109,
-      "p95": 113.2,
-      "p99": 114.9,
-      "peakRssMiB": 340,
-      "eventLoopP99Ms": 3.7
+      "perSecond": 74.7,
+      "p50": 106.6,
+      "p95": 112,
+      "p99": 113.6,
+      "peakRssMiB": 339,
+      "eventLoopP99Ms": 3.6
     }
   ],
   "overload": {
     "gate": {
       "concurrency": 2,
-      "queue": 16,
+      "queue": 8,
       "maxWaitMs": 2000
     },
     "requests": 200,
-    "served": 18,
-    "refused": 182,
+    "served": 10,
+    "refused": 190,
     "slowestRefusalMs": 0.4,
-    "peakRssMiB": 339,
-    "eventLoopP99Ms": 2.8
+    "peakRssMiB": 340,
+    "eventLoopP99Ms": 1.9
   }
 }

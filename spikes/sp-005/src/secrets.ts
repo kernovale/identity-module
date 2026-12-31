@@ -17,7 +17,8 @@ const ring = (purpose: string, keys: readonly VersionedKey<KeyObject>[]) => {
 };
 /** Length-prefixed, so no two different well-formed inputs share an encoding. */
 const encode = (...parts: readonly string[]): Buffer => Buffer.concat(parts.flatMap((part) => {
-  // UTF-8 maps every lone surrogate to the same bytes.
+  // UTF-8 maps every lone surrogate to the same bytes. HTTP validation must reject
+  // such input first; reaching this line is a programming error.
   if (/\p{Surrogate}/u.test(part)) throw new RangeError("malformed string");
   const bytes = Buffer.from(part, "utf8");
   const size = Buffer.alloc(4);

@@ -49,7 +49,7 @@ for (const c of [1, 2, 4, 8]) {
 }
 
 // Overload: far more demand than capacity. Work must stay bounded and the rest must be refused quickly.
-const limits = { concurrency: 2, queue: 16, maxWaitMs: 2000 };
+const limits = { concurrency: 2, queue: 8, maxWaitMs: 2000 };
 const gate = new KdfGate(limits);
 let served = 0; let refused = 0;
 const refusals: number[] = [];

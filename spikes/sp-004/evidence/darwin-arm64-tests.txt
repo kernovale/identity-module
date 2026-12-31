@@ -1,6 +1,6 @@
-date: 2026-12-31T20:10:58Z
+date: 2026-12-31T20:18:00Z
 node: v24.24.0, platform: Darwin arm64
-sources: 6146ae0c494caf1c (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: 240a5dfd0823e7b2 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3
  ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters
  ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions

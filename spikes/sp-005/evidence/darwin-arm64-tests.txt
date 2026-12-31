@@ -1,6 +1,6 @@
-date: 2026-12-31T20:10:58Z
+date: 2026-12-31T20:18:01Z
 node: v24.24.0, platform: Darwin arm64
-sources: 3e791308c70e6e3e (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: c385fd2ecdc0c02f (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/secrets.test.ts > known vectors > AES-256-GCM: test case 16 of the GCM specification
  ✓ tests/secrets.test.ts > known vectors > HMAC-SHA-256: RFC 4231 test case 2
  ✓ tests/secrets.test.ts > known vectors > SHA-256: FIPS 180 example
