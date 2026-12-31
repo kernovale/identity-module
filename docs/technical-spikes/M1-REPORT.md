@@ -17,7 +17,7 @@ The [roadmap](../ROADMAP.md) asks for the following.
 | Missing M0 lint, test and CI | Done | Root scripts, CI job `quality` |
 
 ## Verification
-[CI run 53031181352](https://github.com/kernovale/identity-module/actions/runs/53031181352) on commit `c68a6a1` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. The same suites pass on macOS arm64. The concurrency suite passed five more times in a row locally.
+[CI run 53035618675](https://github.com/kernovale/identity-module/actions/runs/53035618675) on commit `d8ad6b7` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. The same suites pass on macOS arm64. Later commits change documents only. Earlier versions of the concurrency suite were repeated locally without a flaky result.
 
 | Suite | Tests | What it covers |
 |---|---:|---|
