@@ -1,0 +1,1 @@
+import "@spike/identity-prisma";

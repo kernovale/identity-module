@@ -1,5 +1,5 @@
 # Development and Repository Governance
-Adapt existing Kernovale Engineering Playbook, Repository Security Baseline (B0+B1+B2) and ci.template.yml. No repo settings confirmed or changed by this package. Initial Node 24 LTS, pnpm 10 candidate align exact packageManager/lockfile + verified CI toolchain; patches maintained, no major runtime upgrade before post-V1.1 review.
+Adapt existing Kernovale Engineering Playbook, Repository Security Baseline (B0+B1+B2) and ci.template.yml. No repo settings confirmed or changed by this package. Initial Node 24 LTS, pnpm 12 (exact version in `packageManager`, see [SP-001](technical-spikes/SP-001.md)) aligned with lockfile + CI toolchain; patches maintained, no major runtime upgrade before post-V1.1 review.
 
 ## Intended layout
 ```

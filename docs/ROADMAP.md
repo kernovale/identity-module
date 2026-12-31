@@ -1,5 +1,5 @@
 # M0–M8 Implementation Roadmap
-**Status:** all milestones pending. Vertical slices combine Core, persistence, adapters and HTTP as needed. No fake completed status or date promises.
+**Status:** see [project state](PROJECT_CONTEXT.md#project-state). Vertical slices combine Core, persistence, adapters and HTTP as needed. No fake completed status or date promises.
 
 ```mermaid
 flowchart TD

@@ -15,8 +15,10 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 |---|---|
 | Reviews 001–009 | Direction approved |
 | Spec consolidation | This baseline, pending repository review |
-| M0–M8 | Not started |
-| Implementation/CI/security findings | Not yet available |
+| M0 | Workspace foundation merged without the quality CI and test commands the roadmap requires; maintainer decision pending |
+| M1 | In progress: [SP-001](technical-spikes/SP-001.md) awaits its Linux CI run; SP-002–005 not started |
+| M2–M8 | Not started |
+| Product implementation / security findings | Not yet available |
 
 ## Next steps
 1. Review this package and resolve [open validation items](technical-spikes/README.md).

@@ -1,0 +1,13 @@
+packages:
+  - "packages/*"
+
+# Same settings as the repository root, so the root policy is what is tested.
+sharedWorkspaceLockfile: true
+linkWorkspacePackages: false
+saveExact: true
+
+# pnpm 12 fails the install on undecided build scripts. These are denied, not
+# approved: verify.mjs proves generation and runtime work without them.
+allowBuilds:
+  "@prisma/engines": false
+  prisma: false
