@@ -263,12 +263,12 @@ describe("constraints hold even without application locking", () => {
     payload_ciphertext, payload_key_id, payload_nonce, payload_tag, lease_until, claim_token) VALUES (gen_random_uuid(), 'X', ${values})`;
   const [ok12, ok16] = ["decode(repeat('00', 12), 'hex')", "decode(repeat('00', 16), 'hex')"];
   const pending = (nonce: string, tag: string, lease = "null, null") => outbox(`'PENDING', now(), now(), now(), '\\x01', 'k1', ${nonce}, ${tag}, ${lease}`);
-  const actionToken = (purpose: string) => `INSERT INTO identity.security_action_tokens (token_id, account_id, purpose, format, token_digest, security_version, max_attempts, created_at, expires_at)
-    SELECT gen_random_uuid(), account_id, '${purpose}', 'LINK', decode(repeat('00', 32), 'hex'), 1, 5, now(), now() FROM identity.accounts LIMIT 1`;
+  const actionToken = (purpose: string, target = "null") => `INSERT INTO identity.security_action_tokens (token_id, account_id, purpose, target_normalized_email, format, token_digest, security_version, max_attempts, created_at, expires_at)
+    SELECT gen_random_uuid(), account_id, '${purpose}', ${target}, 'LINK', decode(repeat('00', 32), 'hex'), 1, 5, now(), now() FROM identity.accounts LIMIT 1`;
   const change = (target: string) => `INSERT INTO identity.email_change_requests (request_id, account_id, target_normalized_email, target_original_email, status, security_version, requested_at, expires_at)
     SELECT gen_random_uuid(), account_id, '${target}', 'x', 'PENDING', 1, now(), now() FROM identity.accounts LIMIT 1`;
   it("accepts complete outbox, token and email change rows", async () => {
-    for (const sql of [pending(ok12, ok16), actionToken("PASSWORD_RESET"), change("NEW@EXAMPLE.TEST")]) {
+    for (const sql of [pending(ok12, ok16), actionToken("PASSWORD_RESET", "'A@EXAMPLE.TEST'"), change("NEW@EXAMPLE.TEST")]) {
       expect((await db.query("runtime", sql)).rowCount).toBe(1);
     }
   });
@@ -277,6 +277,7 @@ describe("constraints hold even without application locking", () => {
     ["outbox payload without nonce", pending("null", ok16)],
     ["outbox payload without tag", pending(ok12, "null")],
     ["pending outbox row with half a lease", pending(ok12, ok16, "now(), null")],
+    ["reset token without its address", actionToken("PASSWORD_RESET")],
     ["email change token without its request", actionToken("EMAIL_CHANGE_VERIFICATION")],
     ["lower-case email change target", change("new@example.test")],
   ])("rejects %s", async (_name, sql) => {

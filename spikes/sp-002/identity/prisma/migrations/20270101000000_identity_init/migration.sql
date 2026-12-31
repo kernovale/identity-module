@@ -55,7 +55,7 @@ CREATE TABLE identity.account_email_claims (
   created_at              timestamptz NOT NULL,
   CONSTRAINT account_email_claims_request_fkey FOREIGN KEY (email_change_request_id, account_id) REFERENCES identity.email_change_requests (request_id, account_id),
   CONSTRAINT account_email_claims_type_check CHECK (claim_type IN ('CURRENT', 'RESERVED')),
-  CONSTRAINT account_email_claims_normalized_check CHECK (normalized_email = upper(normalized_email) AND normalized_email ~ '^[!-~]+$' AND octet_length(normalized_email) BETWEEN 3 AND 320),
+  CONSTRAINT account_email_claims_normalized_check CHECK (normalized_email = upper(normalized_email) AND normalized_email ~ '^[!-~]+$' AND octet_length(normalized_email) BETWEEN 3 AND 254),
   CONSTRAINT account_email_claims_request_check CHECK ((claim_type = 'RESERVED') = (email_change_request_id IS NOT NULL)),
   CONSTRAINT account_email_claims_expiry_check CHECK (claim_type = 'CURRENT' OR expires_at IS NOT NULL)
 );
@@ -246,7 +246,9 @@ CREATE TABLE identity.security_action_tokens (
   invalidated_at          timestamptz,
   CONSTRAINT security_action_tokens_request_fkey FOREIGN KEY (email_change_request_id, account_id) REFERENCES identity.email_change_requests (request_id, account_id) ON DELETE CASCADE,
   CONSTRAINT security_action_tokens_purpose_check CHECK (purpose IN ('EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION', 'EMAIL_CHANGE_CANCELLATION')),
-  CONSTRAINT security_action_tokens_target_check CHECK ((purpose IN ('EMAIL_CHANGE_VERIFICATION', 'EMAIL_CHANGE_CANCELLATION')) = (email_change_request_id IS NOT NULL)),
+  CONSTRAINT security_action_tokens_target_check CHECK (
+    CASE WHEN purpose IN ('EMAIL_CHANGE_VERIFICATION', 'EMAIL_CHANGE_CANCELLATION') THEN email_change_request_id IS NOT NULL AND target_normalized_email IS NULL
+    ELSE email_change_request_id IS NULL AND target_normalized_email IS NOT NULL END),
   CONSTRAINT security_action_tokens_format_check CHECK ((format = 'LINK' AND key_id IS NULL) OR (format = 'OTP' AND key_id IS NOT NULL)),
   CONSTRAINT security_action_tokens_digest_check CHECK (octet_length(token_digest) = 32),
   CONSTRAINT security_action_tokens_attempts_check CHECK (max_attempts > 0 AND attempt_count BETWEEN 0 AND max_attempts)
