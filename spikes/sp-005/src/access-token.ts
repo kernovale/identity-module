@@ -1,6 +1,6 @@
 // EXPERIMENTAL candidate for SP-005. A valid token is necessary, never sufficient:
 // SES-001 also requires the PostgreSQL session check.
-import { createPrivateKey, createPublicKey, randomUUID, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, randomUUID, sign, verify, type KeyObject } from "node:crypto";
 import { errors, jwtVerify, SignJWT } from "jose";
 import { KeyConfigurationError, Keyring, type VersionedKey } from "./keyring.ts";
 
@@ -22,8 +22,11 @@ export function createSigningKeyring(keys: readonly VersionedKey<SigningKey>[]):
       throw new KeyConfigurationError(`${id}: RS256 needs an RSA key of at least 2048 bits with exponent 65537`);
     }
   }
-  const ring = new Keyring("jwt-signing", keys, (key) => key.publicKey);
-  if (!ring.active.key.privateKey) throw new KeyConfigurationError("the active signing key has no private part");
+  const ring = new Keyring("jwt-signing", keys, (key) => key.publicKey, "BOUNDED");
+  const { privateKey, publicKey } = ring.active.key;
+  if (!privateKey) throw new KeyConfigurationError("the active signing key has no private part");
+  const probe = Buffer.from("startup check");
+  if (!verify("sha256", probe, publicKey, sign("sha256", probe, privateKey))) throw new KeyConfigurationError("the active signing key pair does not match");
   return ring;
 }
 
@@ -36,6 +39,10 @@ export class AccessTokens {
   readonly #ring: Keyring<SigningKey>;
   readonly #policy: AccessTokenPolicy;
   constructor(ring: Keyring<SigningKey>, policy: AccessTokenPolicy) {
+    const { issuer, audience, lifetimeSeconds: life, clockToleranceSeconds: skew } = policy;
+    if (!issuer || !audience || !Number.isInteger(life) || life < 1 || life > 3600 || !Number.isInteger(skew) || skew < 0 || skew > 60) {
+      throw new KeyConfigurationError("invalid access token policy");
+    }
     this.#ring = ring;
     this.#policy = policy;
   }

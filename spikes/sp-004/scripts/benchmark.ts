@@ -4,9 +4,9 @@ import { cpus, totalmem } from "node:os";
 import { monitorEventLoopDelay, performance } from "node:perf_hooks";
 import * as reference from "argon2";
 import { KdfGate, KdfOverloadedError } from "../src/kdf-gate.ts";
-import { hashPassword, POLICY } from "../src/password.ts";
+import { hashPassword, normalizeForLogin, POLICY } from "../src/password.ts";
 
-const PASSWORD = "correct horse battery staple";
+const PASSWORD = normalizeForLogin("correct horse battery staple")!;
 const MIB = 1024 * 1024;
 const percentile = (sorted: number[], p: number) => +(sorted[Math.min(sorted.length - 1, Math.ceil(p * sorted.length) - 1)] ?? 0).toFixed(1);
 

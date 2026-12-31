@@ -9,10 +9,18 @@ export interface VersionedKey<K> {
   readonly id: string;
   readonly state: KeyState;
   readonly key: K;
-  /** Required for VERIFICATION_ONLY: the overlap must end. */
+  /** End of the overlap. Only for VERIFICATION_ONLY keys. */
   readonly usableUntil?: Date;
 }
 
+/**
+ * BOUNDED: verification-only keys need an end date (short-lived tokens).
+ * UNTIL_MIGRATED: durable data may outlive any date, so a key is removed only
+ * after no record refers to it.
+ */
+export type OverlapRule = "BOUNDED" | "UNTIL_MIGRATED";
+
+const STATES: readonly string[] = ["ACTIVE", "VERIFICATION_ONLY", "REVOKED"] satisfies KeyState[];
 const material = (key: KeyObject): string => createHash("sha256")
   .update(key.type === "secret" ? key.export() : key.export({ type: "spki", format: "der" })).digest("hex");
 
@@ -21,12 +29,18 @@ export class Keyring<K> {
   readonly #active: VersionedKey<K>;
   readonly fingerprints: readonly string[];
 
-  constructor(readonly purpose: string, keys: readonly VersionedKey<K>[], publicPart: (key: K) => KeyObject) {
+  constructor(readonly purpose: string, keys: readonly VersionedKey<K>[], publicPart: (key: K) => KeyObject, overlap: OverlapRule) {
+    // Keys come from Host configuration, so types alone prove nothing.
+    for (const { id, state, usableUntil } of keys) {
+      if (!STATES.includes(state)) throw new KeyConfigurationError(`${purpose}: unknown key state`);
+      if (usableUntil !== undefined && !(usableUntil instanceof Date && Number.isFinite(usableUntil.getTime()))) throw new KeyConfigurationError(`${purpose}: invalid end date for ${id}`);
+      if (usableUntil && state !== "VERIFICATION_ONLY") throw new KeyConfigurationError(`${purpose}: only a verification-only key has an end date`);
+    }
     const active = keys.filter((k) => k.state === "ACTIVE");
     if (active.length !== 1 || !active[0]) throw new KeyConfigurationError(`${purpose}: exactly one active key is required`);
     if (keys.some((k) => !/^[A-Za-z0-9._-]{1,64}$/.test(k.id))) throw new KeyConfigurationError(`${purpose}: invalid key id`);
     if (new Set(keys.map((k) => k.id)).size !== keys.length) throw new KeyConfigurationError(`${purpose}: duplicate key id`);
-    if (keys.some((k) => k.state === "VERIFICATION_ONLY" && !k.usableUntil)) throw new KeyConfigurationError(`${purpose}: overlap needs an end`);
+    if (overlap === "BOUNDED" && keys.some((k) => k.state === "VERIFICATION_ONLY" && !k.usableUntil)) throw new KeyConfigurationError(`${purpose}: overlap needs an end`);
     this.#keys = new Map(keys.map((k) => [k.id, k]));
     this.#active = active[0];
     this.fingerprints = keys.map((k) => material(publicPart(k.key)));

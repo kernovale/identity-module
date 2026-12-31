@@ -11,7 +11,7 @@ export class KdfGate {
   readonly #limits: { readonly concurrency: number; readonly queue: number; readonly maxWaitMs: number };
 
   constructor(limits: { readonly concurrency: number; readonly queue: number; readonly maxWaitMs: number }) {
-    if (!Number.isInteger(limits.concurrency) || limits.concurrency < 1 || !Number.isInteger(limits.queue) || limits.queue < 0 || !(limits.maxWaitMs > 0)) {
+    if (!Number.isInteger(limits.concurrency) || limits.concurrency < 1 || !Number.isInteger(limits.queue) || limits.queue < 0 || !Number.isInteger(limits.maxWaitMs) || limits.maxWaitMs < 1 || limits.maxWaitMs > 60_000) {
       throw new RangeError("invalid KDF limits");
     }
     this.#limits = limits;

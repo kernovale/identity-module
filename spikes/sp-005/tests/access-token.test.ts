@@ -1,5 +1,5 @@
-import { createHmac, createPublicKey, createSign, createVerify, generateKeyPairSync, randomUUID, type KeyObject } from "node:crypto";
-import { compactVerify, importJWK } from "jose";
+import { constants, createHmac, createPublicKey, createSign, createVerify, generateKeyPairSync, randomUUID, sign as signRaw, type KeyObject } from "node:crypto";
+import { compactVerify, importJWK, jwtVerify } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessTokens, createSigningKeyring, signingKeyFromPem, TOKEN_TYPE, type SigningKey } from "../src/access-token.ts";
 import { KeyConfigurationError, type VersionedKey } from "../src/keyring.ts";
@@ -21,6 +21,13 @@ beforeAll(() => {
 
 const goodHeader = { alg: "RS256", typ: TOKEN_TYPE, kid: "k1" };
 const goodClaims = () => ({ sub: randomUUID(), sid: randomUUID(), jti: randomUUID(), iss: POLICY.issuer, aud: POLICY.audience, iat: sec, exp: sec + 300 });
+/** A correctly signed token for another algorithm, so only the allowlist can reject it. */
+function forgeAs(alg: "PS256" | "RS384" | "RS512"): string {
+  const input = `${b64({ ...goodHeader, alg })}.${b64(goodClaims())}`;
+  const bits = alg.slice(2);
+  const padding = alg === "PS256" ? { padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 } : {};
+  return `${input}.${signRaw(`sha${bits}`, Buffer.from(input), { key: k1.privateKey!, ...padding }).toString("base64url")}`;
+}
 /** Signs arbitrary content with node:crypto, independent of the library under test. */
 function forge(header: object, claims: object, signer: KeyObject = k1.privateKey!, hash = "RSA-SHA256"): string {
   const input = `${b64(header)}.${b64(claims)}`;
@@ -63,13 +70,25 @@ describe("rejection", () => {
   });
 
   it.each<[string, object]>([
-    ["alg PS256", { ...goodHeader, alg: "PS256" }], ["alg RS512", { ...goodHeader, alg: "RS512" }],
     ["typ JWT", { ...goodHeader, typ: "JWT" }], ["typ at+jwt", { ...goodHeader, typ: "at+jwt" }], ["no typ", { alg: "RS256", kid: "k1" }],
     ["no kid", { alg: "RS256", typ: TOKEN_TYPE }], ["unknown kid", { ...goodHeader, kid: "k9" }], ["numeric kid", { ...goodHeader, kid: 1 }],
     ["prototype kid", { ...goodHeader, kid: "__proto__" }], ["crit", { ...goodHeader, crit: ["x"], x: 1 }],
     ["jku", { ...goodHeader, jku: "https://evil.example.test/jwks" }],
   ])("header: %s", async (_name, header) => {
     expect(await outcome(forge(header, goodClaims()))).toBe("INVALID");
+  });
+
+  it.each(["PS256", "RS384", "RS512"] as const)("alg %s, correctly signed with our key", async (alg) => {
+    const token = forgeAs(alg);
+    await expect(jwtVerify(token, k1.publicKey, { algorithms: [alg], currentDate: NOW })).resolves.toBeDefined();
+    expect(await outcome(token)).toBe("INVALID");
+  });
+
+  it("refuses an oversized token even when it is authentic", async () => {
+    // A long configured audience, so that only the size limit can object.
+    const audience = "x".repeat(4096);
+    const wide = new AccessTokens(createSigningKeyring([key("k1", k1)]), { ...POLICY, audience });
+    expect((await wide.verify(forge(goodHeader, { ...goodClaims(), aud: audience }), NOW)).ok).toBe(false);
   });
 
   it("header: embedded jwk is never used as the key", async () => {
@@ -150,11 +169,22 @@ describe("key rotation", () => {
     ["no active key", () => [key("k1", k1, { state: "REVOKED" })]], ["two active keys", () => [key("k1", k1), key("k2", k2)]],
     ["duplicate id", () => [key("k1", k1), key("k1", k2, { state: "REVOKED" })]], ["same material twice", () => [key("k1", k1), key("k2", k1, { state: "REVOKED" })]],
     ["overlap without end", () => [key("k1", k1), key("k2", k2, { state: "VERIFICATION_ONLY" })]], ["active key without private part", () => [key("k1", publicOnly(k1))]],
+    ["unknown state", () => [key("k1", k1), key("k2", k2, { state: "RETIRED" as "REVOKED" })]],
+    ["invalid end date", () => [key("k1", k1), key("k2", k2, { state: "VERIFICATION_ONLY", usableUntil: new Date(NaN) })]],
+    ["end date on the active key", () => [key("k1", k1, { usableUntil: at(1) })]],
+    ["mismatched pair", () => [key("k1", { privateKey: k1.privateKey!, publicKey: k2.publicKey })]],
+    ["malformed key id", () => [key("k 1", k1)]],
+    ["exponent 3", () => [key("k1", generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 3 }))]],
     ["1024-bit RSA", () => [key("k1", rsa(1024))]], ["EC key", () => [key("k1", generateKeyPairSync("ec", { namedCurve: "P-256" }))]],
     ["RSA-PSS key", () => [key("k1", generateKeyPairSync("rsa-pss", { modulusLength: 2048 }))]],
   ])("refuses to start with %s", (_name, keys) => {
     expect(() => createSigningKeyring(keys())).toThrow(KeyConfigurationError);
   });
+
+  it.each([{ lifetimeSeconds: NaN }, { lifetimeSeconds: 0 }, { lifetimeSeconds: 86_400 }, { clockToleranceSeconds: NaN }, { clockToleranceSeconds: 600 }, { issuer: "" }, { audience: "" }])(
+    "refuses to start with policy %j", (bad) => {
+      expect(() => new AccessTokens(createSigningKeyring([key("k1", k1)]), { ...POLICY, ...bad })).toThrow(KeyConfigurationError);
+    });
 
   it("loads a PEM key and surfaces provider failures instead of calling them invalid tokens", async () => {
     const pem = k1.privateKey!.export({ type: "pkcs8", format: "pem" }) as string;

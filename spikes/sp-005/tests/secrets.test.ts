@@ -66,6 +66,23 @@ describe("secret cipher", () => {
   });
 });
 
+describe("durable data", () => {
+  it("keeps an old key usable without a date, until it is removed", () => {
+    const [b1, b2] = [randomBytes(32), randomBytes(32)];
+    const old = new SecretCipher("totp-secret", [key("e1", b1)]).seal(text, "r");
+    const both = new SecretCipher("totp-secret", [key("e2", b2), key("e1", b1, { state: "VERIFICATION_ONLY" })]);
+    expect(both.open(old, "r", new Date("2099-01-01"))).toEqual(text);
+  });
+  it("rejects malformed strings instead of merging them", () => {
+    expect(() => new KeyedDigest("email-otp", [key("h1")]).digest("c", "\ud800")).toThrow(RangeError);
+  });
+  it("draws all 12 nonce bytes at random", () => {
+    const cipher = new SecretCipher("totp-secret", [key("e1")]);
+    const nonces = Array.from({ length: 300 }, () => cipher.seal(text, "r").nonce);
+    for (let i = 0; i < 12; i++) expect(new Set(nonces.map((n) => n[i])).size).toBeGreaterThan(50);
+  });
+});
+
 describe("keyed digests", () => {
   it("matches only the same purpose, context and value", () => {
     const bytes = randomBytes(32);

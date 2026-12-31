@@ -12,7 +12,10 @@ const SALT_BYTES = 16;
 const TAG_BYTES = 32;
 
 export type PasswordRejection = "TOO_SHORT" | "TOO_LONG" | "MALFORMED" | "BLOCKLISTED";
-export type PreparedPassword = { readonly ok: true; readonly value: string } | { readonly ok: false; readonly reason: PasswordRejection };
+declare const prepared: unique symbol;
+/** Normalized input. Only preparePassword and normalizeForLogin create it, so NFC cannot be skipped. */
+export type NormalizedPassword = string & { readonly [prepared]: true };
+export type PreparedPassword = { readonly ok: true; readonly value: NormalizedPassword } | { readonly ok: false; readonly reason: PasswordRejection };
 
 /** NFC, no trimming, 15 to 128 Unicode code points, then the blocklist. */
 export function preparePassword(input: string, blocklist: { has(value: string): boolean }): PreparedPassword {
@@ -25,7 +28,13 @@ export function preparePassword(input: string, blocklist: { has(value: string): 
   if (length < 15) return { ok: false, reason: "TOO_SHORT" };
   if (length > 128) return { ok: false, reason: "TOO_LONG" };
   if (blocklist.has(value.toLowerCase())) return { ok: false, reason: "BLOCKLISTED" };
-  return { ok: true, value };
+  return { ok: true, value: value as NormalizedPassword };
+}
+
+/** Login applies the same normalization but reports nothing about the policy. */
+export function normalizeForLogin(input: string): NormalizedPassword | undefined {
+  if (input.length > 2048 || /\p{Surrogate}/u.test(input)) return undefined;
+  return input.normalize("NFC") as NormalizedPassword;
 }
 
 function derive(password: string, salt: Uint8Array, policy: Argon2Policy, tagLength: number): Promise<Buffer> {
@@ -47,8 +56,8 @@ export function parsePhc(phc: string): ParsedHash {
   if (!match) throw new Error("unsupported password hash");
   const [, m, t, p, salt, tag] = match as unknown as [string, string, string, string, string, string];
   const policy = { memoryKiB: Number(m), passes: Number(t), parallelism: Number(p) };
-  // A stored hash must not be able to demand unbounded work.
-  if (policy.memoryKiB > 262_144 || policy.passes > 10 || policy.parallelism > 16 || policy.memoryKiB < 8 * policy.parallelism) {
+  // A stored hash may cost at most twice the policy memory. Raise these with the policy.
+  if (policy.memoryKiB > 131_072 || policy.passes > 4 || policy.parallelism > 4 || policy.memoryKiB < 8 * policy.parallelism) {
     throw new Error("password hash parameters out of range");
   }
   const parsed = { policy, salt: Buffer.from(salt, "base64"), tag: Buffer.from(tag, "base64") };
@@ -56,13 +65,13 @@ export function parsePhc(phc: string): ParsedHash {
   return parsed;
 }
 
-export async function hashPassword(password: string, policy: Argon2Policy = POLICY): Promise<string> {
+export async function hashPassword(password: NormalizedPassword, policy: Argon2Policy = POLICY): Promise<string> {
   const salt = randomBytes(SALT_BYTES);
   const tag = await derive(password, salt, policy, TAG_BYTES);
   return `$argon2id$v=19$m=${policy.memoryKiB},t=${policy.passes},p=${policy.parallelism}$${b64(salt)}$${b64(tag)}`;
 }
 
-export async function verifyPassword(phc: string, password: string): Promise<boolean> {
+export async function verifyPassword(phc: string, password: NormalizedPassword): Promise<boolean> {
   const { policy, salt, tag } = parsePhc(phc);
   return timingSafeEqual(await derive(password, salt, policy, tag.length), tag);
 }

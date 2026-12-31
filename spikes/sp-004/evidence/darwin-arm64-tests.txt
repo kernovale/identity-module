@@ -1,6 +1,6 @@
-date: 2026-12-31T19:44:57Z
+date: 2026-12-31T20:10:58Z
 node: v24.24.0, platform: Darwin arm64
-sources: be4f91dca4667af6 (sha256 over file hashes, evidence excluded)
+sources: 6146ae0c494caf1c (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3
  ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters
  ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions
@@ -10,6 +10,7 @@ sources: be4f91dca4667af6 (sha256 over file hashes, evidence excluded)
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with old version before doing any work
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with huge memory before doing any work
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many passes before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many lanes before doing any work
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with non-canonical base64 before doing any work
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with empty before doing any work
  ✓ tests/argon2.test.ts > password policy > 14 code points
@@ -22,5 +23,10 @@ sources: be4f91dca4667af6 (sha256 over file hashes, evidence excluded)
  ✓ tests/argon2.test.ts > password policy > applies the blocklist without case sensitivity
  ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once
  ✓ tests/argon2.test.ts > KDF gate > releases the slot when work fails
+ ✓ tests/argon2.test.ts > KDF gate > does not let the timer of a started job remove another waiter
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 0
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of NaN
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of Infinity
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 1.5
  ✓ tests/argon2.test.ts > KDF gate > gives up on a waiter after the limit and stays usable
-      Tests  22 passed (22)
+      Tests  28 passed (28)

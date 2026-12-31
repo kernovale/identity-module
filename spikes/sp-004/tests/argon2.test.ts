@@ -2,9 +2,9 @@ import { argon2Sync } from "node:crypto";
 import * as reference from "argon2";
 import { describe, expect, it } from "vitest";
 import { KdfGate, KdfOverloadedError } from "../src/kdf-gate.ts";
-import { hashPassword, needsRehash, parsePhc, POLICY, preparePassword, verifyPassword } from "../src/password.ts";
+import { hashPassword, needsRehash, normalizeForLogin, parsePhc, POLICY, preparePassword, verifyPassword } from "../src/password.ts";
 
-const PASSWORD = "correct horse battery staple";
+const PASSWORD = normalizeForLogin("correct horse battery staple")!;
 const none = new Set<string>();
 
 describe("algorithm", () => {
@@ -25,7 +25,7 @@ describe("algorithm", () => {
     expect(await reference.verify(await hashPassword(PASSWORD), PASSWORD)).toBe(true);
     const theirs = await reference.hash(PASSWORD, { type: reference.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 4 });
     expect(await verifyPassword(theirs, PASSWORD)).toBe(true);
-    expect(await verifyPassword(theirs, `${PASSWORD} `)).toBe(false);
+    expect(await verifyPassword(theirs, normalizeForLogin(`${PASSWORD} `)!)).toBe(false);
   });
 
   it("salts every hash and rejects a tampered tag", async () => {
@@ -38,16 +38,22 @@ describe("algorithm", () => {
 
   it("asks for a rehash only when parameters differ", async () => {
     expect(needsRehash(await hashPassword(PASSWORD))).toBe(false);
-    const old = await hashPassword(PASSWORD, { ...POLICY, passes: 2 });
-    expect(await verifyPassword(old, PASSWORD)).toBe(true);
-    expect(needsRehash(old)).toBe(true);
+    for (const change of [{ passes: 2 }, { memoryKiB: 32_768 }, { parallelism: 2 }]) {
+      const old = await hashPassword(PASSWORD, { ...POLICY, ...change });
+      expect(await verifyPassword(old, PASSWORD)).toBe(true);
+      expect(needsRehash(old)).toBe(true);
+    }
+    const base = { type: reference.argon2id, memoryCost: 65_536, timeCost: 3, parallelism: 4 } as const;
+    expect(needsRehash(await reference.hash(PASSWORD, { ...base, hashLength: 24 }))).toBe(true);
+    expect(needsRehash(await reference.hash(PASSWORD, { ...base, salt: Buffer.alloc(12, 1) }))).toBe(true);
   });
 
   it.each([
     ["argon2i", "$argon2i$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
     ["old version", "$argon2id$v=16$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
-    ["huge memory", "$argon2id$v=19$m=9999999,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
-    ["many passes", "$argon2id$v=19$m=65536,t=99,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+    ["huge memory", "$argon2id$v=19$m=131073,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+    ["many passes", "$argon2id$v=19$m=65536,t=5,p=4$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+    ["many lanes", "$argon2id$v=19$m=65536,t=3,p=5$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
     ["non-canonical base64", "$argon2id$v=19$m=65536,t=3,p=4$AAAAAAAAAAAAAAAAAAAAAB$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
     ["empty", ""],
   ])("refuses a stored hash with %s before doing any work", async (_name, phc) => {
@@ -67,6 +73,9 @@ describe("password policy", () => {
     const composed = "\u00e9".repeat(15);
     const [a, b] = [preparePassword(decomposed, none), preparePassword(composed, none)];
     expect(a).toEqual(b);
+    const hash = await hashPassword((a as { value: typeof PASSWORD }).value);
+    expect(await verifyPassword(hash, normalizeForLogin(decomposed)!)).toBe(true);
+    expect(await verifyPassword(hash, normalizeForLogin(composed)!)).toBe(true);
     expect(preparePassword("e\u0301".repeat(14), none)).toEqual({ ok: false, reason: "TOO_SHORT" });
   });
   it("keeps surrounding spaces", () => {
@@ -98,6 +107,18 @@ describe("KDF gate", () => {
     const g = gate();
     await expect(g.run(() => Promise.reject(new Error("boom")))).rejects.toThrow("boom");
     expect(g.load).toEqual({ running: 0, queued: 0 });
+  });
+  it("does not let the timer of a started job remove another waiter", async () => {
+    const g = new KdfGate({ concurrency: 1, queue: 2, maxWaitMs: 60 });
+    const hold = (ms: number) => () => new Promise<string>((r) => setTimeout(() => r("done"), ms));
+    const first = g.run(hold(20));
+    const second = g.run(hold(80)); // starts at 20 ms and outlives its own wait limit
+    await new Promise((r) => setTimeout(r, 45));
+    const third = g.run(hold(1)); // queued at 45 ms; its limit is 105 ms
+    await expect(Promise.all([first, second, third])).resolves.toEqual(["done", "done", "done"]);
+  });
+  it.each([0, NaN, Infinity, 1.5])("refuses a wait limit of %d", (maxWaitMs) => {
+    expect(() => new KdfGate({ concurrency: 1, queue: 1, maxWaitMs })).toThrow(RangeError);
   });
   it("gives up on a waiter after the limit and stays usable", async () => {
     const g = new KdfGate({ concurrency: 1, queue: 1, maxWaitMs: 20 });

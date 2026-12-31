@@ -13,10 +13,12 @@ export const secretKey = (bytes: Uint8Array): KeyObject => {
 };
 const ring = (purpose: string, keys: readonly VersionedKey<KeyObject>[]) => {
   if (keys.some((k) => k.key.type !== "secret" || k.key.symmetricKeySize !== 32)) throw new KeyConfigurationError(`${purpose}: 256-bit secret keys required`);
-  return new Keyring(purpose, keys, (key) => key);
+  return new Keyring(purpose, keys, (key) => key, "UNTIL_MIGRATED");
 };
-/** Length-prefixed, so no two different inputs share an encoding. */
+/** Length-prefixed, so no two different well-formed inputs share an encoding. */
 const encode = (...parts: readonly string[]): Buffer => Buffer.concat(parts.flatMap((part) => {
+  // UTF-8 maps every lone surrogate to the same bytes.
+  if (/\p{Surrogate}/u.test(part)) throw new RangeError("malformed string");
   const bytes = Buffer.from(part, "utf8");
   const size = Buffer.alloc(4);
   size.writeUInt32BE(bytes.length);
