@@ -1,7 +1,7 @@
-date: 2026-12-31T20:10:58Z
+date: 2026-12-31T20:42:08Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (postgres:18-bookworm container)
-sources: 9829a121e42af8bb (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: f90ef4c4aa0d302d (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/migrations.test.ts > clean and upgrade migration > runs on PostgreSQL 18
  ✓ tests/migrations.test.ts > clean and upgrade migration > deploys identity next to an existing product without touching it
  ✓ tests/runtime.test.ts > runtime client with the least-privilege role > reads and writes identity tables
@@ -13,7 +13,6 @@ sources: 9829a121e42af8bb (run in the spike directory: git ls-files -co --exclud
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: ALTER TABLE identity.accounts ADD COLUMN x int
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: DROP TABLE identity.accounts
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: TRUNCATE identity.accounts CASCADE
- ✓ tests/migrations.test.ts > clean and upgrade migration > creates the 22 designed tables and no triggers or routines
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: SELECT * FROM identity._prisma_migrations
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: UPDATE identity.security_events SET outcome = 'SUCCESS'
  ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.security_events
@@ -29,6 +28,7 @@ sources: 9829a121e42af8bb (run in the spike directory: git ls-files -co --exclud
  ✓ tests/runtime.test.ts > privileges > migrator cannot run: SELECT * FROM public.goals
  ✓ tests/runtime.test.ts > privileges > migrator cannot run: CREATE TABLE public.x (id int)
  ✓ tests/runtime.test.ts > privileges > product cannot run: SELECT * FROM identity.accounts
+ ✓ tests/migrations.test.ts > clean and upgrade migration > creates the 22 designed tables and no triggers or routines
  ✓ tests/runtime.test.ts > privileges > product cannot run: CREATE TABLE identity.x (id int)
  ✓ tests/migrations.test.ts > clean and upgrade migration > reports each history as up to date independently
  ✓ tests/migrations.test.ts > clean and upgrade migration > is a no-op when repeated

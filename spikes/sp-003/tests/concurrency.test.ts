@@ -245,7 +245,7 @@ describe("constraints hold even without application locking", () => {
     const stranger = await register(replicaA, email(), NOW);
     await expect(replicaA.reauthentication_grants.create({ data: {
       grant_id: randomUUID(), account_id: stranger, session_id: a.sessionId, token_digest: digest(newToken()), purpose: "X",
-      target_fingerprint: digest("t"), security_version: 1, created_at: NOW, expires_at: later(1) } }).catch(classify)).resolves.toBe("CONFLICT");
+      target_fingerprint: digest("t"), target_key_id: "k1", security_version: 1, created_at: NOW, expires_at: later(1) } }).catch(classify)).resolves.toBe("CONFLICT");
   });
   it.each([
     ["invalid status", "UPDATE identity.accounts SET status = 'NOPE'"],
@@ -254,6 +254,31 @@ describe("constraints hold even without application locking", () => {
     ["lower-case normalized email", "UPDATE identity.account_email_claims SET normalized_email = lower(normalized_email)"],
     ["non-ASCII normalized email", "UPDATE identity.account_email_claims SET normalized_email = 'É' || normalized_email"],
     ["idle beyond absolute", "UPDATE identity.sessions SET idle_expires_at = absolute_expires_at + interval '1 second'"],
+  ])("rejects %s", async (_name, sql) => {
+    await expect(db.query("runtime", sql)).rejects.toMatchObject({ code: "23514" });
+  });
+
+  // A CHECK that evaluates to NULL passes, so each missing part is tested alone.
+  const outbox = (values: string) => `INSERT INTO identity.outbox_messages (message_id, type, status, next_attempt_at, created_at, expires_at,
+    payload_ciphertext, payload_key_id, payload_nonce, payload_tag, lease_until, claim_token) VALUES (gen_random_uuid(), 'X', ${values})`;
+  const [ok12, ok16] = ["decode(repeat('00', 12), 'hex')", "decode(repeat('00', 16), 'hex')"];
+  const pending = (nonce: string, tag: string, lease = "null, null") => outbox(`'PENDING', now(), now(), now(), '\\x01', 'k1', ${nonce}, ${tag}, ${lease}`);
+  const actionToken = (purpose: string) => `INSERT INTO identity.security_action_tokens (token_id, account_id, purpose, format, token_digest, security_version, max_attempts, created_at, expires_at)
+    SELECT gen_random_uuid(), account_id, '${purpose}', 'LINK', decode(repeat('00', 32), 'hex'), 1, 5, now(), now() FROM identity.accounts LIMIT 1`;
+  const change = (target: string) => `INSERT INTO identity.email_change_requests (request_id, account_id, target_normalized_email, target_original_email, status, security_version, requested_at, expires_at)
+    SELECT gen_random_uuid(), account_id, '${target}', 'x', 'PENDING', 1, now(), now() FROM identity.accounts LIMIT 1`;
+  it("accepts complete outbox, token and email change rows", async () => {
+    for (const sql of [pending(ok12, ok16), actionToken("PASSWORD_RESET"), change("NEW@EXAMPLE.TEST")]) {
+      expect((await db.query("runtime", sql)).rowCount).toBe(1);
+    }
+  });
+  it.each([
+    ["outbox payload without nonce and tag", pending("null", "null")],
+    ["outbox payload without nonce", pending("null", ok16)],
+    ["outbox payload without tag", pending(ok12, "null")],
+    ["pending outbox row with half a lease", pending(ok12, ok16, "now(), null")],
+    ["email change token without its request", actionToken("EMAIL_CHANGE_VERIFICATION")],
+    ["lower-case email change target", change("new@example.test")],
   ])("rejects %s", async (_name, sql) => {
     await expect(db.query("runtime", sql)).rejects.toMatchObject({ code: "23514" });
   });

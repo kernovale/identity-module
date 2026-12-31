@@ -269,6 +269,7 @@ model reauthentication_grants {
   token_digest       Bytes     @unique(map: "reauthentication_grants_digest_key")
   purpose            String
   target_fingerprint Bytes
+  target_key_id      String
   security_version   Int
   created_at         DateTime  @db.Timestamptz(6)
   expires_at         DateTime  @db.Timestamptz(6)

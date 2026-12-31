@@ -1,7 +1,7 @@
-date: 2026-12-31T20:34:30Z
+date: 2026-12-31T20:42:08Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (postgres:18-bookworm container)
-sources: 7a0442babb67dbed (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: 0816305ee15e5a35 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
  ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
  ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
@@ -29,6 +29,13 @@ sources: 7a0442babb67dbed (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case normalized email
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects non-ASCII normalized email
  ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects idle beyond absolute
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > accepts complete outbox, token and email change rows
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce and tag
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without tag
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects pending outbox row with half a lease
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects email change token without its request
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case email change target
  ✓ tests/concurrency.test.ts > counters > counts simultaneous failures exactly, locks at five and never extends the lock
  ✓ tests/concurrency.test.ts > counters > forgets failures once the 15-minute window has passed
  ✓ tests/concurrency.test.ts > counters > reads the lockout clock after waiting for the lock
@@ -52,4 +59,4 @@ sources: 7a0442babb67dbed (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials, a missing database and refused TLS to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
-      Tests  50 passed (50)
+      Tests  57 passed (57)

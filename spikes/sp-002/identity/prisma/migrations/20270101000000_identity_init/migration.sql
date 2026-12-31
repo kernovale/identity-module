@@ -34,6 +34,7 @@ CREATE TABLE identity.email_change_requests (
   expires_at              timestamptz NOT NULL,
   finished_at             timestamptz,
   CONSTRAINT email_change_requests_account_key UNIQUE (request_id, account_id),
+  CONSTRAINT email_change_requests_target_check CHECK (target_normalized_email = upper(target_normalized_email) AND target_normalized_email ~ '^[!-~]+$' AND octet_length(target_normalized_email) <= 254),
   CONSTRAINT email_change_requests_status_check CHECK (status IN ('PENDING', 'VERIFIED', 'COMPLETED', 'CANCELLED', 'EXPIRED')),
   CONSTRAINT email_change_requests_verified_check CHECK (status NOT IN ('VERIFIED', 'COMPLETED') OR (verified_at IS NOT NULL AND eligible_at IS NOT NULL)),
   CONSTRAINT email_change_requests_finished_check CHECK ((status IN ('COMPLETED', 'CANCELLED', 'EXPIRED')) = (finished_at IS NOT NULL))
@@ -245,6 +246,7 @@ CREATE TABLE identity.security_action_tokens (
   invalidated_at          timestamptz,
   CONSTRAINT security_action_tokens_request_fkey FOREIGN KEY (email_change_request_id, account_id) REFERENCES identity.email_change_requests (request_id, account_id) ON DELETE CASCADE,
   CONSTRAINT security_action_tokens_purpose_check CHECK (purpose IN ('EMAIL_VERIFICATION', 'PASSWORD_RESET', 'EMAIL_CHANGE_VERIFICATION', 'EMAIL_CHANGE_CANCELLATION')),
+  CONSTRAINT security_action_tokens_target_check CHECK ((purpose IN ('EMAIL_CHANGE_VERIFICATION', 'EMAIL_CHANGE_CANCELLATION')) = (email_change_request_id IS NOT NULL)),
   CONSTRAINT security_action_tokens_format_check CHECK ((format = 'LINK' AND key_id IS NULL) OR (format = 'OTP' AND key_id IS NOT NULL)),
   CONSTRAINT security_action_tokens_digest_check CHECK (octet_length(token_digest) = 32),
   CONSTRAINT security_action_tokens_attempts_check CHECK (max_attempts > 0 AND attempt_count BETWEEN 0 AND max_attempts)
@@ -263,6 +265,7 @@ CREATE TABLE identity.reauthentication_grants (
   token_digest       bytea       NOT NULL CONSTRAINT reauthentication_grants_digest_key UNIQUE,
   purpose            text        NOT NULL,
   target_fingerprint bytea       NOT NULL,
+  target_key_id      text        NOT NULL,
   security_version   integer     NOT NULL,
   created_at         timestamptz NOT NULL,
   expires_at         timestamptz NOT NULL,
@@ -387,8 +390,9 @@ CREATE TABLE identity.outbox_messages (
   CONSTRAINT outbox_messages_status_check CHECK (status IN ('PENDING', 'LEASED', 'DELIVERED', 'FAILED', 'EXPIRED')),
   CONSTRAINT outbox_messages_payload_check CHECK (
     (payload_ciphertext IS NULL AND payload_key_id IS NULL AND payload_nonce IS NULL AND payload_tag IS NULL AND status NOT IN ('PENDING', 'LEASED'))
-    OR (payload_ciphertext IS NOT NULL AND payload_key_id IS NOT NULL AND octet_length(payload_nonce) = 12 AND octet_length(payload_tag) = 16)),
-  CONSTRAINT outbox_messages_lease_check CHECK ((status = 'LEASED') = (lease_until IS NOT NULL AND claim_token IS NOT NULL)),
+    OR (payload_ciphertext IS NOT NULL AND payload_key_id IS NOT NULL
+        AND payload_nonce IS NOT NULL AND octet_length(payload_nonce) = 12 AND payload_tag IS NOT NULL AND octet_length(payload_tag) = 16)),
+  CONSTRAINT outbox_messages_lease_check CHECK ((status = 'LEASED') = (lease_until IS NOT NULL) AND (status = 'LEASED') = (claim_token IS NOT NULL)),
   CONSTRAINT outbox_messages_completed_check CHECK ((status IN ('DELIVERED', 'FAILED', 'EXPIRED')) = (completed_at IS NOT NULL))
 );
 CREATE INDEX outbox_messages_completed_idx ON identity.outbox_messages (completed_at);
