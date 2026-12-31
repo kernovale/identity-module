@@ -1,0 +1,26 @@
+date: 2026-12-31T19:44:57Z
+node: v24.24.0, platform: Darwin arm64
+sources: be4f91dca4667af6 (sha256 over file hashes, evidence excluded)
+ ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3
+ ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters
+ ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions
+ ✓ tests/argon2.test.ts > algorithm > salts every hash and rejects a tampered tag
+ ✓ tests/argon2.test.ts > algorithm > asks for a rehash only when parameters differ
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with argon2i before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with old version before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with huge memory before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many passes before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with non-canonical base64 before doing any work
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with empty before doing any work
+ ✓ tests/argon2.test.ts > password policy > 14 code points
+ ✓ tests/argon2.test.ts > password policy > 15 code points
+ ✓ tests/argon2.test.ts > password policy > 128 code points
+ ✓ tests/argon2.test.ts > password policy > 129 code points
+ ✓ tests/argon2.test.ts > password policy > counts and hashes the NFC form, so both spellings are one password
+ ✓ tests/argon2.test.ts > password policy > keeps surrounding spaces
+ ✓ tests/argon2.test.ts > password policy > rejects lone surrogates and oversized input
+ ✓ tests/argon2.test.ts > password policy > applies the blocklist without case sensitivity
+ ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once
+ ✓ tests/argon2.test.ts > KDF gate > releases the slot when work fails
+ ✓ tests/argon2.test.ts > KDF gate > gives up on a waiter after the limit and stays usable
+      Tests  22 passed (22)
