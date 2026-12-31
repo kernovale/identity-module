@@ -1,5 +1,5 @@
 # Technical Spikes
-**Status:** [SP-001](SP-001.md) passes, including Linux CI, and its decisions are approved. All others are pending.
+**Status:** [SP-001](SP-001.md) to [SP-005](SP-005.md) pass. The SP-001 decisions are approved; the proposals from [SP-002](SP-002.md), [SP-003](SP-003.md), [SP-004](SP-004.md), SP-005 and the [contract gates](M1-CONTRACT-GATES.md) wait for the maintainer. See the [M1 report](M1-REPORT.md). SP-006 to SP-008 are pending.
 
 Time-box each to a reproducible minimal experiment; record environment, steps/commands, observed results, limitations, decision, regression test conversion and reviewer. Do not commit spike prototypes as production code without review. P0 before major implementation; P1 before relevant slice.
 

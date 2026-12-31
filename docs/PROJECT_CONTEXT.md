@@ -15,8 +15,8 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 |---|---|
 | Reviews 001–009 | Direction approved |
 | Spec consolidation | This baseline, pending repository review |
-| M0 | Workspace foundation merged without the quality CI and test commands the roadmap requires; M1 adds them |
-| M1 | In progress: [SP-001](technical-spikes/SP-001.md) passes and its decisions are approved; SP-002–005 not started |
+| M0 | Workspace foundation merged without the quality CI and test commands the roadmap requires; M1 added them |
+| M1 | Technical work complete, waiting for maintainer decisions: see the [M1 report](technical-spikes/M1-REPORT.md) |
 | M2–M8 | Not started |
 | Product implementation / security findings | Not yet available |
 
