@@ -1,7 +1,7 @@
 # ASVS 5.0.0 Applicability Map
 **Status:** proposed mapping for all level 1 and level 2 controls, pending maintainer review. This is not a conformance claim.
 
-Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/ASVS/tree/v5.0.0_release/5.0/docs_en). Descriptions are not copied; the notes are our own words. Read a control's text there before testing it.
+Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/docs_en). Descriptions are not copied; the notes are our own words. Read a control's text there before testing it.
 
 253 controls: 133 Module, 29 Shared, 29 Host, 62 not applicable.
 
@@ -19,7 +19,11 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | G6 | V6.1.2, V6.2.4, V6.2.11, V6.2.12 | Common, breached and context-specific lists are needed. Only the mechanism exists | Choose the data source, licence and update process before M2 |
 | G7 | V7.1.2 | The number of parallel sessions must be documented | State "unlimited, visible and revocable", or set a limit |
 | G8 | V15.1.1, V15.1.2, V15.2.1 | No remediation time frames or SBOM | Set time frames in M2; produce the SBOM in the release workflow |
-| G9 | V16.3.2 | Failed authorization must be logged. The candidate event list has no such event | Add an event type before the taxonomy freezes |
+| G9 | V16.3.2, V16.3.3 | Failed authorization and attempts to bypass controls must be logged. The candidate event list has no event for denial, rate limits, CSRF or grant mismatch | Add these event types before the taxonomy freezes |
+| G10 | V6.2.3 | Changing a password must require the current one. Reauthentication with Google also grants the change | Require password reauthentication when the account has a password |
+| G11 | V6.1.1 | Documentation must explain how malicious lockout is prevented. An attacker can keep a known account locked | Decide in M3, for example by not blocking a known device or by relying on rate limits first |
+| G12 | V11.5.1 | Values that must not be guessable need 128 bits. The optional email code has six digits, which V6.5.4 allows | Document the deviation: five attempts and ten minutes |
+| G13 | V14.2.1 | No sensitive data in URLs. SEC-003 prefers the fragment only "where feasible" | Always put the proof in the fragment |
 
 ## Controls
 | ID | Level | Applies to | Requirement | Note and planned evidence | Result |
@@ -100,12 +104,12 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V5.4.1 | 2 | N/A | – | No file upload or download | N/A |
 | V5.4.2 | 2 | N/A | – | No file upload or download | N/A |
 | V5.4.3 | 2 | N/A | – | No file upload or download | N/A |
-| V6.1.1 | 1 | Module | SEC-001 | Documented in SEC-001 and PWD-002 | Pending |
+| V6.1.1 | 1 | Module | SEC-001 | GAP G11: malicious lockout of a known account is not addressed | Gap |
 | V6.1.2 | 2 | Module | PWD-001 | GAP G6: no context-specific word list is defined | Gap |
 | V6.1.3 | 2 | Module | AUTH-002 | Password, Google, recovery and reset paths are specified | Pending |
 | V6.2.1 | 1 | Module | PWD-001 | 15 characters; SP-004 boundaries | Pending |
 | V6.2.2 | 1 | Module | PWD-004 | Change password route | Pending |
-| V6.2.3 | 1 | Module | PWD-004 | Reauthentication proves the current password; confirm this meets the wording | Pending |
+| V6.2.3 | 1 | Module | PWD-004 | GAP G10: a Google reauthentication can replace the current password | Gap |
 | V6.2.4 | 1 | Module | PWD-001 | GAP G6: blocklist mechanism only, no data set | Gap |
 | V6.2.5 | 1 | Module | PWD-001 | No composition rules; SP-004 | Pending |
 | V6.2.6 | 1 | Host | PWD-001 | Host form | Pending |
@@ -117,7 +121,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V6.2.12 | 2 | Module | PWD-001 | GAP G6: needs a breached-password source | Gap |
 | V6.3.1 | 1 | Module | PWD-002 | Lockout, budgets and KDF gate; SP-003, SP-004 | Pending |
 | V6.3.2 | 1 | Module | ADMIN-001 | No default accounts; trusted bootstrap | Pending |
-| V6.3.3 | 2 | Module | MFA-001 | GAP G1: MFA is optional by default | Gap |
+| V6.3.3 | 2 | Module | MFA-001 | GAP G1: MFA policy has an optional mode | Gap |
 | V6.3.4 | 2 | Module | AUTH-002 | Same controls on every path; no undocumented path | Pending |
 | V6.4.1 | 1 | Module | EMAIL-001 | Random, expiring, single-use proofs | Pending |
 | V6.4.2 | 1 | Module | AUTH-001 | No hints or secret questions | Pending |
@@ -135,7 +139,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V6.8.2 | 2 | Module | OIDC-001 | SP-006 | Pending |
 | V6.8.3 | 2 | N/A | – | No SAML | N/A |
 | V6.8.4 | 2 | Module | REAUTH-001 | Fresh provider proof is checked; SP-006 | Pending |
-| V7.1.1 | 2 | Module | SES-002 | 30 minutes idle, 24 hours absolute | Pending |
+| V7.1.1 | 2 | Module | SES-002 | 30 minutes idle, 24 hours absolute; justify any deviation from NIST SP 800-63B | Pending |
 | V7.1.2 | 2 | Module | SES-004 | GAP G7: no concurrent session limit or statement | Gap |
 | V7.1.3 | 2 | Module | OIDC-001 | Google session is independent; document it | Pending |
 | V7.2.1 | 1 | Module | SES-001 | Verification in the backend with the primary database; SP-005 token part | Pending |
@@ -204,11 +208,11 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V11.3.1 | 1 | Module | SEC-002 | GCM only; no PKCS#1 v1.5 encryption | Pending |
 | V11.3.2 | 1 | Module | SEC-002 | AES-256-GCM; SP-005 | Pending |
 | V11.3.3 | 2 | Module | SEC-002 | GCM tag and context; SP-005 | Pending |
-| V11.4.1 | 1 | Module | SEC-002 | SHA-256 | Pending |
+| V11.4.1 | 1 | Module | SEC-002 | SHA-256; TOTP hash undecided, see SP-005 | Pending |
 | V11.4.2 | 2 | Module | PWD-001 | Argon2id; SP-004 | Pending |
 | V11.4.3 | 2 | Module | SEC-002 | SHA-256 | Pending |
 | V11.4.4 | 2 | N/A | – | No keys are derived from passwords | N/A |
-| V11.5.1 | 2 | Module | SEC-002 | CSPRNG only; at least 128 bits except the 6-digit email code | Pending |
+| V11.5.1 | 2 | Module | SEC-002 | GAP G12: the 6-digit email code has about 20 bits | Gap |
 | V11.6.1 | 2 | Module | SEC-002 | RS256; key checks at startup, SP-005 | Pending |
 | V12.1.1 | 1 | Host | SEC-004 | Host ingress | Pending |
 | V12.1.2 | 2 | Host | SEC-004 | Host ingress | Pending |
@@ -234,7 +238,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V13.4.5 | 2 | Host | SEC-004 | Host decides on documentation and monitoring routes | Pending |
 | V14.1.1 | 2 | Shared | SEC-005 | Classification table to write in M2 | Pending |
 | V14.1.2 | 2 | Shared | SEC-005 | Retention and encryption rules exist; complete with 14.1.1 | Pending |
-| V14.2.1 | 1 | Module | SEC-003 | No tokens in URLs except documented link proofs | Pending |
+| V14.2.1 | 1 | Module | SEC-003 | GAP G13: email link proofs may be in the query string | Gap |
 | V14.2.2 | 2 | Module | SEC-004 | no-store on sensitive responses | Pending |
 | V14.2.3 | 2 | Module | SEC-005 | No third-party calls except provider and SMTP | Pending |
 | V14.2.4 | 2 | Shared | SEC-005 | Encryption and retention tests | Pending |
@@ -262,7 +266,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V16.2.5 | 2 | Module | SEC-005 | Redaction tests | Pending |
 | V16.3.1 | 2 | Module | SEC-005 | AUTHENTICATION_ATTEMPT | Pending |
 | V16.3.2 | 2 | Module | SEC-005 | GAP G9: denied authorization is not in the event list | Gap |
-| V16.3.3 | 2 | Module | SEC-005 | Event list with bypass attempts, such as token reuse; SP-003 | Pending |
+| V16.3.3 | 2 | Module | SEC-005 | GAP G9: no event for rate limits, CSRF or grant mismatch | Gap |
 | V16.3.4 | 2 | Module | SEC-006 | Unexpected and dependency failures | Pending |
 | V16.4.1 | 2 | Module | SEC-005 | Structured encoding; injection tests | Pending |
 | V16.4.2 | 2 | Shared | SEC-005 | Runtime cannot change events, SP-002; Host protects logs | Pending |

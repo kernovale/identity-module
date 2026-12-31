@@ -1,0 +1,53 @@
+# M1 Contract and Architecture Gates
+**Status:** proposals for the maintainer. Nothing here is approved yet. Agreed policy stays in the specifications; this page covers the implementation details they leave open.
+
+**Before M2** marks what registration and activation need. Other items can wait for the named milestone.
+
+## Database and runtime
+| Topic | Proposal | Evidence | Needed |
+|---|---|---|---|
+| Schema and migration ownership | [SP-002](SP-002.md#proposed-ownership-and-drift-strategy): SQL is authoritative, the Host pipeline runs it, released files are immutable | SP-002 | Before M2 |
+| Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release | SP-002, SP-003 | Before M2 |
+| Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows | SP-003 | Before M2 |
+| Expiry of an email change | One `expires_at`. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
+| KDF limits | [SP-004](SP-004.md#proposed-baseline): 1 or 2 parallel hashes, 8 waiting, 2 s | SP-004 | Before M2 |
+| Password failure window | Fixed window as tested, or sliding. A fixed window can miss five failures across its edge | SP-003 | M3 |
+| Global rate limit | Not measured. Use the SEC-001 budgets plus the KDF limit; set a global number after the M7 load test | None | M7 |
+| Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum | SP-001, SP-004 | Before M2 |
+
+## Configuration
+| Topic | Proposal |
+|---|---|
+| Input | One typed, immutable object from the Host. Core never reads the environment |
+| Startup | Fail on a missing provider, an unsafe policy value, a bad key set or shared key material |
+| Policy ranges | Defaults may be made stricter freely. Weaker values need a documented reviewed range per setting |
+| Replicas | The same policy and key set everywhere. Rotation follows the order in [SP-005](SP-005.md#findings) |
+
+## HTTP contract
+The [draft](../api/openapi.v1.yaml) is valid OpenAPI 3.1.2 (`@redocly/cli` 2.99.0, `spec` rules). The recommended rules add six warnings: one missing licence, four inline schemas under a discriminator, and the callback route, which correctly answers only 303.
+
+| Topic | Problem in the draft | Proposal | Needed |
+|---|---|---|---|
+| Password length | `maxLength: 128` counts characters before NFC, so some valid passwords are rejected | Raise the raw limit to 2048 and check 15–128 in Core | Before M2 |
+| Cookie names | No `__Host-` prefix, which ASVS V3.3.3 requires | `__Host-identity_bff`, `__Host-identity_refresh`, `__Host-identity_workflow`, all with `Path=/` | M3 |
+| Password change | The body has only the new password. A user with Google linked can reauthenticate with Google, so the current password is never proven, which ASVS V6.2.3 requires | Require password reauthentication for a change when the account has a password | M4 |
+| Unions | Two discriminators point at inline schemas, so code generators cannot use them | Name the variants | M3 |
+| Transport variants | One schema covers all three profiles, and optional fields hide which ones apply | Publish one resolved document per profile | M3 |
+| Refresh errors | Refresh lists 403, 404 and 409, which SES-003 never produces | Keep 400, 401, 429, 500 and 503 | M3 |
+| CSRF | No header is defined | Check `Origin` on every cookie route, and require a custom header `X-Identity-CSRF: 1` | M3 |
+| Reauthentication target | `target` is an open object | One closed schema per purpose, as below | M4 |
+| No pending email change | `GET /me/email-change` does not say what "none" looks like | 404 `RESOURCE_NOT_FOUND` | M5 |
+| Browser continuation | The callback result is described in prose only | Callback sets the workflow cookie and answers 303 to the allowlisted page, which calls `POST /auth/continuation` | M5, after SP-006 |
+
+### Grant target
+Bind a grant to `SHA-256(version, purpose, sorted field names and values)`, each part length-prefixed as in SP-005. Fields are IDs and codes only, never a password. For role permissions, bind the sorted list of codes. SP-005 tested the encoding for HMAC, not this use.
+
+### Recovery codes at first enrollment
+The draft already returns `newRecoveryCodes` together with the authentication result. Proposal: create the codes, the factor and the session in one transaction, return the codes once with `no-store`, and never offer them again. If the response is lost, the user signs in with TOTP and regenerates them.
+
+## Plan for the remaining spikes
+| Spike | Must finish before | Input from M1 |
+|---|---|---|
+| SP-008 outbox worker | M2 outbox work | Schema and roles from SP-002, encryption context from SP-005 |
+| SP-007 TOTP and recovery | M4 | Locking from SP-003, encryption from SP-005, decision on gap G2 |
+| SP-006 Google sign-in | M5 | Verifier encryption from SP-005, continuation proposal above |
