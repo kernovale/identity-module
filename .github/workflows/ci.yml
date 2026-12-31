@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   quality:
@@ -56,7 +56,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18.7-bookworm
+        image: postgres:18.7-bookworm@sha256:d010eedf02d9fddccef1645e12d6ea4154b2b412606e130bc2149740613fcbc0
         env:
           POSTGRES_PASSWORD: throwaway-ci-only
         ports: ["127.0.0.1:5432:5432"]

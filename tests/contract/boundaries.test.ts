@@ -31,8 +31,8 @@ describe("package boundary rules (ADR 0002)", () => {
       const dir = `packages/identity-${name}`;
       write(`${dir}/package.json`, JSON.stringify({
         name: `@kernovale/identity-${name}`, version: "0.0.0", type: "module", exports: { ".": { import: "./dist/index.js" } },
-        dependencies: { ...(name === "core" ? {} : { "@kernovale/identity-core": "*", declared: "1.0.0" }),
-          ...(name === "prisma" ? { "@prisma/client": "1.0.0" } : {}), ...(name === "nestjs" ? { "@nestjs/common": "1.0.0" } : {}) },
+        // Adapters declare every library, so that only the rule under test can object.
+        dependencies: name === "core" ? {} : { "@kernovale/identity-core": "*", "@nestjs/common": "1.0.0", "@prisma/client": "1.0.0", pg: "1.0.0", declared: "1.0.0" },
         devDependencies: { "dev-tool": "1.0.0" },
       }));
       write(`${dir}/dist/index.js`, "export {};");
@@ -55,24 +55,26 @@ describe("package boundary rules (ADR 0002)", () => {
 
   it.each([
     ["core-imports-only-itself", "core", 'import "node:crypto";'],
-    ["core-imports-only-itself", "core", 'import "@nestjs/common";'],
+    ["core-imports-only-itself", "core", 'import "@nestjs/common";', "no-undeclared"],
     ["core-imports-only-itself", "core", 'import "@kernovale/identity-node";'],
     ["adapters-do-not-import-each-other", "nestjs", 'import "@kernovale/identity-prisma";'],
-    ["no-deep-imports", "node", 'import "../../identity-core/src/deep.js";'],
+    ["no-deep-imports", "node", 'import "../../identity-core/src/deep.js";', "no-relative-cross-package"],
     ["no-relative-cross-package", "node", 'import "../../identity-core/dist/index.js";'],
     ["no-undeclared", "node", 'import "rxjs";'],
     ["prisma-only-in-identity-prisma", "nestjs", 'import "@prisma/client";'],
     ["prisma-only-in-identity-prisma", "node", 'import "pg";'],
     ["nestjs-only-in-identity-nestjs", "prisma", 'import "@nestjs/common";'],
     ["no-dev-at-runtime", "node", 'import "dev-tool";'],
-    ["no-circular", "core", 'import "./probe.js"; import "./cycle-b.js";'],
+    ["no-circular", "core", 'import "./cycle-b.js";'],
     ["no-unresolvable", "node", 'import "./missing.js";'],
-  ])("%s rejects a violation in %s: %s", async (rule, name, source) => {
+  ])("%s rejects a violation in %s: %s", async (rule, name, source, ...alsoReported) => {
     const dir = `packages/identity-${name}/src`;
     write("packages/identity-core/src/deep.ts", "export {};");
     write("packages/identity-core/src/cycle-b.ts", 'import "./cycle.js";');
-    const { code, output } = await cruise(`${dir}/${rule === "no-circular" ? "cycle" : `probe-${rule}`}.ts`, source);
-    expect(output).toContain(rule);
+    const { code, output } = await cruise(`${dir}/${rule === "no-circular" ? "cycle" : "probe"}.ts`, source);
+    // Exact set: another rule firing must not hide that this one does not.
+    const reported = new Set([...output.matchAll(/^\s*error ([a-z-]+):/gm)].map((m) => m[1]));
+    expect([...reported].sort()).toEqual([rule, ...alsoReported].sort());
     expect(code).toBe(1);
   });
 
@@ -90,7 +92,7 @@ describe("package boundary rules (ADR 0002)", () => {
 
 describe("Core lint rules", () => {
   // Type information needs files on disk, and these rules do not use it.
-  const eslint = new ESLint({ cwd: root, overrideConfig: [{ files: ["**/*.ts"], ...tseslint.configs.disableTypeChecked }] });
+  const eslint = new ESLint({ cwd: root, overrideConfig: [{ files: ["**/*.{ts,mts,cts}"], ...tseslint.configs.disableTypeChecked }] });
   const rules = async (path: string, source: string) =>
     (await eslint.lintText(source, { filePath: join(root, path) })).flatMap((r) => r.messages.map((m) => m.ruleId));
 
@@ -98,11 +100,22 @@ describe("Core lint rules", () => {
     ["process", "export const a = process.env;", "no-restricted-globals"],
     ["globalThis", "export const a = globalThis;", "no-restricted-globals"],
     ["Buffer", 'export const a = Buffer.from("");', "no-restricted-globals"],
+    ["global", "export const a = global;", "no-restricted-globals"],
+    ["require", 'export const a = require("x");', "no-restricted-globals"],
+    ["fetch", 'export const a = fetch("x");', "no-restricted-globals"],
+    ["Function", 'export const a = Function("return 1");', "no-restricted-globals"],
+    ["new Function", 'export const a = new Function("return 1");', "no-new-func"],
+    ["an ambient declaration", "declare const process: { env: object }; export const a = process.env;", "no-restricted-syntax"],
     ["dynamic import", "export const a = (name: string) => import(name);", "no-restricted-syntax"],
     ["eval", 'eval("1");', "no-eval"],
     ["any", "export const a: any = 1;", "@typescript-eslint/no-explicit-any"],
   ])("rejects %s", async (_name, source, rule) => {
     expect(await rules("packages/identity-core/src/probe.ts", source)).toContain(rule);
+  });
+
+  it("covers .mts files", async () => {
+    expect(await rules("packages/identity-core/src/probe.mts", "export const a: any = process;"))
+      .toEqual(expect.arrayContaining(["@typescript-eslint/no-explicit-any", "no-restricted-globals"]));
   });
 
   it("does not restrict the runtime adapter", async () => {

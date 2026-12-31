@@ -23,7 +23,7 @@ identity-module/
   README.md
   SECURITY.md
 ```
-Only doc templates delivered; M0 creates actual workspace/source/tests/configs. Root target scripts after implementation: pnpm install --frozen-lockfile; pnpm lint; pnpm typecheck; pnpm build; pnpm test:unit/integration/contract/security/e2e; pnpm db:generate; pnpm db:migrate. Do not run against production, do not fake scripts.
+Available now at the root: `pnpm typecheck`, `pnpm lint` (ESLint and package boundaries), `pnpm test`, `pnpm build`. Unit tests of a package live in `packages/<name>/test/`, outside `src`, so that shipped code never sees test libraries. Root target scripts after implementation: pnpm install --frozen-lockfile; pnpm lint; pnpm typecheck; pnpm build; pnpm test:unit/integration/contract/security/e2e; pnpm db:generate; pnpm db:migrate. Do not run against production, do not fake scripts.
 
 Naming: PascalCase types/classes, camelCase functions/HTTP JSON, snake_case SQL, kebab-case files/dirs/pkg, UPPER_SNAKE_CASE role/error/constant, dot lowercase permission. Strict TS, no unsafe any without rationale; named public exports, ESM, no deep imports. English docs/code/commit/PR; planning in Traditional Chinese. No unrelated refactors/dependency introduction.
 

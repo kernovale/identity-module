@@ -61,7 +61,7 @@ export default {
       // Shipped code must not need a package that a Host does not install.
       name: "no-dev-at-runtime",
       severity: "error",
-      from: { path: "packages/identity-[a-z]+/src/", pathNot: "\\.test\\.ts$" },
+      from: { path: "packages/identity-[a-z]+/src/" },
       to: { dependencyTypes: ["npm-dev"], dependencyTypesNot: ["type-only", "npm", "npm-peer", "npm-optional"] },
     },
     { name: "no-unresolvable", severity: "error", from: {}, to: { couldNotResolve: true } },
