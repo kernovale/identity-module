@@ -1,5 +1,5 @@
 # Technical Spikes
-**Status:** [SP-001](SP-001.md) passes, including Linux CI, and awaits maintainer decisions. All others are pending.
+**Status:** [SP-001](SP-001.md) passes, including Linux CI, and its decisions are approved. All others are pending.
 
 Time-box each to a reproducible minimal experiment; record environment, steps/commands, observed results, limitations, decision, regression test conversion and reviewer. Do not commit spike prototypes as production code without review. P0 before major implementation; P1 before relevant slice.
 
