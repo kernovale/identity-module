@@ -125,8 +125,16 @@ describe("NODE_TLS_REJECT_UNAUTHORIZED=0", () => {
 });
 
 describe("the runtime over TLS", () => {
+  it("ignores PGSSLMODE", async () => {
+    vi.stubEnv("PGSSLMODE", "require");
+    try {
+      await run(urlFor(server, "migrator", name));
+      const plain = urlFor(server, "runtime", name);
+      for (const params of ["", "?application_name=x"]) expect(await now(plain + params)).toBeInstanceOf(Date);
+    } finally { vi.unstubAllEnvs(); }
+  });
   const open = async (host: string, params: string) => { await createPersistence({ connectionString: `postgresql://u:hunter2@${host}/db${params}` }).close(); };
-  it.each([["db.example.test", ""], ["127.0.0.1", "?host=db.example.test"], ["localhost", "?sslmode=require"], ["db.example.test", "?sslmode=no-verify"], ["db.example.test", "?sslmode=prefer"], ["localhost", "?ssl=true"],
+  it.each([["db.example.test", ""], ["127.0.0.1", "?host=db.example.test"], ["localhost", "?sslmode=require"], ["db.example.test", "?sslmode=no-verify"], ["db.example.test", "?sslmode=prefer"], ["localhost", "?ssl=true"], ["localhost", "?sslnegotiation=direct"],
     ["db.example.test", "?sslmode=verify-full&sslmode=no-verify"], ["localhost", "?host=127.0.0.1&host=db.example.test"], ["db.example.test", "?sslm%6Fde=verify-full&x=%"], ["db.example.test", "?sslm%6Fde=verify-full&x=a b"]])("refuses %s%s, without repeating the URL", async (host, params) => {
     await expect(open(host, params)).rejects.toThrow(/^(?!.*(hunter2|example)).*(ssl|percent)/);
   });
