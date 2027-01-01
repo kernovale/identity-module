@@ -34,7 +34,7 @@ jobs:
       - run: pnpm audit
 
   database:
-    # Migrations, rights and real concurrent connections.
+    # Migrations, rights, real concurrent connections, security tests, registration to activation through the example application.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -60,6 +60,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm test:database
+      # The packed packages in a Host outside the workspace: migrate, register, activate.
+      - run: pnpm test:packed
 
   compatibility:
     # Clean-checkout build, packed packages and isolated consumers (SP-001).
@@ -80,7 +82,6 @@ jobs:
 
   spikes:
     # SP-002 to SP-005 and SP-008: candidates against real PostgreSQL and real cryptography.
-    # Product HTTP, security and E2E jobs arrive with the later M2 phases.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:

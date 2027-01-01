@@ -14,7 +14,9 @@
     "lint": "eslint . --max-warnings 0 && pnpm run boundaries",
     "boundaries": "depcruise --config dependency-cruiser.config.mjs packages/*/src",
     "test": "vitest run --project unit",
-    "test:database": "vitest run --project database"
+    "test:database": "vitest run --project database",
+    "test:packed": "vitest run --project packed",
+    "measure:timing": "vitest run --project timing --silent=false"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

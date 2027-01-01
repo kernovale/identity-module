@@ -55,14 +55,6 @@ export function classify(error: unknown): Failure {
   return "FOREIGN";
 }
 
-/** True when somebody else holds the email address already. */
-export function isEmailClaimConflict(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  const { originalCode, constraint } = causeOf(error);
-  if (error.code !== "P2002" && originalCode !== "23505") return false;
-  return constraint?.index === "account_email_claims_pkey" || (constraint?.fields?.length === 1 && constraint.fields[0] === "normalized_email");
-}
-
 export function sanitized(error: unknown): IdentityDatabaseError {
   const { originalCode, originalMessage, constraint } = causeOf(error);
   // The driver names only unique constraints itself. Nothing else of the message is kept.

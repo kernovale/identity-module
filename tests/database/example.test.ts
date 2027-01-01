@@ -1,45 +1,23 @@
 // The reference application as a Host runs it: two processes from the built files, settings only from the environment.
-import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { connect } from "node:net";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { createSmtpServer, readMail, type TestSmtpServer } from "../../packages/identity-node/test/smtp-server.js";
 import { at } from "../../packages/identity-node/test/support.js";
 import { CONFIRM, post, REGISTER, send } from "../../packages/identity-nestjs/test/support.js";
 import { createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
+import { exampleIn } from "./processes.js";
 
-const file = (name: string) => fileURLToPath(new URL(`../../examples/nestjs-api/dist/${name}.js`, import.meta.url));
 const EMAIL = "owner@example.test";
 const PASSWORD = "violet harbour lantern";
 let db: TestDatabase;
 let smtp: TestSmtpServer;
-const children: ChildProcess[] = [];
 beforeAll(async () => { db = await createDatabase(); smtp = await createSmtpServer(); });
-afterEach(() => { for (const child of children.splice(0)) child.kill("SIGKILL"); });
+afterEach(() => { example.kill(); });
 afterAll(async () => { await smtp.close(); await db.close(); });
 
-async function environment(): Promise<Record<string, string>> {
-  const { stdout } = await promisify(execFile)(process.execPath, [file("create-keys")]);
-  return {
-    ...Object.fromEntries(stdout.trim().split("\n").map((line) => { const [, name = "", value = ""] = /^(\w+)='(.+)'$/.exec(line) ?? []; return [name, value]; })),
-    IDENTITY_DATABASE_URL: db.url("runtime"), IDENTITY_CONFIRMATION_PAGE: "http://localhost:3001/verify", IDENTITY_PRODUCT_WORDS: "Kernovale", IDENTITY_TRUSTED_PROXIES: "none",
-    WEB_ORIGIN: "http://localhost:3001", HOST: "127.0.0.1", PORT: "0", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_SECURITY: "NONE", MAIL_FROM_NAME: "Kernovale", MAIL_FROM_ADDRESS: "no-reply@kernovale.test",
-  };
-}
-function run(name: string, env: Record<string, string>) {
-  const child = spawn(process.execPath, [file(name)], { stdio: ["ignore", "pipe", "pipe"], env });
-  children.push(child);
-  const output = { text: "" };
-  for (const stream of [child.stdout, child.stderr]) stream.on("data", (data: Buffer) => { output.text += data.toString(); });
-  const ended = new Promise<number | null>((done) => { child.on("close", done); });
-  const event = async (code: string): Promise<Record<string, unknown>> => {
-    const find = () => output.text.split("\n").find((line) => line.includes(`"code":"${code}"`));
-    await expect.poll(find, { timeout: 15_000 }).toBeDefined();
-    return JSON.parse(find() ?? "") as Record<string, unknown>;
-  };
-  return { child, output, ended, event };
-}
+const example = exampleIn();
+const environment = () => example.environment(db.url("runtime"), smtp.port);
+const { run } = example;
 
 it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   const env = await environment();

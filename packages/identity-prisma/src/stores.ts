@@ -1,5 +1,4 @@
 import { EmailClaimConflictError, IdentityUnavailableError, type AccountState, type AccountStatus, type Transaction, type VerificationMode } from "@kernovale/identity-core";
-import { isEmailClaimConflict } from "./errors.js";
 import { Prisma } from "./generated/client.js";
 import type { Tx } from "./transaction.js";
 
@@ -75,12 +74,10 @@ export function createStores(tx: Tx): Transaction {
       },
       async createPending({ accountId, email, passwordHash, now, pendingUntil }) {
         await tx.accounts.createMany({ data: { account_id: accountId, status: "PENDING_VERIFICATION", created_at: now, updated_at: now } });
-        try {
-          await tx.account_email_claims.createMany({ data: {
-            normalized_email: email.normalized, original_email: email.original, account_id: accountId, claim_type: "CURRENT", created_at: now, expires_at: pendingUntil } });
-        } catch (error) {
-          throw isEmailClaimConflict(error) ? new EmailClaimConflictError("the address was claimed by another transaction") : error;
-        }
+        // ON CONFLICT DO NOTHING waits like a plain insert. But that one would fail, and PostgreSQL writes the address of a failed insert into its log.
+        const { count } = await tx.account_email_claims.createMany({ skipDuplicates: true, data: {
+          normalized_email: email.normalized, original_email: email.original, account_id: accountId, claim_type: "CURRENT", created_at: now, expires_at: pendingUntil } });
+        if (count !== 1) throw new EmailClaimConflictError("the address was claimed by another transaction");
         await tx.password_credentials.createMany({ data: { account_id: accountId, password_hash: passwordHash, updated_at: now } });
       },
       async releasePending(accountId, now) {

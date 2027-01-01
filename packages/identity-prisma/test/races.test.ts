@@ -272,6 +272,16 @@ describe("retries", () => {
     await expect(unitOfWork.run((tx) => create(tx, randomUUID(), "A@EXAMPLE.TEST"))).rejects.toMatchObject({ name: "EmailClaimConflictError" });
     expect(await count("SELECT 1 FROM identity.accounts")).toBe(1);
   });
+  it("causes no database error for a claimed address, because PostgreSQL would log the address with it", async () => {
+    const { unitOfWork } = db.replica();
+    await unitOfWork.run((tx) => create(tx, randomUUID(), "A@EXAMPLE.TEST"));
+    await expect(unitOfWork.run(async (tx) => {
+      await expect(create(tx, randomUUID(), "A@EXAMPLE.TEST")).rejects.toMatchObject({ name: "EmailClaimConflictError" });
+      // After any error PostgreSQL refuses every further statement of the transaction.
+      await tx.now();
+      throw new RangeError("still usable");
+    })).rejects.toThrow("still usable");
+  });
 });
 
 it("reads a time that is never ahead of the database", async () => {

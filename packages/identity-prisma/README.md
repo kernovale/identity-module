@@ -25,3 +25,4 @@ If a migration fails, Prisma prints only the follow-up error. The cause is in th
 - Run `cleanUp` at least once a day and raise an alert when a run is missing. Security does not depend on it: expiry is checked at use.
 - An answer that takes longer than 5 seconds counts as an outage, and its connection is closed. `cleanUp` can run into that when it waits for locks or its batch is too large; the next run continues.
 - Errors carry fixed codes and constraint names, never addresses or hashes.
+- The PostgreSQL log is yours. Statements hold placeholders, but `log_statement`, `log_min_duration_statement` or `auto_explain` also log their values: addresses and password hashes. Set `log_parameter_max_length = 0` when you use one of them, and leave `log_parameter_max_length_on_error` at 0.
