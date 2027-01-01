@@ -1,5 +1,5 @@
 # Project Context
-**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** approved planning direction; implementation not started.
+**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 and M1 merged, M2 in progress. The packages contain no product code yet.
 
 ## What is authoritative?
 - Accepted ADRs govern architecture; feature specifications govern behavior; public interfaces and OpenAPI govern interface shapes once reviewed and frozen; migrations govern physical persistence once implemented. Tests are evidence, not a substitute for requirements.
@@ -15,9 +15,10 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 |---|---|
 | Reviews 001–009 | Direction approved |
 | Spec consolidation | This baseline, pending repository review |
-| M0 | Workspace foundation merged without the quality CI and test commands the roadmap requires; M1 added them |
-| M1 | Technical work complete and decisions made, including NestJS 12 and the new authorization gate. Merge is pending: see the [M1 report](technical-spikes/M1-REPORT.md) |
-| M2–M8 | Not started |
+| M0 | Merged (PRs [2](https://github.com/kernovale/identity-module/pull/2), [3](https://github.com/kernovale/identity-module/pull/3)) without the quality CI and test commands the roadmap requires; M1 added them |
+| M1 | Merged on 2027-01-01 as `7e82215` ([PR 4](https://github.com/kernovale/identity-module/pull/4)). CI on `main` passed ([run 53119930740](https://github.com/kernovale/identity-module/actions/runs/53119930740)). See the [M1 report](technical-spikes/M1-REPORT.md) |
+| M2 | In progress. See the [plan](milestones/M2-PLAN.md). Waiting for decisions ([checkpoint A](milestones/M2-CHECKPOINT-A.md)) and for acceptance of [SP-008](technical-spikes/SP-008.md) |
+| M3–M8 | Not started |
 | Product implementation / security findings | Not yet available |
 
 ## Next steps

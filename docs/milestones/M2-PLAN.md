@@ -1,0 +1,69 @@
+# M2 Plan: Registration and Activation
+**Status:** M2.0 done, M2.1 experiments done. Two human checkpoints are open: [A](M2-CHECKPOINT-A.md) (decisions) and B ([SP-008](../technical-spikes/SP-008.md)). No product code exists yet.
+
+Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
+
+## Order of work
+| Phase | Content | Waits for |
+|---|---|---|
+| M2.0 | This plan, decision request | – |
+| M2.1 | SP-008 | – |
+| M2.2 | `identity-core`: account, email, password policy, proofs, use cases, ports, configuration | A1, A3, A6, A7 |
+| M2.3 | `identity-prisma`: migration, rights, unit of work, repositories, error mapping | A5, B, ports of M2.2 |
+| M2.4 | `identity-node`: Argon2id, blocklist, keys, ciphers, outbox worker, SMTP | A3, B, ports of M2.2 |
+| M2.5 | `identity-nestjs` and `examples/nestjs-api` | A6, M2.2 to M2.4 |
+| M2.6 | Cross-package tests, CI jobs, security matrix, final review, report | All |
+
+The ports and the migration have one owner. After the ports are fixed, M2.3 and M2.4 touch different packages and can run in parallel.
+
+## Requirements
+| Requirement | Accepted when | Phase | Evidence |
+|---|---|---|---|
+| ACC-001 | Equivalent addresses conflict, also at the same moment. No dot or plus folding. Original form kept | 2.2, 2.3 | Unit, PostgreSQL |
+| ACC-002 | Pending for at most 24 h. Expired claims are reclaimed atomically. Activation and default role commit together | 2.2, 2.3 | Unit, PostgreSQL |
+| AUTH-001 | Same answer for every kind of address, timing measured. An unknown password is never activated. No login | 2.2, 2.5, 2.6 | Security, end to end |
+| EMAIL-001 | One-hour, single-use proof in the fragment. Resend ends the old one. GET changes nothing | 2.2, 2.4, 2.5 | Unit, contract, end to end |
+| EMAIL-002 | 10 minutes, 5 attempts, 10 attempts per recipient in any 15 minutes. Mode chosen by the deployment | 2.2, 2.3 | Unit, PostgreSQL |
+| PWD-001 | 14, 15, 128 and 129 characters after NFC, no trimming, blocklist, Argon2id, bounded queue | 2.2, 2.4 | Unit, vectors |
+| AUTHZ-002 (default role) | Decision A1 | 2.3 | PostgreSQL |
+| SEC-001 | Limits hold across replicas and come before hashing | 2.3, 2.5 | PostgreSQL, security |
+| SEC-002, SEC-003 | Separate keys, digests only, wrong purpose refused | 2.2, 2.4 | Vectors, negative |
+| SEC-004, API-002, API-003 | Strict bodies, size limit, `no-store`, generic errors, unknown routes denied | 2.5 | Contract |
+| SEC-005 | Event and message commit with the change. No secrets in logs | 2.3, 2.4 | PostgreSQL, leak search |
+| SEC-006 | Database, key or limit failure gives 503 | 2.3 to 2.5 | Fault injection |
+| INF-001 to INF-004 | Boundaries hold, startup refuses bad configuration, packed packages work in a separate consumer | All | Contract, smoke test |
+
+## M2 gates
+From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions). A passed M1 spike closes none of them.
+
+| Gate | State | Closed by |
+|---|---|---|
+| SP-008 | Experiments pass, acceptance open | Checkpoint B |
+| Default role | Open | A1, A2, tests in 2.3 |
+| Candidate SQL | Open | A5, migration review in 2.3 |
+| Key provider port | Open | Port review in 2.2, failure tests in 2.4 |
+| Data classification | Draft | A8 |
+| Read committed for every write | Open | Repeatable read tests and a lint rule in 2.3 |
+| Password length | Open | 2.2, OpenAPI in 2.5 |
+| Node.js minimum 24.7.0 | Open. Root still says 24.0.0, packages say nothing | 2.4, with a new check of `crypto.argon2` |
+| Blocklist file | Open | 2.4 |
+| Prisma engine binary | Open | 2.3 |
+| Email proof in the fragment | Open | 2.4 |
+| Maintenance role | Shown for the outbox in SP-008, others open | 2.3 |
+| Resend interval and email code limit | Open | A7, 2.3 |
+| Remediation period | Open | A4 |
+| Host configuration | Open | A3, 2.2 |
+
+## Risks
+| Risk | Response |
+|---|---|
+| A stranger's password is activated (pre-hijacking) | Confirmation needs the original password or a new one. Own test group, own reviewer |
+| Responses or timing reveal accounts | Hash on every registration, same answer, measured and reported, not claimed equal |
+| Hashing used to exhaust the server | Limits first, then a bounded queue |
+| Duplicate emails | Accepted and documented |
+| Prisma CLI and engine binary outside the lockfile | Overrides, pinned hash, tests |
+| New runtime dependency for SMTP | Needs approval at Checkpoint B |
+| Implementer and reviewers share a model family | Objective tests, deliberate faults, human review |
+
+## Review
+Separate reviewer sub-agents, review-only: SP-008 and this plan, then core, persistence, cryptography and worker, HTTP and tests, and one final review of the exact release candidate commit.
