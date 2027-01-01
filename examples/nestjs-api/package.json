@@ -13,5 +13,8 @@
     "@kernovale/identity-prisma": "workspace:*",
     "@kernovale/identity-node": "workspace:*",
     "@kernovale/identity-nestjs": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5"
   }
 }

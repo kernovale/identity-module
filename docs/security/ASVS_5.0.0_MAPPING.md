@@ -51,7 +51,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V1.3.8 | 2 | N/A | – | No JNDI | N/A |
 | V1.3.9 | 2 | N/A | – | No memcache | N/A |
 | V1.3.10 | 2 | N/A | – | No format strings from input | N/A |
-| V1.3.11 | 2 | Module | EMAIL-001 | SMTP header injection tests with the mail adapter in M2.4 | Pending |
+| V1.3.11 | 2 | Module | EMAIL-001 | SMTP header injection tests in `packages/identity-node/test/smtp.test.ts` | Pending |
 | V1.4.1 | 2 | N/A | – | Memory-safe runtime; native code only inside Node.js | N/A |
 | V1.4.2 | 2 | N/A | – | Memory-safe runtime; native code only inside Node.js | N/A |
 | V1.4.3 | 2 | N/A | – | Memory-safe runtime; native code only inside Node.js | N/A |

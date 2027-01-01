@@ -1,5 +1,5 @@
 # M2 Plan: Registration and Activation
-**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)). M2.3 is complete and reviewed (`449584a`): two P1, two P2 and ten P3, all corrected except one P3 without effect (a clock fault that no test notices). Two additions wait for the maintainer, see the gates "Default role" and "Startup check of the database role". CI has not run on any M2 commit yet, and the TLS checks of the Prisma engine were tested on macOS only.
+**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)). M2.3 is complete and reviewed (`449584a`): two P1, two P2 and ten P3, all corrected except one P3 without effect (a clock fault that no test notices). The maintainer accepted its two additions, see the gates "Default role" and "Startup check of the database role". M2.4 is implemented and waits for its review. CI has not run on any M2 commit yet, and the TLS checks of the Prisma engine were tested on macOS only.
 
 Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
 
@@ -39,20 +39,20 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Gate | State | Closed by |
 |---|---|---|
 | SP-008 | **Closed** | Accepted 2027-01-01 |
-| Default role | Done for M2 (A1, A2): `deployRoles`. Activation also refuses a role that lost its mark and judges the role after assigning it. This goes beyond A1 and **needs the maintainer's confirmation** | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
+| Default role | Done for M2 (A1, A2): `deployRoles`. Activation also refuses a role that lost its mark and judges the role after assigning it. This goes beyond A1; the maintainer accepted it on 2027-01-01 | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
 | Candidate SQL | Written in 2.3 as decided (A5) | Migration review in 2.3 |
-| Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 |
+| Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 (done) |
 | Data classification | Decided (A8) | Leak search in 2.6 |
 | Read committed for every write | Done in 2.3 | Repeatable read tests, lint rule |
 | Password length | Core tests and OpenAPI raw limit done | HTTP test in 2.5 |
-| Node.js minimum 24.7.0 | Open. Root still says 24.0.0, packages say nothing | 2.4, with a new check of `crypto.argon2` |
-| Blocklist file | Open | 2.4 |
+| Node.js minimum 24.7.0 | Done: root and packages. The Node.js 24 documentation now lists `crypto.argon2` without a warning in a module of stability 2 (stable), checked 2027-01-01 | 2.4 |
+| Blocklist file | Done: 122,276 entries, pinned by hash. Email addresses in the source are left out | Tests in 2.4 |
 | Prisma engine binary | Pinned by hash in 2.3, a changed one is refused | Installation guide in 2.6 |
-| Email proof in the fragment | Open | 2.4 |
+| Email proof in the fragment | Done | Test from registration to received mail in 2.4 |
 | Maintenance role | Done in 2.3: rights and `cleanUp` | Tests in 2.3 |
 | Resend interval and email code limit | Decided (A7) | Tests in 2.3 |
 | Remediation period | **Closed** (A4). The daily scan starts once it is on `main` | `audit.yml` |
-| Startup check of the database role | Added in 2.3, not part of A3: startup refuses a role with more than the runtime rights. **Needs the maintainer's confirmation.** M6 must adapt it when runtime may change roles | Tests in 2.3 |
+| Startup check of the database role | Added in 2.3, not part of A3: startup refuses a role with more than the runtime rights. The maintainer accepted it on 2027-01-01. M6 must adapt it when runtime may change roles | Tests in 2.3 |
 | Host configuration | Decided (A3) | Startup tests in 2.2 to 2.4 |
 
 ### Other work assigned to M2
@@ -69,6 +69,21 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Role script that takes the gate and refuses `identity.*` on the default role | A2 | 2.3 |
 
 Events for exceeded rate limits are not part of M2. The [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions) assigns them to M3.
+
+### Choices made in M2.4
+None of them changes an accepted rule. The review checks them.
+
+| Choice | Reason |
+|---|---|
+| The worker reaches the database through a new port, `OutboxQueue`, defined in Core and implemented in `identity-prisma` | `identity-node` must not import Prisma |
+| Keys have no end date | SP-005, finding 5: data keys stay until nothing refers to them. It also removes the clock problem that SP-008 left to M2.4 |
+| Each key comes with a check value | SP-008 asked for a check against a known value at startup |
+| The worker checks the mail settings, the API does not | The API sends no mail |
+| SMTP credentials are required except on localhost | A3 lists them as required |
+| A policy refusal (5.7.x) and a refused sender are tried again | They can be our own fault and must not cost a user the mail |
+| The confirmation page may have at most 1,400 bytes | Every encrypted message has one size, 2,048 bytes |
+| Default mail texts are English, and a Host can replace them | No requirement names texts or languages |
+| `nodemailer` brings its own types, so `@types/nodemailer` is not used | Version 8.0.2 describes an older major version |
 
 ## Risks
 | Risk | Response |

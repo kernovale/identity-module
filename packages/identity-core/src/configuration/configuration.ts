@@ -151,6 +151,13 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
   }) };
 }
 
+/** For a process that runs without `createIdentity`, such as a separate worker. Throws IdentityConfigurationError. */
+export function checkConfiguration(input: IdentityConfigurationInput): IdentityConfiguration {
+  const { configuration, problems } = readConfiguration(input);
+  if (!configuration) throw new IdentityConfigurationError(problems);
+  return configuration;
+}
+
 /** The same text for the same policy, whatever the order of fields or key IDs. */
 export function canonicalText(configuration: IdentityConfiguration, keyIds: readonly string[]): string {
   const sorted = (value: unknown): unknown =>

@@ -72,7 +72,9 @@ async function pack(base, label) {
       assert.ok(entries.includes("package/dist/index.js") && entries.includes("package/dist/index.d.ts"));
       // identity-prisma also ships its migrations and rights (M2.3).
       const sql = /^package\/(prisma\.config\.mjs|prisma\/schema\.prisma|prisma\/migrations\/.+|sql\/[a-z]+\.sql)$/;
-      const extra = entries.filter((e) => !/^package\/(package\.json|README[^/]*|LICENSE[^/]*|dist\/.+)$/.test(e) && !(file.includes("identity-prisma") && sql.test(e)));
+      const extra = entries.filter((e) => !/^package\/(package\.json|README[^/]*|LICENSE[^/]*|dist\/.+)$/.test(e) && !(file.includes("identity-prisma") && sql.test(e))
+        // identity-node ships the password blocklist with its license (M2.4).
+        && !(label === "root" && file.includes("identity-node") && e === "package/data/blocklist.txt"));
       assert.deepEqual(extra, [], "unexpected files in tarball");
     });
     await check(`${label}: no workspace: protocol in ${file}`, out, `tar -xzOf ${file} package/package.json`,

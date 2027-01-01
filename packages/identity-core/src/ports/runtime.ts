@@ -27,7 +27,7 @@ export interface IdentityPorts {
   readonly rateLimits: RateLimits;
   /** One per adapter that can be misconfigured: key rings, blocklist, mail. */
   readonly checks: readonly StartupCheck[];
-  /** IDs of every key, for the fingerprint. Never key material. */
+  /** Names every key for the fingerprint: purpose, ID and a check value. Never key material. */
   readonly keyIds: readonly string[];
   observe(event: OperationalEvent): void;
 }

@@ -1,6 +1,7 @@
-import type { ConfigurationProblem, RateLimits, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
+import type { ConfigurationProblem, OutboxQueue, RateLimits, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
 import { connect, type DatabaseOptions } from "./client.js";
 import type { PrismaClient } from "./generated/client.js";
+import { createOutboxQueue } from "./outbox.js";
 import { createRateLimits } from "./rate-limits.js";
 import { createStores } from "./stores.js";
 import { inTransaction } from "./transaction.js";
@@ -8,6 +9,8 @@ import { inTransaction } from "./transaction.js";
 export interface IdentityPersistence {
   readonly unitOfWork: UnitOfWork;
   readonly rateLimits: RateLimits;
+  /** For the delivery worker. */
+  readonly outbox: OutboxQueue;
   /** Belongs into `checks` of the ports. */
   readonly check: StartupCheck;
   close(): Promise<void>;
@@ -19,6 +22,7 @@ export function createPersistence(options: DatabaseOptions): IdentityPersistence
   return {
     unitOfWork: { run: (work) => inTransaction(db, (tx) => work(createStores(tx))) },
     rateLimits: createRateLimits(db),
+    outbox: createOutboxQueue(db),
     check: { check: () => checkDatabase(db) },
     close: () => db.$disconnect(),
   };

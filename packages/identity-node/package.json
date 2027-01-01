@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.7.0 <25.0.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -12,6 +15,7 @@
     }
   },
   "files": [
+    "data",
     "dist"
   ],
   "scripts": {
@@ -19,6 +23,10 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kernovale/identity-core": "workspace:*"
+    "@kernovale/identity-core": "workspace:*",
+    "nodemailer": "11.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5"
   }
 }

@@ -1,5 +1,5 @@
 import { RegistrationService, type ConfirmEmailCommand, type RegisterCommand, type RequestContext, type ResendCommand } from "./application/registration.js";
-import { canonicalText, IdentityConfigurationError, readConfiguration, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
+import { canonicalText, checkConfiguration, IdentityConfigurationError, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
 import type { ConfirmationError, RegistrationError } from "./contracts/errors.js";
 import type { Result } from "./contracts/result.js";
 import type { IdentityPorts, PortFactory } from "./ports/runtime.js";
@@ -24,8 +24,7 @@ export interface IdentityModule {
  * Adapters are built from the checked configuration, so none of them can run with other values.
  */
 export async function createIdentity(input: IdentityConfigurationInput, createPorts: PortFactory): Promise<IdentityModule> {
-  const { configuration, problems } = readConfiguration(input);
-  if (!configuration) throw new IdentityConfigurationError(problems);
+  const configuration = checkConfiguration(input);
   const ports = createPorts(configuration);
   const found = [...(await Promise.all(ports.checks.map((check) => check.check()))).flat(), ...await defaultRoleProblems(ports, configuration.defaultRole)];
   if (found.length > 0) throw new IdentityConfigurationError(found);

@@ -1,5 +1,5 @@
 # Project Context
-**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 and M1 merged, M2 in progress. `identity-core` and `identity-prisma` contain registration and activation; the other packages are still empty.
+**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 and M1 merged, M2 in progress. `identity-core`, `identity-prisma` and `identity-node` contain registration and activation, including the mail worker; `identity-nestjs` is still empty.
 
 ## What is authoritative?
 - Accepted ADRs govern architecture; feature specifications govern behavior; public interfaces and OpenAPI govern interface shapes once reviewed and frozen; migrations govern physical persistence once implemented. Tests are evidence, not a substitute for requirements.
