@@ -107,7 +107,7 @@ Recommended details: the period ends with the fix on `main`, and after the first
 | `outbox_messages`: `CANCELLED`, payload removed in every final state, fixed error codes | [SP-008](../technical-spikes/SP-008.md#findings), needs Checkpoint B |
 | `accounts`: new `activated_at` | Separates a registration that was never completed from a deleted account, whose tombstone must stay. A CHECK keeps it empty while pending and requires it when active or suspended |
 | `roles`: new mark for default roles | A2. Only the deployment script may write it. Runtime gets no right to this column, in M6 either |
-| `outbox_messages`: a type for messages the worker discards | A7, number 2. They hold no address and no proof, and end as `DELIVERED` without a send |
+| `outbox_messages`: a type for messages the worker discards | A7, number 2. They hold an encrypted filler of similar size instead of an address and proof, and expire after 24 h. They end as `DELIVERED`, but the worker reports them under their own code |
 | `authorization_gate` is included | The deployment script that creates roles must take it |
 
 **Rights.** Less than in SP-002, because M2 has no role administration.
@@ -185,14 +185,14 @@ Items 1, 2, 4 and 5 are open in the specifications. **Item 3 changes the wording
 | # | Question | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | Someone registers an address that is already pending | Keep the first password and treat it as a resend. The mailbox owner can always restart | Replace the password: whoever registers last wins |
-| 2 | Register or resend for an active or suspended address | Send a notice without a proof, the same for both. The owner learns of it, and the paths do similar work. On resend, an unknown address gets no email. Instead a message is queued that the worker discards, so the API does the same work. These messages count under a separate limit with the same work, so a stranger cannot use up the emails of an address before its owner registers. Notices expire after 24 h | Send nothing: simpler, but easier to measure and confusing for a real user |
+| 2 | Register or resend for an active or suspended address | Send a notice without a proof, the same for both. The owner learns of it, and the paths do similar work. On resend, an unknown address gets no email. Instead a message is queued that the worker discards, so the API does the same work. These messages count under a separate limit with the same work, so a stranger cannot use up the emails of an address before its owner registers. An expired registration counts as unknown. If a registration commits between the limit and the resend, the resend still queues only the discarded message: no email goes out that the real limit did not count. Notices expire after 24 h | Send nothing: simpler, but easier to measure and confusing for a real user |
 | 3 | Decision 18 and SEC-001 count 60 seconds "from the last send". The worker sends later than the API answers. What is "send"? | The moment the API accepts the request. The limit commits first, in its own transaction as SP-003 requires, so a failure right after it costs the user one email of the budget. A refused resend keeps the previous proof valid. If the worker was delayed, two emails can arrive less than 60 seconds apart. SEC-001 then says "from the last accepted request" | The real delivery: matches the wording, but the answer depends on the worker, and during an outage no limit would apply |
 | 4 | Limits for resend and confirm are missing in SEC-001 | Resend 10 per 15 min and confirm 30 per min, per IP. Confirm also starts a password hash | No limit: lets anyone fill the hash queue |
 | 5 | What does "block product words and the email" mean for 15 characters or more? | Ignoring case, remove every product word, the address, and its local part if it has 4 characters or more. Refuse if fewer than 8 characters remain | Exact match: almost never applies. Any occurrence: refuses good long passphrases |
 
 **Known limits.** A stranger who knows an address can trigger up to five emails an hour and replace the link each time. After the fifth, the last link stays valid. Notices use the same limit, so M4 must decide whether password reset gets its own. The rule in 5 does not judge the remaining characters.
 
-**Accepted when** each row has a test for the chosen behaviour, including five resends for an unknown address followed by a registration that still sends its email.
+**Accepted when** each row has a test for the chosen behaviour, including five resends for an unknown address followed by a registration that still sends its email, a resend for an expired registration, and a resend at the same moment as a registration.
 
 ## A8. Data classification
 For ASVS V14.1.1. Later milestones add their data.
