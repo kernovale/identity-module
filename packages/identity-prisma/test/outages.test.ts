@@ -1,6 +1,6 @@
 import { connect as connectSocket, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { inspect } from "node:util";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect } from "../src/client.js";
 import { classify } from "../src/errors.js";
 import { createPersistence, IdentityDatabaseError } from "../src/index.js";
@@ -10,6 +10,7 @@ import { clear, createApi, createDatabase, EMAIL, HASH, KEY, type TestDatabase }
 let db: TestDatabase;
 beforeAll(async () => { db = await createDatabase(); });
 beforeEach(() => clear(db));
+afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const reason = (expected: string) => ({ name: "IdentityUnavailableError", reason: expected });

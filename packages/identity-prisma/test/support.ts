@@ -22,6 +22,8 @@ export interface TestDatabase {
   query<T extends pg.QueryResultRow = Record<string, unknown>>(sql: string, values?: unknown[], role?: Role): Promise<T[]>;
   /** One API replica: its own pool. */
   replica(connectionString?: string, maxConnections?: number): IdentityPersistence;
+  /** Ends the pools of this test. All test files together must fit into the 100 connections that PostgreSQL allows by default. */
+  closeReplicas(): Promise<void>;
   /** Until this many connections wait for a lock. */
   waiting(count: number): Promise<void>;
   /** A separate connection inside an open transaction. */
@@ -46,11 +48,12 @@ export async function createDatabase(): Promise<TestDatabase> {
   const open: { close(): Promise<void> }[] = [];
   const sessions: pg.Client[] = [];
   const endSessions = async () => { for (const session of sessions.splice(0)) await session.end(); };
+  const closeReplicas = async () => { await Promise.all(open.splice(0).map((item) => item.close())); };
   const url = (role: Role) => urlFor(server, role, name);
   const run: TestDatabase["query"] = (sql, values, role = "admin") => query(url(role), sql, values);
   return {
     name, url, query: run,
-    replica(connectionString = url("runtime"), maxConnections = 20) {
+    replica(connectionString = url("runtime"), maxConnections = 10) {
       const persistence = createPersistence({ connectionString, maxConnections });
       open.push(persistence);
       return persistence;
@@ -72,10 +75,10 @@ export async function createDatabase(): Promise<TestDatabase> {
       sessions.push(client);
       return client;
     },
-    endSessions,
+    endSessions, closeReplicas,
     async close() {
       await endSessions();
-      for (const item of open) await item.close();
+      await closeReplicas();
       await admin(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
     },
   };

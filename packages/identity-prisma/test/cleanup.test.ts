@@ -1,11 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { cleanUp } from "../src/index.js";
 import { clear, createApi, createDatabase, DONE, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
 beforeAll(async () => { db = await createDatabase(); });
 beforeEach(() => clear(db));
+afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const run = (batch?: number) => cleanUp({ connectionString: db.url("maintenance") }, batch);

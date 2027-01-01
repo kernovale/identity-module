@@ -3,7 +3,7 @@
 
 | # | Missing | Proposal |
 |---|---|---|
-| 1 | **CI on the final commit.** The branch is not pushed, so CI has never run on M2 code. No M2 code has run on Linux | Push and open a draft PR |
+| 1 | **CI on the final commit.** See the checks of [PR 5](https://github.com/kernovale/identity-module/pull/5) | All four jobs must pass there |
 | 2 | **Decision on [timing](#timing).** Answer times show whether an address is registered. The [specification](../../specs/authentication/authentication.md) wants no timing signal | Answer no earlier than a fixed time, or accept the difference as a known limit |
 | 3 | **Decision on a changed rule.** The API starts without mail settings. [A3](M2-CHECKPOINT-A.md#a3-host-configuration) says that it must refuse | Keep it: only the worker sends mail, so the API needs no SMTP password |
 
@@ -90,7 +90,9 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 - **Not measured:** a network, load, another machine.
 
 ## 7. CI and tested revision
-CI has not run on any M2 commit. The `database` job now also runs the packed Host; no existing check was removed. Local results above are for the last code commit, `27bff4f`. Only the timing table was measured earlier, at `8975ccd`.
+The [first run](https://github.com/kernovale/identity-module/actions/runs/53174111280) was on `e148933`: `quality`, `compatibility` and `spikes` passed, `database` failed. The tests used more than the 100 connections that PostgreSQL allows by default; the local database allowed 400. The tests now close their pools and use about 65, and the product code did not change. Later runs are in [PR 5](https://github.com/kernovale/identity-module/pull/5).
+
+The `database` job now also runs the packed Host; no existing check was removed. Local results above are for the last code commit, `27bff4f`. Only the timing table was measured earlier, at `8975ccd`.
 
 ## 8. Independent reviews
 Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) and the [SP-008 report](../technical-spikes/SP-008.md#independent-review).
@@ -132,6 +134,6 @@ Implementer and reviewers share a model family, so they can share blind spots.
 - **Worked:** the worker spike before the product code. Its hardest case, a worker with a wrong key, shaped the final design.
 - **Worked:** putting deliberate faults into the code. It showed tests that passed for the wrong reason.
 - **Worked:** reviews per part. The two P1 in persistence were found before other code depended on it.
-- **Did not work:** CI never ran, because nothing was pushed. Linux problems would show up only now.
+- **Did not work:** CI ran only at the end, because nothing was pushed. It then found at once that the tests depended on a local database setting.
 - **Did not work:** timing was measured last, although it can change the design.
 - **Next:** push early in M3, and measure login timing together with its first implementation.

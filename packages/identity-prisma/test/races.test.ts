@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Transaction } from "@kernovale/identity-core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect } from "../src/client.js";
 import { inTransaction } from "../src/transaction.js";
 import { clear, clearLimits, codeMode, createApi, createDatabase, DONE, EMAIL, FAILED, HASH, INVALID, KEY, linkMode, PASSWORD, type Api, type TestDatabase } from "./support.js";
@@ -11,6 +11,7 @@ let apis: [Api, Api];
 const many = { limits: { registrationsPerIpPer15Minutes: 30, resendsPerIpPer15Minutes: 30, confirmationsPerIpPerMinute: 60 } };
 beforeAll(async () => { db = await createDatabase(); });
 beforeEach(async () => { await clear(db); apis = [await createApi(db.replica(), { ...linkMode, ...many }), await createApi(db.replica(), { ...linkMode, ...many })]; });
+afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const api = (i = 0): Api => apis[i % 2] as Api;

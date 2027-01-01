@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { deployRoles, type RoleCatalog, type RoleDefinition } from "../src/index.js";
 import { clear, createApi, createDatabase, DONE, linkMode, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
 beforeAll(async () => { db = await createDatabase(); });
 beforeEach(() => clear(db));
+afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const permissions = [{ code: "shop.order.read" }, { code: "shop.order.write", description: "Change orders" }];

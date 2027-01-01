@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clear, codeMode, createApi, createDatabase, DONE, EMAIL, FAILED, INVALID, KEY, PASSWORD, type Api, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
 let api: Api;
 beforeAll(async () => { db = await createDatabase(); });
 beforeEach(async () => { await clear(db); api = await createApi(db.replica()); });
+afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const account = async () => (await db.query("SELECT a.status, a.activated_at, a.deleted_at, c.original_email, c.normalized_email, c.verified_at, c.expires_at - c.created_at = interval '24 hours' AS day FROM identity.accounts a LEFT JOIN identity.account_email_claims c USING (account_id) ORDER BY a.created_at"));

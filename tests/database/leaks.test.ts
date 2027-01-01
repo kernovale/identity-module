@@ -9,7 +9,7 @@ import { due, FAST, fail, TestSender } from "./support.js";
 
 let db: TestDatabase;
 beforeAll(async () => { db = await createDatabase(); });
-afterEach(async () => { vi.restoreAllMocks(); await closeAll(); await clear(db); });
+afterEach(async () => { vi.restoreAllMocks(); await closeAll(); await db.closeReplicas(); await clear(db); });
 afterAll(async () => { await db.close(); });
 
 const EMAIL = "Quentin.Marlowe@example.test";
