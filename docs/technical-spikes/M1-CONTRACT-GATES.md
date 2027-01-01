@@ -16,7 +16,12 @@
 | Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12.8.0 replaces 11 | SP-001, SP-004 | Before M2 |
 
 ### Default role and the gate
-**Open before M2.** Activation can assign a deployment-defined, low-privilege role (AUTHZ-002). Taking the gate there would make all activations wait for each other. Recommendation: no gate, only the account lock. The role comes from deployment, never from the caller, and must hold no administration permission, which startup checks. If the role was retired meanwhile, it grants nothing, because only active roles count.
+**Decided 2027-01-01:** assigning the default role at activation (AUTHZ-002) takes only the account lock, not the gate, so activations do not wait for each other. Conditions:
+- The role comes from deployment, never from the caller.
+- It holds no `identity.*` permission. Startup fails otherwise, and a role change at runtime may not add one.
+- If it was retired meanwhile, it grants nothing, because only active roles count.
+
+Not tested yet; the M2 activation slice tests it.
 
 ## Configuration
 | Topic | Proposal |

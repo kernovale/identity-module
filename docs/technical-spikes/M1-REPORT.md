@@ -60,7 +60,7 @@ Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate
 
 | Work | From | Due |
 |---|---|---|
-| Decide whether assigning the default role takes the gate | 16 | Before M2 |
+| Build and test the rules for the [default role](M1-CONTRACT-GATES.md#default-role-and-the-gate): account lock only, no `identity.*` permission | 16 | M2 |
 | Raise the raw password limit in the OpenAPI draft, and the root `engines` minimum to Node.js 24.7.0 | 3 | M2 |
 | Build and test the maintenance role and its job, starting with the M2 tables | 14 | M2 |
 | Build the 60-second resend interval, and the sliding limit for email codes if M2 includes them | 18 | M2 |
@@ -97,7 +97,7 @@ Its two new P2 were also proposals: a grant for setting up TOTP could be used to
 
 The review of the decisions found documents that did not follow them yet, missing follow-up work and unclear reset rules. All findings are corrected, and the fifth reviewer checked that commit.
 
-The fifth reviewer found that the gate fails silently when the database defaults to repeatable read. A test reproduced it, and every transaction now sets read committed. All findings are corrected except one question for the maintainer, the [default role at activation](M1-CONTRACT-GATES.md#default-role-and-the-gate). No reviewer has seen these corrections.
+The fifth reviewer found that the gate fails silently when the database defaults to repeatable read. A test reproduced it, and every transaction now sets read committed. All findings are corrected, and the maintainer decided the open question about the [default role at activation](M1-CONTRACT-GATES.md#default-role-and-the-gate). No reviewer has seen these corrections.
 
 Other changes caused by the review: narrower database rights, a clock read after the lock, key and policy checks at startup, separate retirement rules for data keys, boundary tests that identify the rule, and corrected performance claims.
 
