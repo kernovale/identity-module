@@ -31,6 +31,7 @@ flowchart LR
 | Account pre-hijack / spoofing | Unauthorized activation | verified-owner reclaim + credential proof, unique claim (AUTH-001) | Registration tests pending |
 | Enumeration / disclosure | Account privacy | generic public outcomes/timing/dummy work, rate limits (AUTH-001, SEC-001) | response/timing tests pending |
 | Password abuse / DoS | takeover / resource exhaustion | Argon2id, blocklist, lockout budgets and bounded KDF (PWD-001/002) | SP-004, load pending |
+| Malicious lockout | attacker keeps a known account locked | Separate failure count for familiar devices, lock capped at 15 minutes (PWD-002) | Design and tests in M3 |
 | OAuth spoof/tamper | wrong account or link | state/nonce/PKCE, bound transaction, subject+issuer, local proof/MFA (OIDC-001–004) | SP-006 pending |
 | Recovery replay / tamper | MFA bypass | time step + recovery consumption atomic, restricted replacement (MFA-001–004) | SP-007 pending |
 | Refresh theft / replay | active session misuse | digest only, strict rotation, reuse revoke, DB validation (SES-001/003) | concurrency pending |

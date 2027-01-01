@@ -1,0 +1,12 @@
+// A Host product with its own schema and its own migration history.
+datasource db {
+  provider = "postgresql"
+}
+
+model Goal {
+  goalId    String @id @map("goal_id") @db.Uuid
+  accountId String @map("account_id") @db.Uuid
+  title     String
+
+  @@map("goals")
+}

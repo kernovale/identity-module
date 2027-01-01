@@ -8,6 +8,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 - Initial three packages superseded by 008 four packages including identity-node.
 - 007B complete native Google adapter deferred V1.1 candidate.
 - 008 user supplement and 009: Node 24 through V1.1, review Node 26 after V1.1; patch maintenance continues.
+- M1 decisions of 2027-01-01 ([list](technical-spikes/M1-REPORT.md#maintainer-decisions)): ES256 replaces RS256, one grant for TOTP setup, and a sliding password failure window, among others.
 - 009 introduces engineering gates; package release not license/public approval.
 
 ## Design Review 001
@@ -46,7 +47,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 | Decision ID | Topic | Consolidated outcome | Spec |
 |---|---|---|---|
 | DR-003-01 | Email OTP | Optional email ownership verification only; not MFA fallback | [email.md](../specs/email/email.md) |
-| DR-003-02 | MFA Policy | DISABLED/OPTIONAL/REQUIRED; enrolled factor still enforced; admin local TOTP | [mfa.md](../specs/mfa/mfa.md) |
+| DR-003-02 | MFA Policy | DISABLED/OPTIONAL/REQUIRED; explicit Host choice; enrolled factor still enforced; admin local TOTP | [mfa.md](../specs/mfa/mfa.md) |
 | DR-003-03 | Authentication Configuration | Independent registration/login methods; host config | [core.md](../specs/identity-core/core.md) |
 | DR-003-04 | Password Policy | 15–128, NFC, no composition, local blocklist, Argon2id | [password.md](../specs/password/password.md) |
 | DR-003-05 | Registration & Email Verification | Generic requests; verify in 1h, pending 24h; pre-hijack safety | [authentication.md](../specs/authentication/authentication.md) |
@@ -66,7 +67,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 | DR-004-02 | Session Lifecycle | Authoritative state/revocation; no resurrection | [session.md](../specs/session/session.md) |
 | DR-004-03 | Session Timeout | 5m access, 30m idle, 24h absolute defaults | [session.md](../specs/session/session.md) |
 | DR-004-04 | Idle Activity | Meaningful authorized business activity only | [session.md](../specs/session/session.md) |
-| DR-004-05 | JWT Claims & Signing | RS256, typ/kid, sub/sid/iss/aud/jti/iat/exp; no PII/roles | [session.md](../specs/session/session.md) |
+| DR-004-05 | JWT Claims & Signing | ES256, typ/kid, sub/sid/iss/aud/jti/iat/exp; no PII/roles | [session.md](../specs/session/session.md) |
 | DR-004-06 | Refresh Token | Opaque 256b, SHA-256, one family/session | [session.md](../specs/session/session.md) |
 | DR-004-07 | Reuse Detection | Strict rotate; reused consumed token revokes family, no grace | [session.md](../specs/session/session.md) |
 | DR-004-08 | Client Concurrency | Single flight; uncertain reply no old-token retry | [INTEGRATION.md](INTEGRATION.md) |
@@ -104,9 +105,9 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 | DR-006-02 | Threat Modeling | STRIDE and risk control mapping | [THREAT_MODEL.md](security/THREAT_MODEL.md) |
 | DR-006-03 | Argon2id | 64 MiB, t3, p4, salt128/output256 and benchmark | [password.md](../specs/password/password.md) |
 | DR-006-04 | Hashing Resource Protection | Bounded per-process KDF + shared rate limits | [security.md](../specs/security/security.md) |
-| DR-006-05 | Password Lockout | 5/15m progressive 1/2/4/8/15m; no extend | [password.md](../specs/password/password.md) |
+| DR-006-05 | Password Lockout | 5 in any 15m (sliding), progressive 1/2/4/8/15m; no extend | [password.md](../specs/password/password.md) |
 | DR-006-06 | Rate Limiting | Atomic PG buckets; IP/recipient/account/session/global | [security.md](../specs/security/security.md) |
-| DR-006-07 | Cryptographic Standard | CSPRNG, RS256, HMAC, SHA-256, AES-GCM | [security.md](../specs/security/security.md) |
+| DR-006-07 | Cryptographic Standard | CSPRNG, ES256, HMAC, SHA-256, AES-GCM | [security.md](../specs/security/security.md) |
 | DR-006-08 | Key Separation | Keys separated by use, environment, product | [KEY_MANAGEMENT.md](security/KEY_MANAGEMENT.md) |
 | DR-006-09 | Key Lifecycle | Versioned active/overlap/retire/revoke keys; controlled rotation | [KEY_MANAGEMENT.md](security/KEY_MANAGEMENT.md) |
 | DR-006-10 | Security Action Token | Purpose/version/target/expiry/single-use | [security.md](../specs/security/security.md) |
@@ -170,7 +171,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 | DR-008-11 | Composition Root & NestJS | createIdentity + register/registerAsync; optional HTTP | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | DR-008-12 | Domain Events & Outbox | Light domain events, durable PG outbox only | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | DR-008-13 | Background Workers | API/worker separate in production, leases/retries | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| DR-008-14 | Technology Selection | Node 24 LTS, ESM/pnpm, Prisma7/Nest11/PG18; Node26 after V1.1 | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| DR-008-14 | Technology Selection | Node 24 LTS, ESM/pnpm, Prisma7/Nest12/PG18; Node26 after V1.1 | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | DR-008-15 | Repository & Coding Standards | Strict TS, English docs, naming, Workspaces | [DEVELOPMENT.md](DEVELOPMENT.md) |
 
 ## Design Review 009

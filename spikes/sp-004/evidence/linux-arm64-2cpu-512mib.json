@@ -1,0 +1,115 @@
+{
+  "environment": {
+    "date": "2026-12-31T19:41:24.964Z",
+    "node": "v24.24.0",
+    "openssl": "3.5.10",
+    "platform": "linux-arm64",
+    "cpu": "unknown",
+    "cores": 4,
+    "memoryMiB": 5893,
+    "constrainedMemoryMiB": 512,
+    "threadpool": "default (4)"
+  },
+  "policy": {
+    "memoryKiB": 65536,
+    "passes": 3,
+    "parallelism": 4
+  },
+  "native": [
+    {
+      "concurrency": 1,
+      "hashes": 60,
+      "perSecond": 21.5,
+      "p50": 33,
+      "p95": 65.9,
+      "p99": 67.7,
+      "peakRssMiB": 142,
+      "eventLoopP99Ms": 6.4
+    },
+    {
+      "concurrency": 2,
+      "hashes": 60,
+      "perSecond": 20.7,
+      "p50": 98.2,
+      "p95": 104.3,
+      "p99": 108.1,
+      "peakRssMiB": 207,
+      "eventLoopP99Ms": 41.4
+    },
+    {
+      "concurrency": 4,
+      "hashes": 60,
+      "perSecond": 19.9,
+      "p50": 199,
+      "p95": 215.6,
+      "p99": 258.5,
+      "peakRssMiB": 334,
+      "eventLoopP99Ms": 51.3
+    },
+    {
+      "concurrency": 8,
+      "hashes": 60,
+      "perSecond": 19.6,
+      "p50": 399.5,
+      "p95": 466.9,
+      "p99": 473.2,
+      "peakRssMiB": 335,
+      "eventLoopP99Ms": 52.8
+    }
+  ],
+  "package": [
+    {
+      "concurrency": 1,
+      "hashes": 60,
+      "perSecond": 21.3,
+      "p50": 31,
+      "p95": 75.5,
+      "p99": 78.2,
+      "peakRssMiB": 142,
+      "eventLoopP99Ms": 6.6
+    },
+    {
+      "concurrency": 2,
+      "hashes": 60,
+      "perSecond": 20.1,
+      "p50": 99.5,
+      "p95": 105.7,
+      "p99": 155.3,
+      "peakRssMiB": 206,
+      "eventLoopP99Ms": 42.9
+    },
+    {
+      "concurrency": 4,
+      "hashes": 60,
+      "perSecond": 19.8,
+      "p50": 200.1,
+      "p95": 249.6,
+      "p99": 261.1,
+      "peakRssMiB": 334,
+      "eventLoopP99Ms": 53.7
+    },
+    {
+      "concurrency": 8,
+      "hashes": 60,
+      "perSecond": 19.9,
+      "p50": 401.3,
+      "p95": 414.9,
+      "p99": 464.6,
+      "peakRssMiB": 334,
+      "eventLoopP99Ms": 52
+    }
+  ],
+  "overload": {
+    "gate": {
+      "concurrency": 2,
+      "queue": 16,
+      "maxWaitMs": 2000
+    },
+    "requests": 200,
+    "served": 18,
+    "refused": 182,
+    "slowestRefusalMs": 0.4,
+    "peakRssMiB": 206,
+    "eventLoopP99Ms": 3.7
+  }
+}

@@ -1,0 +1,80 @@
+date: 2026-12-31T20:18:01Z
+node: v24.24.0, platform: Darwin arm64
+sources: c385fd2ecdc0c02f (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+ ✓ tests/secrets.test.ts > known vectors > AES-256-GCM: test case 16 of the GCM specification
+ ✓ tests/secrets.test.ts > known vectors > HMAC-SHA-256: RFC 4231 test case 2
+ ✓ tests/secrets.test.ts > known vectors > SHA-256: FIPS 180 example
+ ✓ tests/secrets.test.ts > secret cipher > round-trips, uses fresh nonces and hides the plaintext
+ ✓ tests/secrets.test.ts > secret cipher > fails when anything is changed or moved to another record, key id or purpose
+ ✓ tests/secrets.test.ts > secret cipher > rotates: old readable, new written, re-encrypted, then old key removed
+ ✓ tests/secrets.test.ts > durable data > keeps an old key usable without a date, until it is removed
+ ✓ tests/secrets.test.ts > durable data > rejects malformed strings instead of merging them
+ ✓ tests/secrets.test.ts > durable data > draws all 12 nonce bytes at random
+ ✓ tests/secrets.test.ts > keyed digests > matches only the same purpose, context and value
+ ✓ tests/secrets.test.ts > keyed digests > keeps old digests usable during overlap and fails closed after
+ ✓ tests/secrets.test.ts > key separation and opaque tokens > refuses one key serving two purposes, and short keys
+ ✓ tests/secrets.test.ts > key separation and opaque tokens > issues 256-bit tokens and digests only canonical ones
+ ✓ tests/secrets.test.ts > key separation and opaque tokens > never puts key material in errors or serialized rings
+ ✓ tests/access-token.test.ts > known vector > verifies the RS256 example in RFC 7515, appendix A.2
+ ✓ tests/access-token.test.ts > signing > issues exactly the specified header and claims, verifiable without jose
+ ✓ tests/access-token.test.ts > signing > never outlives the absolute session deadline
+ ✓ tests/access-token.test.ts > rejection > accepts the unmodified baseline, so every rejection below has one cause
+ ✓ tests/access-token.test.ts > rejection > header: typ JWT
+ ✓ tests/access-token.test.ts > rejection > header: typ at+jwt
+ ✓ tests/access-token.test.ts > rejection > header: no typ
+ ✓ tests/access-token.test.ts > rejection > header: no kid
+ ✓ tests/access-token.test.ts > rejection > header: unknown kid
+ ✓ tests/access-token.test.ts > rejection > header: numeric kid
+ ✓ tests/access-token.test.ts > rejection > header: prototype kid
+ ✓ tests/access-token.test.ts > rejection > header: crit
+ ✓ tests/access-token.test.ts > rejection > header: jku
+ ✓ tests/access-token.test.ts > rejection > alg PS256, correctly signed with our key
+ ✓ tests/access-token.test.ts > rejection > alg RS384, correctly signed with our key
+ ✓ tests/access-token.test.ts > rejection > alg RS512, correctly signed with our key
+ ✓ tests/access-token.test.ts > rejection > refuses an oversized token even when it is authentic
+ ✓ tests/access-token.test.ts > rejection > header: embedded jwk is never used as the key
+ ✓ tests/access-token.test.ts > rejection > alg none and HS256 keyed with the public key
+ ✓ tests/access-token.test.ts > rejection > claims: issuer
+ ✓ tests/access-token.test.ts > rejection > claims: audience
+ ✓ tests/access-token.test.ts > rejection > claims: audience list
+ ✓ tests/access-token.test.ts > rejection > claims: missing sub
+ ✓ tests/access-token.test.ts > rejection > claims: missing sid
+ ✓ tests/access-token.test.ts > rejection > claims: missing jti
+ ✓ tests/access-token.test.ts > rejection > claims: missing iat
+ ✓ tests/access-token.test.ts > rejection > claims: missing exp
+ ✓ tests/access-token.test.ts > rejection > claims: missing iss
+ ✓ tests/access-token.test.ts > rejection > claims: missing aud
+ ✓ tests/access-token.test.ts > rejection > claims: extra role claim
+ ✓ tests/access-token.test.ts > rejection > claims: non-UUID subject
+ ✓ tests/access-token.test.ts > rejection > claims: issued in the future
+ ✓ tests/access-token.test.ts > rejection > claims: lifetime above policy
+ ✓ tests/access-token.test.ts > rejection > claims: string exp
+ ✓ tests/access-token.test.ts > rejection > wrong key, changed payload, changed signature, garbage and oversize
+ ✓ tests/access-token.test.ts > rejection > reports EXPIRED only for an authentic token, at the exact boundary
+ ✓ tests/access-token.test.ts > key rotation > distribute, switch, overlap, retire: no valid token is rejected on any replica
+ ✓ tests/access-token.test.ts > key rotation > ends the overlap at its deadline even for an unexpired token
+ ✓ tests/access-token.test.ts > key rotation > rejects a revoked key at once
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with no active key
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with two active keys
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with duplicate id
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with same material twice
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with overlap without end
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with active key without private part
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with unknown state
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with invalid end date
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with end date on the active key
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with mismatched pair
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with malformed key id
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with exponent 3
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with 1024-bit RSA
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with EC key
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with RSA-PSS key
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":null}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":0}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":86400}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"clockToleranceSeconds":null}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"clockToleranceSeconds":600}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":""}
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"audience":""}
+ ✓ tests/access-token.test.ts > key rotation > loads a PEM key and surfaces provider failures instead of calling them invalid tokens
+      Tests  76 passed (76)

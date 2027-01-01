@@ -1,0 +1,17 @@
+// EXPERIMENTAL: exists only to exercise client generation. Schema design is SP-002.
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model SpikeAccount {
+  id    String  @id @db.Uuid
+  email String?
+}

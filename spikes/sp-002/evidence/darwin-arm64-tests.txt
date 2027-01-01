@@ -1,0 +1,63 @@
+date: 2027-01-01T09:00:51Z
+node: v24.24.0, platform: Darwin arm64
+postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
+sources: 00c7cbe2619a86de (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+ ✓ tests/migrations.test.ts > clean and upgrade migration > runs on PostgreSQL 18
+ ✓ tests/migrations.test.ts > clean and upgrade migration > deploys identity next to an existing product without touching it
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > reads and writes identity tables
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > rolls back an interactive transaction
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > keeps the default namespace pointed at the product, so raw SQL must be qualified
+ ✓ tests/runtime.test.ts > runtime client with the least-privilege role > returns every history row through the corrected relation
+ ✓ tests/migrations.test.ts > clean and upgrade migration > creates the 22 designed tables, the authorization gate and no triggers or routines
+ ✓ tests/runtime.test.ts > KNOWN HAZARD: a partial unique key is not safe as a findUnique selector
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: CREATE TABLE identity.x (id int)
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: ALTER TABLE identity.accounts ADD COLUMN x int
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DROP TABLE identity.accounts
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: TRUNCATE identity.accounts CASCADE
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: SELECT * FROM identity._prisma_migrations
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: UPDATE identity.security_events SET outcome = 'SUCCESS'
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.security_events
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.accounts
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.sessions
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.refresh_tokens
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'a.b.c', 'ACTIVE', null, now(), now())
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: INSERT INTO identity.authorization_gate VALUES (true)
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: DELETE FROM identity.authorization_gate
+ ✓ tests/runtime.test.ts > privileges > product cannot run: SELECT * FROM identity.authorization_gate
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: INSERT INTO identity.roles (role_id, code, type, protected, status, name, created_at, updated_at) VALUES (gen_random_uuid(), 'X', 'SYSTEM', true, 'ACTIVE', 'x', now(), now())
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: UPDATE identity.roles SET protected = false
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: UPDATE identity.roles SET code = 'Y'
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: SELECT * FROM public.goals
+ ✓ tests/runtime.test.ts > privileges > runtime cannot run: CREATE TABLE public.x (id int)
+ ✓ tests/runtime.test.ts > privileges > migrator cannot run: SELECT * FROM public.goals
+ ✓ tests/runtime.test.ts > privileges > migrator cannot run: CREATE TABLE public.x (id int)
+ ✓ tests/runtime.test.ts > privileges > product cannot run: SELECT * FROM identity.accounts
+ ✓ tests/runtime.test.ts > privileges > product cannot run: CREATE TABLE identity.x (id int)
+ ✓ tests/runtime.test.ts > privileges > keeps the authorization gate at one unchangeable row
+ ✓ tests/runtime.test.ts > permission codes > accepts identity.account.read
+ ✓ tests/runtime.test.ts > permission codes > accepts identity.role.permissions.update
+ ✓ tests/runtime.test.ts > permission codes > accepts investment.watch_list.manage
+ ✓ tests/runtime.test.ts > permission codes > accepts a.b2.c
+ ✓ tests/runtime.test.ts > permission codes > rejects "report"
+ ✓ tests/runtime.test.ts > permission codes > rejects "report.read"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a.b."
+ ✓ tests/runtime.test.ts > permission codes > rejects ".a.b.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a..b.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "A.b.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a.watch-list.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a.2b.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a._b.c"
+ ✓ tests/runtime.test.ts > permission codes > rejects "a.b.c\n"
+ ✓ tests/migrations.test.ts > clean and upgrade migration > reports each history as up to date independently
+ ✓ tests/migrations.test.ts > clean and upgrade migration > is a no-op when repeated
+ ✓ tests/migrations.test.ts > clean and upgrade migration > upgrades populated tables, keeps the data and leaves the product alone
+ ✓ tests/migrations.test.ts > failure and concurrency > lets several pipelines deploy at once and applies each migration once
+ ✓ tests/migrations.test.ts > failure and concurrency > rolls back a failing migration, blocks later deploys, and recovers explicitly
+ ✓ tests/migrations.test.ts > KNOWN HAZARD: without BEGIN and COMMIT a failing migration stays half applied
+ ✓ tests/migrations.test.ts > every shipped migration wraps itself in one transaction
+ ✓ tests/migrations.test.ts > drift and shadow database > replays the history in a shadow database without superuser rights or product noise
+ ✓ tests/migrations.test.ts > drift and shadow database > keeps the committed Prisma schema equal to the SQL
+ ✓ tests/migrations.test.ts > drift and shadow database > detects a dropped partial unique index
+ ✓ tests/migrations.test.ts > drift and shadow database > KNOWN GAP: Prisma misses a dropped CHECK, the catalog fingerprint does not
+ ✓ tests/migrations.test.ts > KNOWN GAP: deploy accepts an edited, already applied migration without a warning
+      Tests  58 passed (58)

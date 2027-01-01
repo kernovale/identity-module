@@ -6,7 +6,7 @@
 State and audit must be consistent; email unreliable.
 
 ## Decision
-22 logical tables, schema-owned migrations, read committed + locks/constraints, explicit UoW; commit expected security failures, no external IO/KDF in tx. Encrypted PG outbox lease/retry, separate API/worker production.
+22 logical tables plus one fixed row as authorization gate (added 2027-01-01), schema-owned migrations, read committed + locks/constraints, explicit UoW; commit expected security failures, no external IO/KDF in tx. Encrypted PG outbox lease/retry, separate API/worker production.
 
 ## Consequences / alternatives
 No triggers, broker or exactly-once guarantee; host migration authority and operational burden.
