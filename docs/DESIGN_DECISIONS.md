@@ -171,7 +171,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 | DR-008-11 | Composition Root & NestJS | createIdentity + register/registerAsync; optional HTTP | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | DR-008-12 | Domain Events & Outbox | Light domain events, durable PG outbox only | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | DR-008-13 | Background Workers | API/worker separate in production, leases/retries | [DEPLOYMENT.md](DEPLOYMENT.md) |
-| DR-008-14 | Technology Selection | Node 24 LTS, ESM/pnpm, Prisma7/Nest11/PG18; Node26 after V1.1 | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| DR-008-14 | Technology Selection | Node 24 LTS, ESM/pnpm, Prisma7/Nest12/PG18; Node26 after V1.1 | [ARCHITECTURE.md](ARCHITECTURE.md) |
 | DR-008-15 | Repository & Coding Standards | Strict TS, English docs, naming, Workspaces | [DEVELOPMENT.md](DEVELOPMENT.md) |
 
 ## Design Review 009

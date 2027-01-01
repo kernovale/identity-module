@@ -82,7 +82,10 @@ describe("privileges", () => {
     ["runtime", "DELETE FROM identity.accounts"],
     ["runtime", "DELETE FROM identity.sessions"],
     ["runtime", "DELETE FROM identity.refresh_tokens"],
-    ["runtime", "INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'a.b', 'ACTIVE', null, now(), now())"],
+    ["runtime", "INSERT INTO identity.permissions VALUES (gen_random_uuid(), 'a.b.c', 'ACTIVE', null, now(), now())"],
+    ["runtime", "INSERT INTO identity.authorization_gate VALUES (true)"],
+    ["runtime", "DELETE FROM identity.authorization_gate"],
+    ["product", "SELECT * FROM identity.authorization_gate"],
     ["runtime", "INSERT INTO identity.roles (role_id, code, type, protected, status, name, created_at, updated_at) VALUES (gen_random_uuid(), 'X', 'SYSTEM', true, 'ACTIVE', 'x', now(), now())"],
     ["runtime", "UPDATE identity.roles SET protected = false"],
     ["runtime", "UPDATE identity.roles SET code = 'Y'"],
@@ -94,5 +97,21 @@ describe("privileges", () => {
     ["product", "CREATE TABLE identity.x (id int)"],
   ] as const)("%s cannot run: %s", async (role, sql) => {
     await expect(db.query(role, sql)).rejects.toMatchObject(denied);
+  });
+
+  it("keeps the authorization gate at one unchangeable row", async () => {
+    await expect(db.query("runtime", "UPDATE identity.authorization_gate SET singleton = false")).rejects.toMatchObject({ code: "23514" });
+    await expect(db.query("admin", "INSERT INTO identity.authorization_gate VALUES (true)")).rejects.toMatchObject({ code: "23505" });
+    expect((await db.query("runtime", "SELECT singleton FROM identity.authorization_gate FOR UPDATE")).rows).toEqual([{ singleton: true }]);
+  });
+});
+
+describe("permission codes", () => {
+  const insert = (code: string) => db.query("admin", "INSERT INTO identity.permissions VALUES (gen_random_uuid(), $1, 'ACTIVE', null, now(), now())", [code]);
+  it.each(["identity.account.read", "identity.role.permissions.update", "investment.watch_list.manage", "a.b2.c"])("accepts %s", async (code) => {
+    await expect(insert(code)).resolves.toBeDefined();
+  });
+  it.each(["report", "report.read", "a.b.", ".a.b.c", "a..b.c", "A.b.c", "a.watch-list.c", "a.2b.c", "a._b.c", "a.b.c\n"])("rejects %j", async (code) => {
+    await expect(insert(code)).rejects.toMatchObject({ code: "23514", constraint: "permissions_code_check" });
   });
 });

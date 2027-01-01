@@ -6,7 +6,7 @@
 Mature toolchain and evidence outweigh newest runtime.
 
 ## Decision
-Node24 LTS V1.0 and V1.1, evaluate Node26 after V1.1; patch updates, ESM/pnpm, PostgreSQL18/Prisma7/Nest11 candidates; Nest12 replaces Nest11 if it passes the SP-001 checks before M2 (decided 2027-01-01). Vertical slices/spikes, fixed-version release, independent consumer, ASVS evidence and owner approval.
+Node24 LTS V1.0 and V1.1, evaluate Node26 after V1.1; patch updates, ESM/pnpm, PostgreSQL18/Prisma7/Nest12 candidates. Nest12 replaced Nest11 on 2027-01-01 after passing the SP-001 checks. Vertical slices/spikes, fixed-version release, independent consumer, ASVS evidence and owner approval.
 
 ## Consequences / alternatives
 No alternative runtime promise, no public distribution/license until agreed. Coverage/benchmarks are targets, not achievements.

@@ -448,13 +448,49 @@ describe("lock order", () => {
     const gate = new pg.Client({ connectionString: db.url("runtime") });
     await gate.connect();
     await gate.query("BEGIN");
-    await gate.query("SELECT pg_advisory_xact_lock(hashtext('kernovale.identity'), hashtext('authorization'))");
+    await gate.query("SELECT singleton FROM identity.authorization_gate FOR UPDATE");
     const pending = [changeRole(replicaA, actor, target, randomUUID(), "ASSIGN", NOW), removeRolePermission(replicaB, actor, randomUUID(), randomUUID(), NOW)];
-    await waitForWaiters(2); // both wait for the gate, so neither may hold an account
-    await expect(db.query("runtime", "SELECT 1 FROM identity.accounts WHERE account_id = ANY($1) FOR UPDATE NOWAIT", [[actor, target]])).resolves.toBeDefined();
-    await gate.query("COMMIT");
-    await gate.end();
+    try {
+      await waitForWaiters(2); // both wait for the gate, so neither may hold an account
+      await expect(db.query("runtime", "SELECT 1 FROM identity.accounts WHERE account_id = ANY($1) FOR UPDATE NOWAIT", [[actor, target]])).resolves.toBeDefined();
+    } finally {
+      await gate.end(); // releases the gate also when a check fails, or the waiters would block the cleanup
+    }
     expect(await Promise.all(pending)).toEqual(["DENIED", "DENIED"]);
+  });
+
+  it("keeps the gate out of reach of the product role, also by the old advisory lock", async () => {
+    await expect(db.query("product", "SELECT singleton FROM identity.authorization_gate FOR UPDATE")).rejects.toMatchObject({ code: "42501" });
+    await expect(db.query("product", "BEGIN; LOCK TABLE identity.authorization_gate IN ACCESS SHARE MODE")).rejects.toMatchObject({ code: "42501" });
+    const product = new pg.Client({ connectionString: db.url("product") });
+    await product.connect();
+    try {
+      await product.query("BEGIN");
+      await product.query("SELECT pg_advisory_xact_lock(hashtext('kernovale.identity'), hashtext('authorization'))");
+      const [actor, target] = [await register(replicaA, email(), NOW), await register(replicaA, email(), NOW)];
+      const waited = new Promise((_, reject) => setTimeout(() => reject(new Error("blocked by the product role")), 3_000).unref());
+      expect(await Promise.race([changeRole(replicaA, actor, target, randomUUID(), "ASSIGN", NOW), waited])).toBe("DENIED");
+    } finally {
+      await product.end();
+    }
+  });
+
+  it("refuses role changes when the gate row is missing, and changes nothing", async () => {
+    const { rows } = await db.query("admin", `WITH r AS (INSERT INTO identity.roles VALUES (gen_random_uuid(), 'NO_GATE', 'CUSTOM', false, 'ACTIVE', 'x', null, now(), now()) RETURNING role_id)
+      INSERT INTO identity.role_permissions SELECT role_id, $1::uuid, now() FROM r RETURNING role_id, permission_id`, [await permissionId("identity.role.assign")]);
+    await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [rows[0].role_id, await permissionId("identity.role.manage")]);
+    const [actor, target] = [await register(replicaA, email(), NOW), await register(replicaA, email(), NOW)];
+    await db.query("admin", "INSERT INTO identity.account_roles VALUES ($1, $2, now(), null)", [actor, rows[0].role_id]);
+    await db.query("admin", "DELETE FROM identity.authorization_gate");
+    try {
+      await expect(changeRole(replicaA, actor, target, rows[0].role_id, "ASSIGN", NOW)).rejects.toThrow("gate row is missing");
+      await expect(removeRolePermission(replicaA, actor, rows[0].role_id, rows[0].permission_id, NOW)).rejects.toThrow("gate row is missing");
+    } finally {
+      await db.query("admin", "INSERT INTO identity.authorization_gate VALUES (true)");
+    }
+    expect(await count("SELECT count(*) AS n FROM identity.account_roles WHERE account_id = $1", [target])).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM identity.role_permissions WHERE role_id = $1", [rows[0].role_id])).toBe(2);
+    expect(await changeRole(replicaA, actor, target, rows[0].role_id, "ASSIGN", NOW)).toBe("DONE"); // the actor was authorized all along
   });
 
   it("mixed administration with overlapping actors and targets never deadlocks", async () => {

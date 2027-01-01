@@ -302,7 +302,7 @@ CREATE TABLE identity.permissions (
   description   text,
   created_at    timestamptz NOT NULL,
   updated_at    timestamptz NOT NULL,
-  CONSTRAINT permissions_code_check CHECK (code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'),
+  CONSTRAINT permissions_code_check CHECK (code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$'),
   CONSTRAINT permissions_status_check CHECK (status IN ('ACTIVE', 'RETIRED'))
 );
 
@@ -324,6 +324,14 @@ CREATE TABLE identity.role_permissions (
   CONSTRAINT role_permissions_pkey PRIMARY KEY (role_id, permission_id)
 );
 CREATE INDEX role_permissions_permission_idx ON identity.role_permissions (permission_id);
+
+-- Authorization gate: role and permission changes lock this one row first. It holds
+-- no data. Unlike an advisory lock, a role without rights on the schema cannot take it.
+CREATE TABLE identity.authorization_gate (
+  singleton boolean NOT NULL CONSTRAINT authorization_gate_pkey PRIMARY KEY,
+  CONSTRAINT authorization_gate_singleton_check CHECK (singleton)
+);
+INSERT INTO identity.authorization_gate VALUES (true);
 
 -- 19. authentication_lockouts
 CREATE TABLE identity.authentication_lockouts (

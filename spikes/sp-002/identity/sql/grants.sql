@@ -19,6 +19,8 @@ GRANT INSERT, DELETE ON identity.account_roles, identity.role_permissions TO :"r
 -- Runtime creates custom roles only: type and protected keep their defaults, code never changes.
 GRANT INSERT (role_id, code, status, name, description, created_at, updated_at),
       UPDATE (status, name, description, updated_at) ON identity.roles TO :"runtime";
+-- SELECT ... FOR UPDATE needs UPDATE. The check allows one value only, so nothing can change.
+GRANT UPDATE ON identity.authorization_gate TO :"runtime";
 -- Append-only. The permission catalog is deployed, so runtime can only read it.
 GRANT INSERT ON identity.security_events TO :"runtime";
 COMMIT;

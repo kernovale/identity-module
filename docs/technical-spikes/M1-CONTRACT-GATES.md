@@ -1,5 +1,5 @@
 # M1 Contract and Architecture Gates
-**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and three proposals were not discussed and stay open: the configuration table, the email change expiry and the global rate limit. Agreed policy stays in the specifications. The OpenAPI draft is not changed yet.
+**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and three proposals were not discussed and stay open: the configuration table, the email change expiry and the global rate limit. Agreed policy stays in the specifications. In the OpenAPI draft only the permission code pattern has changed so far.
 
 **Before M2** marks what registration and activation need. Other items can wait for the named milestone.
 
@@ -8,12 +8,12 @@
 |---|---|---|---|
 | Schema and migration ownership | [SP-002](SP-002.md#proposed-ownership-and-drift-strategy): SQL is authoritative, the Host pipeline runs it, released files are immutable | SP-002 | Before M2 |
 | Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release. Additions to DATA_MODEL: `target_key_id` on grants, and an email change token takes its address only from the change request | SP-002, SP-003 | Before M2 |
-| Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows. The gate becomes a locked row in the identity schema, not an advisory lock | SP-003; the row is untested | Before M2 |
+| Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows. The gate is a locked row in the identity schema, not an advisory lock | SP-003 | Before M2 |
 | Expiry of an email change | One `expires_at` on the request, which is authoritative. The copy on the email claim changes in the same transaction. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
 | KDF limits | [SP-004](SP-004.md#proposed-baseline): 1 or 2 parallel hashes, 8 waiting, 2 s | SP-004 | Before M2 |
 | Password failure window | Sliding. The fixed window tested in SP-003 can miss five failures across its edge | Not tested | M3 |
 | Global rate limit | Not measured. Use the SEC-001 budgets plus the KDF limit; set a global number after the M7 load test | None | M7 |
-| Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12 replaces 11 if it passes the same checks | SP-001, SP-004 | Before M2 |
+| Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12.8.0 replaces 11 | SP-001, SP-004 | Before M2 |
 
 ## Configuration
 | Topic | Proposal |

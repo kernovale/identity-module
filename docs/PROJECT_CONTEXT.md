@@ -16,7 +16,7 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 | Reviews 001–009 | Direction approved |
 | Spec consolidation | This baseline, pending repository review |
 | M0 | Workspace foundation merged without the quality CI and test commands the roadmap requires; M1 added them |
-| M1 | Technical work complete and decisions made. Follow-up work remains before M2, including tests of NestJS 12 and the new authorization gate: see the [M1 report](technical-spikes/M1-REPORT.md) |
+| M1 | Technical work complete and decisions made, including NestJS 12 and the new authorization gate. Merge is pending: see the [M1 report](technical-spikes/M1-REPORT.md) |
 | M2–M8 | Not started |
 | Product implementation / security findings | Not yet available |
 

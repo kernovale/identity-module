@@ -13,10 +13,10 @@
     "boundaries": "depcruise --config dependency-cruiser.config.mjs packages/*/src"
   },
   "devDependencies": {
-    "@nestjs/common": "11.2.16",
-    "@nestjs/core": "11.2.16",
-    "@nestjs/platform-express": "11.2.16",
-    "@nestjs/testing": "11.2.16",
+    "@nestjs/common": "12.8.0",
+    "@nestjs/core": "12.8.0",
+    "@nestjs/platform-express": "12.8.0",
+    "@nestjs/testing": "12.8.0",
     "@spike/identity-core": "workspace:*",
     "@spike/identity-nestjs": "workspace:*",
     "@spike/identity-node": "workspace:*",

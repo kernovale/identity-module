@@ -48,10 +48,10 @@ describe("clean and upgrade migration", () => {
     expect(await history(db, "public")).toEqual(["20270101000000_product_init"]);
   });
 
-  it("creates the 22 designed tables and no triggers or routines", async () => {
+  it("creates the 22 designed tables, the authorization gate and no triggers or routines", async () => {
     const { rows } = await db.query("admin",
       "SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'identity' AND tablename <> '_prisma_migrations'");
-    expect(rows[0].n).toBe(22);
+    expect(rows[0].n).toBe(23);
     expect((await fingerprint(db.url("admin"), "identity")).filter((l) => /^(trigger|routine)/.test(l))).toEqual([]);
   });
 

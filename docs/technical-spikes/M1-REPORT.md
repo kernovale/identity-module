@@ -1,6 +1,6 @@
 # M1 Report: Architecture and Risk Validation
 
-**Status: technical work complete and all 19 decisions made.** Some decisions still need work before M2, above all tests of NestJS 12 and the new authorization gate; see the [list](#work-that-follows-from-the-decisions). Merging needs the maintainer.
+**Status: technical work complete and all 19 decisions made.** The two tests due before M2 pass: NestJS 12 replaces 11, and the authorization gate is a locked row. Remaining work is [listed](#work-that-follows-from-the-decisions). Merging needs the maintainer.
 
 ## Exit criteria
 The [roadmap](../ROADMAP.md) asks for the following.
@@ -10,7 +10,7 @@ The [roadmap](../ROADMAP.md) asks for the following.
 | SP-001 to SP-005 | Pass | [SP-001](SP-001.md), [SP-002](SP-002.md), [SP-003](SP-003.md), [SP-004](SP-004.md), [SP-005](SP-005.md) |
 | Real PostgreSQL tests | Pass | PostgreSQL 18.7, locally and in CI |
 | Packed export smoke test | Pass | SP-001, repeated in every CI run |
-| Migration ownership, lock order, KDF baseline | Approved; the new gate is untested | [Contract gates](M1-CONTRACT-GATES.md) |
+| Migration ownership, lock order, KDF baseline | Approved | [Contract gates](M1-CONTRACT-GATES.md) |
 | Configuration and DTO freeze | Direction approved. Each slice freezes its own DTOs | [Contract gates](M1-CONTRACT-GATES.md) |
 | Initial ASVS mapping | 13 gaps decided; the other rows are still proposed | [ASVS map](../security/ASVS_5.0.0_MAPPING.md) |
 | Plan for remaining spikes | Done | [Contract gates](M1-CONTRACT-GATES.md#plan-for-the-remaining-spikes) |
@@ -23,8 +23,8 @@ The [roadmap](../ROADMAP.md) asks for the following.
 |---|---:|---|
 | Root | 33 | Every boundary rule and Core lint restriction reports a violation |
 | SP-001 | 48 checks | Clean install, builds, packages, isolated pnpm and npm consumers |
-| SP-002 | 40 | Migrations, recovery, drift, rights |
-| SP-003 | 58 | Races, lock order, constraints, error mapping |
+| SP-002 | 58 | Migrations, recovery, drift, rights, permission codes |
+| SP-003 | 60 | Races, lock order, constraints, error mapping |
 | SP-004 | 28 | Argon2id, password limits, hashing gate |
 | SP-005 | 76 | Tokens, encryption, digests, rotation |
 
@@ -42,7 +42,7 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 5 | Prisma CLI for migrations | Use it, with the two overrides. Pin the engine binary by version and hash | Before M2 |
 | 6 | Email proof in links | Always in the URL fragment. The confirmation page needs JavaScript | Before M2 |
 | 7 | Access token signature | **ES256 instead of RS256.** Changes SES-001, SEC-002 and ADR 0005. We had recommended RSA 3072 | M3 |
-| 8 | NestJS version | Test 12 first. Use it if the compatibility tests pass, otherwise stay on 11 | Before M2 |
+| 8 | NestJS version | Test 12 first. Use it if the compatibility tests pass, otherwise stay on 11. **Result: 12.8.0 passes all 48 checks and is used** | Before M2 |
 | 9 | Password failure window | Sliding: five failures in any 15 minutes | M3 |
 | 10 | MFA mode | The Host must choose a mode, or startup fails. Only `REQUIRED` meets ASVS V6.3.3 | M4 |
 | 11 | TOTP window | Keep one step either side and record the deviation from ASVS V6.5.5 | Before SP-007 |
@@ -50,19 +50,16 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 13 | Remaining ASVS gaps | As recorded in the [ASVS map](../security/ASVS_5.0.0_MAPPING.md#gap-decisions). Familiar devices get their own password failure count, designed in M3 | Per gap |
 | 14 | Deleting expired data | A scheduled Host job with its own database role. The runtime role cannot delete accounts, sessions or security events | Before M2 |
 | 15 | Permission codes | Lower case, digits and underscores, at least three dot-separated segments | Before M2 |
-| 16 | Authorization gate | Lock a fixed row in the identity schema instead of an advisory lock, so the product role cannot take it. Test before M2 | Before M2 |
+| 16 | Authorization gate | Lock a fixed row in the identity schema instead of an advisory lock, so the product role cannot take it. Test before M2. **Result: passes** | Before M2 |
 | 17 | Lockout level reset | After a completed login, including MFA when required, and after a password reset. A correct password alone resets nothing, a password reset never clears MFA counts, and a login on a familiar device clears only that device's count | M3 |
 | 18 | Rate windows | Fixed for ordinary requests, sliding for guessing codes, and 60 seconds from the last send for email | Before M2 |
 | 19 | Grant for TOTP setup | One grant, at setup. The pending setup authorizes its own confirmation | Before M4 |
 
 ### Work that follows from the decisions
-None of this is done yet.
+Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate with its tests (16), and the three-segment permission pattern in the OpenAPI draft and the candidate SQL (15). Still open:
 
 | Work | From | Due |
 |---|---|---|
-| Run the SP-001 checks with NestJS 12 and report the result | 8 | Before M2 |
-| Replace the gate with a locked row and repeat the SP-003 role tests. Add two: the product role cannot take the lock, and a missing row is refused | 16 | Before M2 |
-| Tighten the permission pattern in the OpenAPI draft and the candidate SQL. Both still accept two segments | 15 | Before M2 |
 | Raise the raw password limit in the OpenAPI draft, and the root `engines` minimum to Node.js 24.7.0 | 3 | M2 |
 | Build and test the maintenance role and its job, starting with the M2 tables | 14 | M2 |
 | Build the 60-second resend interval, and the sliding limit for email codes if M2 includes them | 18 | M2 |

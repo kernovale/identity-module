@@ -1,7 +1,7 @@
 // EXPERIMENTAL concurrency candidates for SP-003. Not the Identity use cases.
 //
 // Lock order used by every operation:
-//   1. authorization gate (advisory lock), only for role administration
+//   1. authorization gate (one fixed row), only for role administration
 //   2. accounts, in ascending account_id order
 //   3. rows that belong to a locked account
 // State and time are always read again after the account lock is held.
@@ -45,9 +45,11 @@ export async function lockAccounts(tx: Tx, ids: readonly string[]): Promise<Map<
   return new Map(rows.map((row) => [row.account_id, row]));
 }
 
-/** Serializes role and permission administration across all replicas. */
-export const lockAuthorizationGate = (tx: Tx) =>
-  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('kernovale.identity'), hashtext('authorization'))`;
+/** Serializes role and permission administration across all replicas. Without the row there is no lock, so it must fail. */
+export async function lockAuthorizationGate(tx: Tx): Promise<void> {
+  const rows = await tx.$queryRaw<unknown[]>`SELECT singleton FROM identity.authorization_gate FOR UPDATE`;
+  if (rows.length !== 1) throw new Error("authorization gate row is missing");
+}
 
 const event = (type: string, outcome: "SUCCESS" | "FAILURE", now: Date, subject: string, session?: string) => ({
   event_id: randomUUID(), event_type: type, outcome, occurred_at: now, subject_account_id: subject, session_id: session ?? null,
