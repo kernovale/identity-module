@@ -44,6 +44,7 @@ export class World {
   transactions = 0;
   hashing: () => void = () => undefined;
   sealing: () => void = () => undefined;
+  delay: (milliseconds: number) => Promise<void> = () => Promise.resolve();
   recording: (event: SecurityEvent) => void = () => undefined;
   #last: Promise<void> = Promise.resolve();
   #entries = new Map<string, { readonly at: Date; readonly entry: string }[]>();
@@ -156,7 +157,7 @@ export class World {
   }
 
   readonly ports: IdentityPorts = {
-    runtime: { uuid: () => randomUUID(), sha256: (text) => createHash("sha256").update(text).digest("hex") },
+    runtime: { uuid: () => randomUUID(), sha256: (text) => createHash("sha256").update(text).digest("hex"), delay: (milliseconds) => this.delay(milliseconds) },
     addresses: {
       domainToAscii: (domain) => domainToASCII(domain) || undefined,
       // Good enough for the full IPv6 addresses used here.

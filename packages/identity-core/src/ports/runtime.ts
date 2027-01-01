@@ -7,6 +7,8 @@ export interface RuntimeTools {
   uuid(): string;
   /** SHA-256 in hexadecimal. */
   sha256(text: string): string;
+  /** Resolves after this time, never earlier, and never rejects. */
+  delay(milliseconds: number): Promise<void>;
 }
 
 /** What an adapter found wrong with its own settings, keys or data. Never contains secret values. */

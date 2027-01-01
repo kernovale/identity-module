@@ -587,3 +587,66 @@ describe("A1 default role at activation", () => {
     expect(await confirm()).toEqual(DONE);
   });
 });
+
+describe("minimum answer time", () => {
+  /** Holds every answer back until `end` is called. */
+  const hold = () => {
+    const asked: number[] = [];
+    let end = (): void => undefined;
+    const ended = new Promise<void>((done) => { end = done; });
+    // What had happened when the wait began.
+    let before: unknown;
+    world.delay = (milliseconds) => { asked.push(milliseconds); before = { limits: world.limitCalls.length, transactions: world.transactions, hashed: world.hashed.length }; return ended; };
+    return { asked, end, before: () => before };
+  };
+  const settled = async (answer: Promise<unknown>) => {
+    let done = false;
+    void answer.catch(() => undefined).then(() => { done = true; });
+    for (let i = 0; i < 20; i++) await new Promise(setImmediate);
+    return done;
+  };
+  const outage = () => { world.interrupt({ 1: () => { throw new IdentityUnavailableError("DATABASE_UNAVAILABLE"); } }); };
+
+  it.each<[string, IdentityConfigurationInput, () => Promise<unknown>]>([
+    ["registering a new address", linkMode, () => register("new@example.test")], ["registering a pending address", linkMode, () => register()],
+    ["a resend for an unknown address", linkMode, () => resend("new@example.test")], ["a resend for a pending address", linkMode, () => resend()],
+    ["an unknown link", linkMode, () => confirm(PASSWORD, "A".repeat(43))], ["a wrong password", linkMode, () => confirm(OTHER)], ["an activation", linkMode, () => confirm()], ["a restart", linkMode, () => restart()],
+    ["a new password that resembles the address", linkMode, () => restart("owner@example.test")],
+    ["a wrong code", codeMode, () => confirmCode(world.code === "000000" ? "000001" : "000000")], ["a code for an unknown address", codeMode, () => confirmCode("000000", PASSWORD, "new@example.test")],
+    ["a code after too many tries", codeMode, async () => { world.delay = () => Promise.resolve(); for (let i = 0; i < 10; i++) await confirmCode("000000", PASSWORD, "new@example.test"); hold(); return confirmCode("000000", PASSWORD, "new@example.test"); }],
+    ["an outage while registering", linkMode, () => { outage(); return register(); }], ["an outage during a resend", linkMode, () => { outage(); return resend(); }], ["an outage while confirming", linkMode, () => { outage(); return confirm(); }],
+  ])("holds back %s", async (_name, input, act) => {
+    await start({ ...input, limits: { minimumAnswerMs: 700 } });
+    await register();
+    world.interrupt({});
+    hold();
+    expect(await settled(act())).toBe(false);
+  });
+  it("starts after the limit per client and before any work that depends on the address, and then answers", async () => {
+    await start({ ...linkMode, limits: { minimumAnswerMs: 700 } });
+    const held = hold();
+    const answer = register();
+    expect(await settled(answer)).toBe(false);
+    expect(held.asked).toEqual([700]);
+    expect(held.before()).toEqual({ limits: 1, transactions: 0, hashed: 0 });
+    // The work itself does not wait.
+    expect(world.state.accounts).toHaveLength(1);
+    held.end();
+    expect(await answer).toEqual(DONE);
+  });
+  it("passes an outage on afterwards", async () => {
+    outage();
+    await expect(register()).rejects.toEqual(unavailable("DATABASE_UNAVAILABLE"));
+  });
+  it("does not hold back what depends on the input or the client only", async () => {
+    const held = hold();
+    expect(await register("nobody")).toEqual(issue("email", "MALFORMED"));
+    expect(await resend("nobody")).toEqual(issue("email", "MALFORMED"));
+    expect(await send({ action: "CONFIRM_EXISTING_CREDENTIAL", email: EMAIL, code: "000000", password: PASSWORD })).toEqual(issue("proof", "WRONG_MODE"));
+    world.delay = () => Promise.resolve();
+    for (let i = 0; i < 10; i++) await resend(`a${String(i)}@example.test`);
+    world.delay = () => new Promise(() => undefined);
+    expect(await resend()).toMatchObject({ ok: false, error: { code: "RATE_LIMIT_EXCEEDED" } });
+    expect(held.asked).toEqual([]);
+  });
+});

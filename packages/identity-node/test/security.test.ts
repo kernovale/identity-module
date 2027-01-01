@@ -15,6 +15,15 @@ const start = (input: IdentityConfigurationInput, options: NodeSecurityOptions) 
   ...createNodeSecurity(configuration, options), unitOfWork: { run: never }, rateLimits: { takeFixed: never, takeSliding: never, giveBackSliding: never }, observe: never,
 } satisfies IdentityPorts));
 
+it("waits at least as long as asked", async () => {
+  const { runtime } = createNodeSecurity(settings(), { keys: keys() });
+  for (const milliseconds of [1, 10, 100]) {
+    const started = performance.now();
+    await runtime.delay(milliseconds);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(milliseconds);
+  }
+});
+
 describe("startup", () => {
   it("accepts complete settings", async () => {
     await expect(start(codeMode, { keys: keys() })).resolves.toBeDefined();

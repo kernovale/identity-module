@@ -14,7 +14,7 @@ describe("A3 host configuration", () => {
     const { configuration } = await new World().start();
     expect(configuration).toMatchObject({
       verification: { mode: "LINK", linkLifetimeSeconds: 3600, codeLifetimeSeconds: 600, pendingLifetimeSeconds: 86_400, maxAttempts: 5 },
-      limits: { codeAttemptsPer15Minutes: 10, emailIntervalSeconds: 60, emailsPerHour: 5, registrationsPerIpPer15Minutes: 10, resendsPerIpPer15Minutes: 10, confirmationsPerIpPerMinute: 30 },
+      limits: { codeAttemptsPer15Minutes: 10, emailIntervalSeconds: 60, emailsPerHour: 5, registrationsPerIpPer15Minutes: 10, resendsPerIpPer15Minutes: 10, confirmationsPerIpPerMinute: 30, minimumAnswerMs: 500 },
       hashing: { concurrency: 1, queueLength: 8, queueWaitMs: 2000 },
       outbox: { concurrency: 5, leaseMs: 60_000, deliveryTimeoutMs: 20_000, maxAttempts: 10, backoffBaseMs: 30_000, backoffCapMs: 900_000, pollMs: 2000 },
       defaultRole: null,
@@ -24,7 +24,7 @@ describe("A3 host configuration", () => {
   const ranges: [string, number, number][] = [
     ["verification.linkLifetimeSeconds", 300, 3600], ["verification.codeLifetimeSeconds", 60, 600], ["verification.pendingLifetimeSeconds", 3600, 86_400], ["verification.maxAttempts", 1, 5],
     ["limits.codeAttemptsPer15Minutes", 1, 10], ["limits.emailIntervalSeconds", 60, 3600], ["limits.emailsPerHour", 1, 5],
-    ["limits.registrationsPerIpPer15Minutes", 1, 30], ["limits.resendsPerIpPer15Minutes", 1, 30], ["limits.confirmationsPerIpPerMinute", 1, 60],
+    ["limits.registrationsPerIpPer15Minutes", 1, 30], ["limits.resendsPerIpPer15Minutes", 1, 30], ["limits.confirmationsPerIpPerMinute", 1, 60], ["limits.minimumAnswerMs", 100, 2000],
     ["hashing.concurrency", 1, 2], ["hashing.queueLength", 0, 8], ["hashing.queueWaitMs", 100, 2000],
     ["outbox.concurrency", 1, 50], ["outbox.maxAttempts", 1, 100], ["outbox.pollMs", 100, 60_000],
   ];

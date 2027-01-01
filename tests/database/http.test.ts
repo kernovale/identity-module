@@ -17,7 +17,7 @@ afterAll(async () => { await db.close(); });
 
 const PASSWORD = "violet harbour lantern";
 const OTHER = "copper meadow telescope";
-const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST };
+const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
 const CODE: IdentityConfigurationInput = { ...LINK, verification: { mode: "OTP" } };
 const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
 
@@ -52,6 +52,16 @@ const statusOf = async (email: string) => (await db.query<{ status: string }>("S
 const visible = ({ status, headers, text }: Answer) => JSON.stringify({ status, headers: { ...headers, date: "" }, text: text.replace(/"traceId":"[^"]+"/, "") });
 const code = (answer: Answer) => [answer.status, answer.json["code"]];
 const reasons = (answer: Answer) => (answer.json["errors"] as { reason: string }[] | undefined)?.map(({ reason }) => reason);
+
+it("no answer about an address comes before the minimum time, whatever the address is", async () => {
+  const { register, resend } = await open({ ...LINK, limits: { minimumAnswerMs: 400 } });
+  await register("owner@example.test");
+  const time = async (call: () => Promise<Answer>) => { const started = performance.now(); expect((await call()).status).toBe(202); return performance.now() - started; };
+  for (const email of ["owner@example.test", "nobody@example.test"]) {
+    expect(await time(() => register(email))).toBeGreaterThanOrEqual(400);
+    expect(await time(() => resend(email))).toBeGreaterThanOrEqual(400);
+  }
+});
 
 describe("LINK mode", () => {
   it("register, confirm with the original password, never twice", async () => {

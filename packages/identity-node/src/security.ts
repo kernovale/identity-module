@@ -27,6 +27,8 @@ export type NodeSecurity = Pick<IdentityPorts, "runtime" | "addresses" | "hasher
 
 const PURPOSES: readonly string[] = ["outbox", "rateLimit", "emailCode"] satisfies (keyof IdentityKeys)[];
 const sha256 = (text: string) => hash("sha256", text, "hex");
+/** Timers of Node.js can end a fraction of a millisecond early. */
+const delay = (milliseconds: number) => new Promise<void>((done) => { setTimeout(done, milliseconds + 1); });
 export const workerFingerprint = (configuration: IdentityConfiguration, outbox: Keyring): string => sha256(canonicalText(configuration, outbox.names));
 
 /** Everything that identity-core needs from Node.js. Call it inside the port factory of `createIdentity`. */
@@ -43,7 +45,7 @@ export function createNodeSecurity(configuration: IdentityConfiguration, { keys,
     ...(confirmationPage !== null && !fitsInMessage(confirmationPage) ? [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" } as const] : []),
   ];
   return {
-    runtime: { uuid: () => randomUUID(), sha256 },
+    runtime: { uuid: () => randomUUID(), sha256, delay },
     addresses,
     hasher: createPasswordHasher(configuration.hashing),
     blocklist,

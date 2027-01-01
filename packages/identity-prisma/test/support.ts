@@ -110,7 +110,7 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
   const hash = (password: string) => `${HASH}$${sha(password).toString("hex")}`;
   const code = (proofId: string, value: string) => createHmac("sha256", "test key").update(`${proofId}:${value}`).digest();
   const identity = await createIdentity(input, () => ({
-    runtime: { uuid: randomUUID, sha256: (text) => sha(text).toString("hex") },
+    runtime: { uuid: randomUUID, sha256: (text) => sha(text).toString("hex"), delay: () => Promise.resolve() },
     addresses: { domainToAscii: (domain) => domain.toLowerCase(), clientNetwork: (ip) => ip },
     hasher: {
       hash: async (password) => { await api.hashing(); return hash(password); },

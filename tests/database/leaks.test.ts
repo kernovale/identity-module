@@ -42,7 +42,7 @@ async function searchDatabase(secrets: Readonly<Record<string, string>>): Promis
 
 it.each(["LINK", "OTP"] as const)("only the three address columns hold anything readable, and no event or answer does, in %s mode", async (mode) => {
   const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
-  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST };
+  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
   const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const events: unknown[] = [];

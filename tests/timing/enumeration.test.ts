@@ -6,7 +6,9 @@ import { newKey } from "../../packages/identity-node/test/support.js";
 import { closeAll, CONFIRM, post, REGISTER, RESEND, start } from "../../packages/identity-nestjs/test/support.js";
 import { createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 
-const ROUNDS = Number(process.env["TIMING_ROUNDS"] ?? 200);
+const ROUNDS = Number(process.env["TIMING_ROUNDS"] ?? 100);
+/** The shortest that is allowed. It must be longer than a hash takes here, or the table shows the difference again. */
+const MINIMUM = Number(process.env["TIMING_MINIMUM"] ?? 100);
 const WARM_UP = 20;
 const PASSWORD = "violet harbour lantern";
 const KINDS = ["unknown", "pending", "active", "suspended"] as const;
@@ -24,7 +26,7 @@ it("measures", { timeout: 900_000 }, async () => {
   const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const open = async (verification: NonNullable<IdentityConfigurationInput["verification"]>) => (await start(await createIdentity(
-    { verification, productWords: ["Kernovale"], trustedProxies: "none" }, (configuration) => {
+    { verification, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: MINIMUM } }, (configuration) => {
       const security = createNodeSecurity(configuration, { keys });
       return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
     }))).port;
@@ -33,7 +35,9 @@ it("measures", { timeout: 900_000 }, async () => {
   const forgetAll = async () => { await forget(); await db.query("DELETE FROM identity.rate_limit_attempts"); };
   let fresh = 0;
 
+  const only = process.env["TIMING_ONLY"];
   async function measure(name: string, port: number, path: string, expected: number, body: (email: string) => unknown, { rounds = ROUNDS, before }: { rounds?: number; before?: (kind: Kind, email: string) => Promise<void> } = {}) {
+    if (only !== undefined && only !== name) return [];
     for (const kind of KINDS.slice(1)) {
       await forgetAll();
       expect((await post(port, REGISTER, { email: `${kind}@${name}.test`, password: PASSWORD })).status).toBe(202);
@@ -62,9 +66,12 @@ it("measures", { timeout: 900_000 }, async () => {
   console.table([
     ...await measure("register", link, REGISTER, 202, (email) => ({ email, password: PASSWORD })),
     // The same again within a minute, so that no email is allowed any more.
-    ...await measure("register-again", link, REGISTER, 202, (email) => ({ email, password: PASSWORD }), { rounds: ROUNDS / 2, before: async (kind, email) => {
+    ...await measure("register-again", link, REGISTER, 202, (email) => ({ email, password: PASSWORD }), { before: async (kind, email) => {
       await post(link, REGISTER, { email, password: PASSWORD });
-      if (kind === "unknown") await db.query("DELETE FROM identity.accounts a USING identity.account_email_claims c WHERE c.account_id = a.account_id AND c.normalized_email = $1", [email.toUpperCase()]);
+      // The same preparation for every kind, or the database would be warmer for one of them.
+      const spare = `spare${String(fresh++)}@register-again.test`;
+      await post(link, REGISTER, { email: spare, password: PASSWORD });
+      await db.query("DELETE FROM identity.accounts a USING identity.account_email_claims c WHERE c.account_id = a.account_id AND c.normalized_email = $1", [(kind === "unknown" ? email : spare).toUpperCase()]);
       await forget();
     } }),
     ...await measure("resend", link, RESEND, 202, (email) => ({ email })),

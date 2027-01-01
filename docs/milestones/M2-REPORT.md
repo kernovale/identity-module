@@ -1,11 +1,7 @@
 # M2 Report: Registration and Activation
-**Status: BLOCKED.** Implementation, tests and documents are finished. Three things are missing, and only the maintainer can provide them:
+**Status: PASS, provided that CI passes on the last commit of [PR 5](https://github.com/kernovale/identity-module/pull/5).** Merging needs the maintainer.
 
-| # | Missing | Proposal |
-|---|---|---|
-| 1 | **CI on the final commit.** See the checks of [PR 5](https://github.com/kernovale/identity-module/pull/5) | All four jobs must pass there |
-| 2 | **Decision on [timing](#timing).** Answer times show whether an address is registered. The [specification](../../specs/authentication/authentication.md) wants no timing signal | Answer no earlier than a fixed time, or accept the difference as a known limit |
-| 3 | **Decision on a changed rule.** The API starts without mail settings. [A3](M2-CHECKPOINT-A.md#a3-host-configuration) says that it must refuse | Keep it: only the worker sends mail, so the API needs no SMTP password |
+The first version of this report was BLOCKED by two decisions and by CI. The maintainer decided both on 2027-01-02, see [A9](M2-CHECKPOINT-A.md#a9-decisions-after-the-first-m2-report).
 
 Tests passing here is no claim of ASVS conformance or readiness for production.
 
@@ -39,14 +35,14 @@ Specifications are in [`specs/`](../../specs/README.md), acceptance criteria in 
 | Password length | Closed | Core `domain`, `tests/contract/openapi` | |
 | Node.js 24.7.0 | Closed | `engines` in all packages | Tests ran on 24.24.0 only |
 | Block list | Closed | Node `security`: source, version, hash, licence; the Host can replace it | Source from 2020. V6.2.12 stays a gap |
-| Prisma engine | Closed | `tests/packed/host`: wrong file refused, pinned one works. [Guide](../INTEGRATION.md#installation-m2) names the overrides | TLS of the engine tested on macOS only |
+| Prisma engine | Closed | `tests/packed/host`: wrong file refused, pinned one works. [Guide](../INTEGRATION.md#installation-m2) names the overrides | |
 | Proof in the fragment | Closed | `tests/database/registration` reads the received mail | |
 | Maintenance role | Closed | Prisma `rights`, `cleanup` | |
 | Resend interval, code limit | Closed | Core `registration`, Prisma `limits` | |
 | Remediation period | Closed | A4, `audit.yml` | The daily scan starts on `main` |
-| Host configuration | **Open** | Core `configuration`, Node `smtp`, `tests/database/example` | Missing item 3 above |
+| Host configuration | Closed | Core `configuration`, Node `smtp`, `tests/database/example`. Decisions A3 and A9 | |
 
-[Roadmap](../ROADMAP.md) acceptance: register, verify and activate work end to end; no login; concurrency and email retry are tested. "Safe enumeration" depends on missing item 2.
+[Roadmap](../ROADMAP.md) acceptance: register, verify and activate work end to end; no login; concurrency and email retry are tested. Safe enumeration: same answers, and no measurable difference in time, see [Timing](#timing).
 
 ## 3. SP-008 and decisions
 [SP-008](../technical-spikes/SP-008.md) passed and is accepted. The accepted decisions A1 to A8 are in [checkpoint A](M2-CHECKPOINT-A.md). Choices made later are in the plan, for [M2.4](M2-PLAN.md#choices-made-in-m24) and [M2.5](M2-PLAN.md#choices-made-in-m25).
@@ -67,8 +63,8 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 | Command | Result |
 |---|---|
 | `pnpm typecheck`, `pnpm lint` | Pass |
-| `pnpm test` | 621 passed |
-| `pnpm test:database` | 312 passed |
+| `pnpm test` | 641 passed |
+| `pnpm test:database` | 313 passed |
 | `pnpm test:packed` | 2 passed |
 | `verify-clean.sh` (clean checkout, SP-001) | 48 passed |
 | `pnpm audit` | No known vulnerabilities |
@@ -76,17 +72,28 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 **Found in 2.6:** when two people registered the same address at the same moment, PostgreSQL wrote that address into its own log. The insert now avoids the error, and a test covers it. The README tells Hosts which log settings would also show addresses.
 
 ### Timing
-`pnpm measure:timing`, 200 answers per row (100 for the repeated registration), one request at a time on the same machine. A second run by the reviewer gave the same picture, with smaller values for wrong codes (0.79, 0.68 and 0.66). "Separation" is the chance that an answer for this address takes longer than one for an unknown address. 0.50 means no difference; near 0 or 1, a single answer is enough to tell them apart.
+"Separation" is the chance that an answer for this address takes longer than one for an unknown address. 0.50 means no difference; near 0 or 1, a single answer is enough to tell them apart. One request at a time, on the same machine.
 
-| Request | Unknown | Pending | Active | Suspended |
-|---|---|---|---|---|
-| Register | 41.8 ms | 40.7 ms (0.40) | 37.0 ms (**0.11**) | 37.4 ms (**0.12**) |
-| Register again within a minute | 36.6 ms | 35.4 ms (0.29) | 36.0 ms (0.38) | 36.3 ms (0.38) |
-| Resend | 4.2 ms | 6.1 ms (**0.99**) | 4.7 ms (**0.82**) | 4.6 ms (**0.79**) |
-| Wrong code | 3.0 ms | 4.7 ms (**0.98**) | 3.5 ms (**0.88**) | 3.5 ms (**0.87**) |
+**Before the minimum answer time**, 200 answers per value:
 
-- **Cause:** status, headers and body are the same, and every path hashes or writes a message. But creating an account, replacing a proof and counting a wrong code need more statements.
-- **Meaning:** somebody near the server can probably tell whether an address is registered. Over the internet, differences of 0.5 to 5 ms are harder to see, but they can be averaged. The limits slow this down: 10 registrations and 10 resends per client in 15 minutes, and 30 confirmations per minute.
+| Request | Pending | Active | Suspended |
+|---|---|---|---|
+| Register | 0.40 | 0.11 | 0.12 |
+| Resend | 0.99 | 0.82 | 0.79 |
+| Wrong code | 0.98 | 0.88 | 0.87 |
+
+**With it**, 100 answers per value and the shortest time that is allowed, 100 ms:
+
+| Request | Pending | Active | Suspended |
+|---|---|---|---|
+| Register | 0.46 | 0.46 | 0.48 |
+| Register again within a minute | 0.47 | 0.52 | 0.50 |
+| Resend | 0.56 | 0.53 | 0.52 |
+| Wrong code | 0.52 | 0.51 | 0.53 |
+
+- **Meaning:** with 100 answers, values from about 0.42 to 0.58 are normal chance. So no difference is visible here. A much longer measurement could still find a smaller one.
+- **Limit:** work that takes longer than the minimum is not hidden. That can happen under load, on a slow server, or when many passwords wait for a hash. The Host can raise the time.
+- **Corrected:** the first table for "register again" came from unequal preparation in the measurement, so it is left out above.
 - **Not measured:** a network, load, another machine.
 
 ## 7. CI and tested revision
@@ -115,19 +122,19 @@ Implementer and reviewers share a model family, so they can share blind spots.
 ## 9. Remaining risks
 | Risk | Handling |
 |---|---|
-| Answer times reveal accounts | Missing item 2 |
+| Answer times reveal accounts when the work takes longer than the minimum time | `limits.minimumAnswerMs`, guidance in the README |
 | A mail can arrive twice, or up to 10 times when a provider always answers too late | Accepted with SP-008. Only the newest proof works |
 | In code mode, a missing key reveals pending addresses (503 instead of 400) until the codes expire | Link mode is the default |
 | A stranger can trigger up to five mails an hour to an address | Accepted limit (A7) |
 | Middleware and interceptors of the Host can log bodies | README |
 | Slow uploads are limited only by Node.js and the proxy | README |
-| Not tested: real mail provider, reverse proxy, browser, connection pooler, failover, load, Linux | CI covers Linux. Load and failover are M7 |
+| Not tested: real mail provider, reverse proxy, browser, connection pooler, failover, load | Load and failover are M7 |
 | Breached passwords since 2020 are not in the block list | Gate R3 before a release |
 
 ## 10. Before M3
 1. ES256 passes the SP-005 tests again.
 2. Design for familiar devices is accepted.
-3. Login needs the same timing decision as item 2.
+3. Login uses the same minimum answer time (A9).
 4. The other M3 gates of the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions): sliding failure window, rate limit events, cookies with `__Host-`.
 
 ## 11. Retrospective

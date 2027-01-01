@@ -58,34 +58,36 @@ export class RegistrationService {
     }
     const perIp = await this.#perIp("REGISTER_IP", context, this.#config.limits.registrationsPerIpPer15Minutes, QUARTER_HOUR);
     if (!perIp.allowed) return limited(perIp);
-    // Before the email limit: a full queue must not cost an email. And always, because a faster answer
-    // would show that the address was used a moment ago.
-    const passwordHash = await this.#ports.hasher.hash(password.value);
-    const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
+    return this.#paced(async () => {
+      // Before the email limit: a full queue must not cost an email. And always, because a faster answer
+      // would show that the address was used a moment ago.
+      const passwordHash = await this.#ports.hasher.hash(password.value);
+      const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
 
-    for (let round = 1; ; round++) {
-      try {
-        await this.#ports.unitOfWork.run(async (tx) => {
-          const holder = await tx.accounts.lockByEmail(email.normalized);
-          const now = await tx.now();
-          // Whoever registers last must not replace the first password.
-          if (holder && isLive(holder, now)) {
-            if (budget.allowed) await this.#writeTo(tx, holder, now, context);
+      for (let round = 1; ; round++) {
+        try {
+          await this.#ports.unitOfWork.run(async (tx) => {
+            const holder = await tx.accounts.lockByEmail(email.normalized);
+            const now = await tx.now();
+            // Whoever registers last must not replace the first password.
+            if (holder && isLive(holder, now)) {
+              if (budget.allowed) await this.#writeTo(tx, holder, now, context);
+              else await this.#discard(tx);
+              return;
+            }
+            if (holder) await this.#release(tx, holder.accountId, now, context);
+            const { account, pendingUntil } = await this.#create(tx, email, passwordHash, now, context);
+            // Without an email the account still exists, so that a later resend can send one.
+            if (budget.allowed) await this.#issue(tx, account, pendingUntil, now, context);
             else await this.#discard(tx);
-            return;
-          }
-          if (holder) await this.#release(tx, holder.accountId, now, context);
-          const { account, pendingUntil } = await this.#create(tx, email, passwordHash, now, context);
-          // Without an email the account still exists, so that a later resend can send one.
-          if (budget.allowed) await this.#issue(tx, account, pendingUntil, now, context);
-          else await this.#discard(tx);
-        });
-        return ok(undefined);
-      } catch (error) {
-        if (!(error instanceof EmailClaimConflictError)) throw error;
-        if (round === 3) throw new IdentityUnavailableError("CONTENTION", { cause: error });
+          });
+          return ok(undefined);
+        } catch (error) {
+          if (!(error instanceof EmailClaimConflictError)) throw error;
+          if (round === 3) throw new IdentityUnavailableError("CONTENTION", { cause: error });
+        }
       }
-    }
+    });
   }
 
   async resendVerification(command: ResendCommand, context: RequestContext): Promise<Result<void, RegistrationError>> {
@@ -93,20 +95,22 @@ export class RegistrationService {
     if (!email) return invalid({ field: "email", reason: "MALFORMED" });
     const perIp = await this.#perIp("RESEND_IP", context, this.#config.limits.resendsPerIpPer15Minutes, QUARTER_HOUR);
     if (!perIp.allowed) return limited(perIp);
-    const known = await this.#ports.unitOfWork.run(async (tx) => {
-      const holder = await tx.accounts.findByEmail(email.normalized);
-      return holder !== undefined && isLive(holder, await tx.now());
+    return this.#paced(async () => {
+      const known = await this.#ports.unitOfWork.run(async (tx) => {
+        const holder = await tx.accounts.findByEmail(email.normalized);
+        return holder !== undefined && isLive(holder, await tx.now());
+      });
+      // Its own scope, so that a stranger cannot use up the emails of an address before its owner registers.
+      const budget = await this.#emailBudget(known ? "EMAIL_RECIPIENT" : "EMAIL_UNKNOWN", email.normalized);
+      await this.#ports.unitOfWork.run(async (tx) => {
+        const holder = await tx.accounts.lockByEmail(email.normalized);
+        const now = await tx.now();
+        // `known` and not only the current state: nothing is sent that the recipient's limit did not count.
+        if (budget.allowed && known && holder && isLive(holder, now)) await this.#writeTo(tx, holder, now, context);
+        else await this.#discard(tx);
+      });
+      return ok(undefined);
     });
-    // Its own scope, so that a stranger cannot use up the emails of an address before its owner registers.
-    const budget = await this.#emailBudget(known ? "EMAIL_RECIPIENT" : "EMAIL_UNKNOWN", email.normalized);
-    await this.#ports.unitOfWork.run(async (tx) => {
-      const holder = await tx.accounts.lockByEmail(email.normalized);
-      const now = await tx.now();
-      // `known` and not only the current state: nothing is sent that the recipient's limit did not count.
-      if (budget.allowed && known && holder && isLive(holder, now)) await this.#writeTo(tx, holder, now, context);
-      else await this.#discard(tx);
-    });
-    return ok(undefined);
   }
 
   /** Activates the account. Never logs in. */
@@ -121,41 +125,56 @@ export class RegistrationService {
 
     const perIp = await this.#perIp("CONFIRM_IP", context, this.#config.limits.confirmationsPerIpPerMinute, 60);
     if (!perIp.allowed) return limited(perIp);
-    const codeBudget = proof.value.kind === "CODE" ? await this.#codeBudget(proof.value.email.normalized) : undefined;
-    // Not a 429, which would show that the address is being confirmed.
-    if (codeBudget && !codeBudget.decision.allowed) return fail({ code: "INVALID_CHALLENGE" });
+    return this.#paced(async () => {
+      const codeBudget = proof.value.kind === "CODE" ? await this.#codeBudget(proof.value.email.normalized) : undefined;
+      // Not a 429, which would show that the address is being confirmed.
+      if (codeBudget && !codeBudget.decision.allowed) return fail({ code: "INVALID_CHALLENGE" });
 
-    const restart = command.action === "RESTART_REGISTRATION";
-    const verdict = { wrongCode: false };
-    let reservation: Reservation;
-    try {
-      reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context, verdict));
-    } catch (error) {
-      // A code that was judged wrong stays counted, whatever failed afterwards: a refund would allow endless guesses.
-      if (!verdict.wrongCode && isOutage(error)) await Promise.allSettled([codeBudget?.giveBack()]);
-      throw error;
-    }
-    if (reservation.kind === "INVALID") return fail({ code: "INVALID_CHALLENGE" });
-    if (reservation.kind === "PREDICTABLE") {
-      await codeBudget?.giveBack();
-      return invalid({ field: "newPassword", reason: "TOO_PREDICTABLE" });
-    }
-
-    const { reserved } = reservation;
-    try {
-      // Argon2id runs outside any transaction, so the next one checks everything again.
-      const newHash = restart ? await this.#ports.hasher.hash(password.value) : undefined;
-      if (restart || await this.#ports.hasher.verify(reserved.passwordHash, password.value)) {
-        const activated = await this.#ports.unitOfWork.run((tx) => this.#activate(tx, reserved, newHash, context));
-        return activated ? ok(undefined) : fail({ code: "INVALID_CHALLENGE" });
+      const restart = command.action === "RESTART_REGISTRATION";
+      const verdict = { wrongCode: false };
+      let reservation: Reservation;
+      try {
+        reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context, verdict));
+      } catch (error) {
+        // A code that was judged wrong stays counted, whatever failed afterwards: a refund would allow endless guesses.
+        if (!verdict.wrongCode && isOutage(error)) await Promise.allSettled([codeBudget?.giveBack()]);
+        throw error;
       }
-    } catch (error) {
-      if (isOutage(error)) await this.#giveBack(reserved.proofId, codeBudget);
-      throw error;
+      if (reservation.kind === "INVALID") return fail({ code: "INVALID_CHALLENGE" });
+      if (reservation.kind === "PREDICTABLE") {
+        await codeBudget?.giveBack();
+        return invalid({ field: "newPassword", reason: "TOO_PREDICTABLE" });
+      }
+
+      const { reserved } = reservation;
+      try {
+        // Argon2id runs outside any transaction, so the next one checks everything again.
+        const newHash = restart ? await this.#ports.hasher.hash(password.value) : undefined;
+        if (restart || await this.#ports.hasher.verify(reserved.passwordHash, password.value)) {
+          const activated = await this.#ports.unitOfWork.run((tx) => this.#activate(tx, reserved, newHash, context));
+          return activated ? ok(undefined) : fail({ code: "INVALID_CHALLENGE" });
+        }
+      } catch (error) {
+        if (isOutage(error)) await this.#giveBack(reserved.proofId, codeBudget);
+        throw error;
+      }
+      // Outside the block above: a password known to be wrong is never given back.
+      await this.#ports.unitOfWork.run((tx) => this.#failure(tx, reserved.accountId, "WRONG_PASSWORD", context));
+      return fail({ code: "AUTHENTICATION_FAILED" });
+    });
+  }
+
+  /**
+   * Every answer that depends on the address takes at least this long, also a failure. Otherwise its time would show whether an account exists.
+   * Work that takes longer, as under heavy load, is not hidden.
+   */
+  async #paced<T>(work: () => Promise<T>): Promise<T> {
+    const minimum = this.#ports.runtime.delay(this.#config.limits.minimumAnswerMs);
+    try {
+      return await work();
+    } finally {
+      await minimum;
     }
-    // Outside the block above: a password known to be wrong is never given back.
-    await this.#ports.unitOfWork.run((tx) => this.#failure(tx, reserved.accountId, "WRONG_PASSWORD", context));
-    return fail({ code: "AUTHENTICATION_FAILED" });
   }
 
   // --- Input ---------------------------------------------------------------

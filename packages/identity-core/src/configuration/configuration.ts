@@ -12,7 +12,7 @@ export class IdentityConfigurationError extends Error {
   }
 }
 
-/** [default, lowest, highest], decision A3 of M2. Only registrations per IP may be weaker than SEC-001. */
+/** [default, lowest, highest], decision A3 of M2, and A9 for the minimum answer time. Only registrations per IP may be weaker than SEC-001. */
 const NUMBERS = {
   verification: {
     linkLifetimeSeconds: [3600, 300, 3600],
@@ -27,6 +27,8 @@ const NUMBERS = {
     registrationsPerIpPer15Minutes: [10, 1, 30],
     resendsPerIpPer15Minutes: [10, 1, 30],
     confirmationsPerIpPerMinute: [30, 1, 60],
+    /** Hides how much work an answer needed. Must be longer than a password hash takes on the server. */
+    minimumAnswerMs: [500, 100, 2000],
   },
   hashing: {
     concurrency: [1, 1, 2],

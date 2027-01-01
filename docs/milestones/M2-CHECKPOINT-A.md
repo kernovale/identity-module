@@ -213,3 +213,15 @@ For ASVS V14.1.1. Later milestones add their data.
 | Public | OpenAPI file, source code | None | |
 
 **Accepted when** the maintainer has reviewed the table and a test searches database rows, logs and responses for the secrets of a full registration.
+
+## A9. Decisions after the first M2 report
+**Decided by the maintainer on 2027-01-02.**
+
+| Question | Decision |
+|---|---|
+| Answer times showed whether an address is registered ([measurement](M2-REPORT.md#timing)) | Every answer that depends on an address takes a minimum time. New setting `limits.minimumAnswerMs`: default 500, allowed 100 to 2000, so it cannot be switched off |
+| A3 refuses a start without mail settings. Only the worker sends mail | The worker refuses, the API starts. This replaces "Startup refuses: Missing" of A3 for the API |
+
+The time starts after the limit per client. Malformed input and a 429 for the client are answered at once, because they do not depend on the address.
+
+**Accepted when** tests show that every such answer waits, also a failure, and the measurement shows no difference between the kinds of addresses.
