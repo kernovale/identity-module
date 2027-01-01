@@ -1,0 +1,219 @@
+column account_email_claims.account_id uuid not null
+column account_email_claims.claim_type text not null
+column account_email_claims.created_at timestamp with time zone not null
+column account_email_claims.expires_at timestamp with time zone
+column account_email_claims.normalized_email text not null collate C
+column account_email_claims.original_email text not null
+column account_email_claims.verified_at timestamp with time zone
+column account_roles.account_id uuid not null
+column account_roles.assigned_at timestamp with time zone not null
+column account_roles.assigned_by_account_id uuid
+column account_roles.role_id uuid not null
+column accounts.account_id uuid not null
+column accounts.activated_at timestamp with time zone
+column accounts.avatar_url text
+column accounts.created_at timestamp with time zone not null
+column accounts.deleted_at timestamp with time zone
+column accounts.display_name text
+column accounts.security_version integer not null default 1
+column accounts.status text not null
+column accounts.updated_at timestamp with time zone not null
+column authorization_gate.singleton boolean not null
+column outbox_messages.attempt_count integer not null default 0
+column outbox_messages.claim_token uuid
+column outbox_messages.completed_at timestamp with time zone
+column outbox_messages.correlation_id uuid
+column outbox_messages.created_at timestamp with time zone not null
+column outbox_messages.expires_at timestamp with time zone not null
+column outbox_messages.last_error text
+column outbox_messages.lease_until timestamp with time zone
+column outbox_messages.message_id uuid not null
+column outbox_messages.next_attempt_at timestamp with time zone not null
+column outbox_messages.payload_ciphertext bytea
+column outbox_messages.payload_key_id text
+column outbox_messages.payload_nonce bytea
+column outbox_messages.payload_tag bytea
+column outbox_messages.status text not null
+column outbox_messages.type text not null
+column password_credentials.account_id uuid not null
+column password_credentials.password_hash text not null
+column password_credentials.revision integer not null default 1
+column password_credentials.updated_at timestamp with time zone not null
+column permissions.code text not null collate C
+column permissions.created_at timestamp with time zone not null
+column permissions.description text
+column permissions.permission_id uuid not null
+column permissions.status text not null
+column permissions.updated_at timestamp with time zone not null
+column rate_limit_attempts.attempted_at timestamp with time zone[] not null
+column rate_limit_attempts.expires_at timestamp with time zone not null
+column rate_limit_attempts.identifier_digest bytea not null
+column rate_limit_attempts.scope text not null
+column rate_limit_buckets.count integer not null
+column rate_limit_buckets.identifier_digest bytea not null
+column rate_limit_buckets.scope text not null
+column rate_limit_buckets.window_end timestamp with time zone not null
+column rate_limit_buckets.window_start timestamp with time zone not null
+column role_permissions.granted_at timestamp with time zone not null
+column role_permissions.permission_id uuid not null
+column role_permissions.role_id uuid not null
+column roles.code text not null collate C
+column roles.created_at timestamp with time zone not null
+column roles.description text
+column roles.is_default boolean not null default false
+column roles.name text not null
+column roles.protected boolean not null default false
+column roles.role_id uuid not null
+column roles.status text not null
+column roles.type text not null default 'CUSTOM'::text
+column roles.updated_at timestamp with time zone not null
+column security_action_tokens.account_id uuid not null
+column security_action_tokens.attempt_count integer not null default 0
+column security_action_tokens.consumed_at timestamp with time zone
+column security_action_tokens.created_at timestamp with time zone not null
+column security_action_tokens.expires_at timestamp with time zone not null
+column security_action_tokens.format text not null
+column security_action_tokens.invalidated_at timestamp with time zone
+column security_action_tokens.key_id text
+column security_action_tokens.max_attempts integer not null
+column security_action_tokens.purpose text not null
+column security_action_tokens.security_version integer not null
+column security_action_tokens.target_normalized_email text not null collate C
+column security_action_tokens.token_digest bytea not null
+column security_action_tokens.token_id uuid not null
+column security_events.actor_account_id uuid
+column security_events.event_id uuid not null
+column security_events.event_type text not null
+column security_events.metadata jsonb not null default '{}'::jsonb
+column security_events.occurred_at timestamp with time zone not null
+column security_events.outcome text not null
+column security_events.session_id uuid
+column security_events.subject_account_id uuid
+column security_events.trace_id text
+constraint identity.account_email_claims.account_email_claims_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.account_email_claims.account_email_claims_normalized_check CHECK (((normalized_email = upper(normalized_email)) AND (normalized_email ~ '^[!-~]+$'::text) AND ((octet_length(normalized_email) >= 3) AND (octet_length(normalized_email) <= 254))))
+constraint identity.account_email_claims.account_email_claims_pkey PRIMARY KEY (normalized_email)
+constraint identity.account_email_claims.account_email_claims_type_check CHECK ((claim_type = 'CURRENT'::text))
+constraint identity.account_email_claims.account_email_claims_verified_check CHECK (((verified_at IS NULL) = (expires_at IS NOT NULL)))
+constraint identity.account_roles.account_roles_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.account_roles.account_roles_pkey PRIMARY KEY (account_id, role_id)
+constraint identity.account_roles.account_roles_role_fkey FOREIGN KEY (role_id) REFERENCES identity.roles(role_id)
+constraint identity.accounts.accounts_activated_check CHECK (
+CASE status
+    WHEN 'PENDING_VERIFICATION'::text THEN (activated_at IS NULL)
+    WHEN 'DELETED'::text THEN true
+    ELSE (activated_at IS NOT NULL)
+END)
+constraint identity.accounts.accounts_deleted_check CHECK (((status = 'DELETED'::text) = (deleted_at IS NOT NULL)))
+constraint identity.accounts.accounts_pkey PRIMARY KEY (account_id)
+constraint identity.accounts.accounts_security_version_check CHECK ((security_version > 0))
+constraint identity.accounts.accounts_status_check CHECK ((status = ANY (ARRAY['PENDING_VERIFICATION'::text, 'ACTIVE'::text, 'SUSPENDED'::text, 'DELETED'::text])))
+constraint identity.authorization_gate.authorization_gate_pkey PRIMARY KEY (singleton)
+constraint identity.authorization_gate.authorization_gate_singleton_check CHECK (singleton)
+constraint identity.outbox_messages.outbox_messages_attempts_check CHECK ((attempt_count >= 0))
+constraint identity.outbox_messages.outbox_messages_completed_check CHECK (((status = ANY (ARRAY['DELIVERED'::text, 'FAILED'::text, 'EXPIRED'::text, 'CANCELLED'::text])) = (completed_at IS NOT NULL)))
+constraint identity.outbox_messages.outbox_messages_error_check CHECK ((last_error ~ '^[A-Z_]{1,40}$'::text))
+constraint identity.outbox_messages.outbox_messages_lease_check CHECK ((((status = 'LEASED'::text) = (lease_until IS NOT NULL)) AND ((status = 'LEASED'::text) = (claim_token IS NOT NULL))))
+constraint identity.outbox_messages.outbox_messages_payload_check CHECK (
+CASE
+    WHEN (status = ANY (ARRAY['PENDING'::text, 'LEASED'::text])) THEN ((payload_ciphertext IS NOT NULL) AND (payload_key_id IS NOT NULL) AND (payload_nonce IS NOT NULL) AND (octet_length(payload_nonce) = 12) AND (payload_tag IS NOT NULL) AND (octet_length(payload_tag) = 16))
+    ELSE ((payload_ciphertext IS NULL) AND (payload_key_id IS NULL) AND (payload_nonce IS NULL) AND (payload_tag IS NULL))
+END)
+constraint identity.outbox_messages.outbox_messages_pkey PRIMARY KEY (message_id)
+constraint identity.outbox_messages.outbox_messages_status_check CHECK ((status = ANY (ARRAY['PENDING'::text, 'LEASED'::text, 'DELIVERED'::text, 'FAILED'::text, 'EXPIRED'::text, 'CANCELLED'::text])))
+constraint identity.outbox_messages.outbox_messages_type_check CHECK ((type = ANY (ARRAY['EMAIL_VERIFICATION'::text, 'ACCOUNT_EXISTS_NOTICE'::text, 'DISCARDED'::text])))
+constraint identity.password_credentials.password_credentials_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.password_credentials.password_credentials_phc_check CHECK ((password_hash ~~ '$argon2id$%'::text))
+constraint identity.password_credentials.password_credentials_pkey PRIMARY KEY (account_id)
+constraint identity.password_credentials.password_credentials_revision_check CHECK ((revision > 0))
+constraint identity.permissions.permissions_code_check CHECK ((code ~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){2,}$'::text))
+constraint identity.permissions.permissions_code_key UNIQUE (code)
+constraint identity.permissions.permissions_pkey PRIMARY KEY (permission_id)
+constraint identity.permissions.permissions_status_check CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RETIRED'::text])))
+constraint identity.rate_limit_attempts.rate_limit_attempts_digest_check CHECK ((octet_length(identifier_digest) = 32))
+constraint identity.rate_limit_attempts.rate_limit_attempts_pkey PRIMARY KEY (scope, identifier_digest)
+constraint identity.rate_limit_attempts.rate_limit_attempts_scope_check CHECK ((scope ~ '^[A-Z_]{1,40}$'::text))
+constraint identity.rate_limit_attempts.rate_limit_attempts_times_check CHECK (((cardinality(attempted_at) <= 100) AND (array_position(attempted_at, NULL::timestamp with time zone) IS NULL)))
+constraint identity.rate_limit_buckets.rate_limit_buckets_digest_check CHECK ((octet_length(identifier_digest) = 32))
+constraint identity.rate_limit_buckets.rate_limit_buckets_pkey PRIMARY KEY (scope, identifier_digest, window_start)
+constraint identity.rate_limit_buckets.rate_limit_buckets_scope_check CHECK ((scope ~ '^[A-Z_]{1,40}$'::text))
+constraint identity.rate_limit_buckets.rate_limit_buckets_window_check CHECK (((window_end > window_start) AND (count > 0)))
+constraint identity.role_permissions.role_permissions_permission_fkey FOREIGN KEY (permission_id) REFERENCES identity.permissions(permission_id)
+constraint identity.role_permissions.role_permissions_pkey PRIMARY KEY (role_id, permission_id)
+constraint identity.role_permissions.role_permissions_role_fkey FOREIGN KEY (role_id) REFERENCES identity.roles(role_id)
+constraint identity.roles.roles_code_check CHECK ((code ~ '^[A-Z][A-Z0-9_]*$'::text))
+constraint identity.roles.roles_code_key UNIQUE (code)
+constraint identity.roles.roles_default_check CHECK ((NOT (is_default AND protected)))
+constraint identity.roles.roles_pkey PRIMARY KEY (role_id)
+constraint identity.roles.roles_status_check CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'RETIRED'::text])))
+constraint identity.roles.roles_type_check CHECK (((type = ANY (ARRAY['SYSTEM'::text, 'CUSTOM'::text])) AND ((NOT protected) OR (type = 'SYSTEM'::text))))
+constraint identity.security_action_tokens.security_action_tokens_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.security_action_tokens.security_action_tokens_attempts_check CHECK (((max_attempts > 0) AND ((attempt_count >= 0) AND (attempt_count <= max_attempts))))
+constraint identity.security_action_tokens.security_action_tokens_digest_check CHECK ((octet_length(token_digest) = 32))
+constraint identity.security_action_tokens.security_action_tokens_end_check CHECK (((consumed_at IS NULL) OR (invalidated_at IS NULL)))
+constraint identity.security_action_tokens.security_action_tokens_expiry_check CHECK ((expires_at > created_at))
+constraint identity.security_action_tokens.security_action_tokens_format_check CHECK ((((format = 'LINK'::text) AND (key_id IS NULL)) OR ((format = 'OTP'::text) AND (key_id IS NOT NULL))))
+constraint identity.security_action_tokens.security_action_tokens_pkey PRIMARY KEY (token_id)
+constraint identity.security_action_tokens.security_action_tokens_purpose_check CHECK ((purpose = 'EMAIL_VERIFICATION'::text))
+constraint identity.security_events.security_events_metadata_check CHECK ((jsonb_typeof(metadata) = 'object'::text))
+constraint identity.security_events.security_events_outcome_check CHECK ((outcome = ANY (ARRAY['SUCCESS'::text, 'FAILURE'::text])))
+constraint identity.security_events.security_events_pkey PRIMARY KEY (event_id)
+constraint identity.security_events.security_events_type_check CHECK ((event_type ~ '^[A-Z_]{1,64}$'::text))
+index CREATE INDEX account_roles_role_idx ON identity.account_roles USING btree (role_id)
+index CREATE INDEX accounts_never_activated_idx ON identity.accounts USING btree (created_at) WHERE (activated_at IS NULL)
+index CREATE INDEX accounts_status_created_idx ON identity.accounts USING btree (status, created_at)
+index CREATE INDEX outbox_messages_completed_idx ON identity.outbox_messages USING btree (completed_at)
+index CREATE INDEX outbox_messages_correlation_idx ON identity.outbox_messages USING btree (correlation_id) WHERE (status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))
+index CREATE INDEX outbox_messages_due_idx ON identity.outbox_messages USING btree (next_attempt_at) WHERE (status = 'PENDING'::text)
+index CREATE INDEX outbox_messages_lease_idx ON identity.outbox_messages USING btree (lease_until) WHERE (status = 'LEASED'::text)
+index CREATE INDEX outbox_messages_open_expiry_idx ON identity.outbox_messages USING btree (expires_at) WHERE (status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))
+index CREATE INDEX rate_limit_attempts_expiry_idx ON identity.rate_limit_attempts USING btree (expires_at)
+index CREATE INDEX rate_limit_buckets_expiry_idx ON identity.rate_limit_buckets USING btree (window_end)
+index CREATE INDEX role_permissions_permission_idx ON identity.role_permissions USING btree (permission_id)
+index CREATE INDEX security_action_tokens_account_idx ON identity.security_action_tokens USING btree (account_id)
+index CREATE INDEX security_action_tokens_expiry_idx ON identity.security_action_tokens USING btree (expires_at)
+index CREATE INDEX security_events_subject_idx ON identity.security_events USING btree (subject_account_id, occurred_at)
+index CREATE INDEX security_events_time_idx ON identity.security_events USING btree (occurred_at, event_id)
+index CREATE INDEX security_events_type_idx ON identity.security_events USING btree (event_type, occurred_at)
+index CREATE UNIQUE INDEX account_email_claims_one_per_type_key ON identity.account_email_claims USING btree (account_id, claim_type)
+index CREATE UNIQUE INDEX account_email_claims_pkey ON identity.account_email_claims USING btree (normalized_email)
+index CREATE UNIQUE INDEX account_roles_pkey ON identity.account_roles USING btree (account_id, role_id)
+index CREATE UNIQUE INDEX accounts_pkey ON identity.accounts USING btree (account_id)
+index CREATE UNIQUE INDEX authorization_gate_pkey ON identity.authorization_gate USING btree (singleton)
+index CREATE UNIQUE INDEX outbox_messages_pkey ON identity.outbox_messages USING btree (message_id)
+index CREATE UNIQUE INDEX password_credentials_pkey ON identity.password_credentials USING btree (account_id)
+index CREATE UNIQUE INDEX permissions_code_key ON identity.permissions USING btree (code)
+index CREATE UNIQUE INDEX permissions_pkey ON identity.permissions USING btree (permission_id)
+index CREATE UNIQUE INDEX rate_limit_attempts_pkey ON identity.rate_limit_attempts USING btree (scope, identifier_digest)
+index CREATE UNIQUE INDEX rate_limit_buckets_pkey ON identity.rate_limit_buckets USING btree (scope, identifier_digest, window_start)
+index CREATE UNIQUE INDEX role_permissions_pkey ON identity.role_permissions USING btree (role_id, permission_id)
+index CREATE UNIQUE INDEX roles_code_key ON identity.roles USING btree (code)
+index CREATE UNIQUE INDEX roles_pkey ON identity.roles USING btree (role_id)
+index CREATE UNIQUE INDEX security_action_tokens_link_digest_key ON identity.security_action_tokens USING btree (token_digest) WHERE (format = 'LINK'::text)
+index CREATE UNIQUE INDEX security_action_tokens_one_live_key ON identity.security_action_tokens USING btree (account_id, purpose) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL))
+index CREATE UNIQUE INDEX security_action_tokens_pkey ON identity.security_action_tokens USING btree (token_id)
+index CREATE UNIQUE INDEX security_events_pkey ON identity.security_events USING btree (event_id)
+right account_email_claims runtime DELETE, INSERT, SELECT, UPDATE
+right account_roles runtime INSERT, SELECT
+right accounts maintenance DELETE
+right accounts maintenance SELECT (account_id, activated_at, created_at)
+right accounts runtime INSERT, SELECT, UPDATE
+right outbox_messages maintenance DELETE
+right outbox_messages maintenance SELECT (completed_at, message_id, status)
+right outbox_messages runtime INSERT, SELECT, UPDATE
+right password_credentials runtime DELETE, INSERT, SELECT, UPDATE
+right permissions runtime SELECT
+right rate_limit_attempts maintenance DELETE
+right rate_limit_attempts maintenance SELECT (expires_at, identifier_digest, scope)
+right rate_limit_attempts runtime INSERT, SELECT, UPDATE
+right rate_limit_buckets maintenance DELETE
+right rate_limit_buckets maintenance SELECT (identifier_digest, scope, window_end, window_start)
+right rate_limit_buckets runtime INSERT, SELECT, UPDATE
+right role_permissions runtime SELECT
+right roles runtime SELECT
+right security_action_tokens maintenance DELETE
+right security_action_tokens maintenance SELECT (expires_at, token_id)
+right security_action_tokens runtime INSERT, SELECT, UPDATE
+right security_events maintenance DELETE
+right security_events maintenance SELECT (event_id, occurred_at)
+right security_events runtime INSERT, SELECT

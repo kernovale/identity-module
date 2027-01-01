@@ -18,7 +18,7 @@ Time to fix a known vulnerability in the packages or their dependencies: Critica
 - **End:** the fix is on `main`, and after the first release a version with it is published.
 - **No upstream fix:** the same deadline applies to a mitigation or an accepted exception with an end date. An exception does not replace gate R3.
 - **Severity:** the higher of the advisory and our own assessment.
-- **Prisma engine binary:** `pnpm audit` does not see it. Check its release notes separately.
+- **Prisma engine binary:** `pnpm audit` does not see it. Check its release notes separately. `identity-migrate` runs only engines whose hash is pinned in `identity-prisma`; update the hashes with every Prisma upgrade.
 
 ## Release gates — all pending
 | Gate | Required evidence |

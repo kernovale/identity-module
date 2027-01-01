@@ -13,7 +13,8 @@
     "typecheck": "pnpm run build && pnpm -r run typecheck && tsc -p tsconfig.json",
     "lint": "eslint . --max-warnings 0 && pnpm run boundaries",
     "boundaries": "depcruise --config dependency-cruiser.config.mjs packages/*/src",
-    "test": "vitest run"
+    "test": "vitest run --project unit",
+    "test:database": "vitest run --project database"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

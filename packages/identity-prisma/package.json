@@ -11,14 +11,37 @@
       "import": "./dist/index.js"
     }
   },
+  "bin": {
+    "identity-migrate": "./dist/migrate-command.js"
+  },
   "files": [
-    "dist"
+    "dist",
+    "prisma",
+    "prisma.config.mjs",
+    "sql"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "generate": "prisma generate --config prisma.config.mjs",
+    "build": "pnpm run generate && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kernovale/identity-core": "workspace:*"
+    "@kernovale/identity-core": "workspace:*",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1"
+  },
+  "peerDependencies": {
+    "prisma": "7.10.1"
+  },
+  "peerDependenciesMeta": {
+    "prisma": {
+      "optional": true
+    }
   }
 }

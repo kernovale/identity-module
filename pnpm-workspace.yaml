@@ -5,3 +5,14 @@ packages:
 sharedWorkspaceLockfile: true
 linkWorkspacePackages: false
 saveExact: true
+
+# Patched versions for two advisories in the Prisma CLI tree (SP-001, SP-002).
+# Packages do not pass overrides on, so Hosts that install the CLI need them too.
+overrides:
+  effect: 3.22.6
+  mysql2: 3.27.0
+
+# The CLI must not fetch its engine while installing. The migration command checks the engine by hash.
+allowBuilds:
+  "@prisma/engines": false
+  prisma: false

@@ -39,17 +39,17 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Gate | State | Closed by |
 |---|---|---|
 | SP-008 | **Closed** | Accepted 2027-01-01 |
-| Default role | Decided (A1, A2) | Tests in 2.2 and 2.3 |
-| Candidate SQL | Decided (A5) | Migration review in 2.3 |
+| Default role | Done for M2 (A1, A2): `deployRoles` | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
+| Candidate SQL | Written in 2.3 as decided (A5) | Migration review in 2.3 |
 | Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 |
 | Data classification | Decided (A8) | Leak search in 2.6 |
-| Read committed for every write | Open | Repeatable read tests and a lint rule in 2.3 |
+| Read committed for every write | Done in 2.3 | Repeatable read tests, lint rule |
 | Password length | Core tests and OpenAPI raw limit done | HTTP test in 2.5 |
 | Node.js minimum 24.7.0 | Open. Root still says 24.0.0, packages say nothing | 2.4, with a new check of `crypto.argon2` |
 | Blocklist file | Open | 2.4 |
-| Prisma engine binary | Open | 2.3, installation guide in 2.6 |
+| Prisma engine binary | Pinned by hash in 2.3, a changed one is refused | Installation guide in 2.6 |
 | Email proof in the fragment | Open | 2.4 |
-| Maintenance role | Shown for the outbox in SP-008, others open | 2.3 |
+| Maintenance role | Done in 2.3: rights and `cleanUp` | Tests in 2.3 |
 | Resend interval and email code limit | Decided (A7) | Tests in 2.3 |
 | Remediation period | **Closed** (A4). The daily scan starts once it is on `main` | `audit.yml` |
 | Host configuration | Decided (A3) | Startup tests in 2.2 to 2.4 |

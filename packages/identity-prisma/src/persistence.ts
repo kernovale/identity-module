@@ -1,0 +1,42 @@
+import type { ConfigurationProblem, RateLimits, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
+import { connect, type DatabaseOptions } from "./client.js";
+import type { PrismaClient } from "./generated/client.js";
+import { createRateLimits } from "./rate-limits.js";
+import { createStores } from "./stores.js";
+import { inTransaction } from "./transaction.js";
+
+export interface IdentityPersistence {
+  readonly unitOfWork: UnitOfWork;
+  readonly rateLimits: RateLimits;
+  /** Belongs into `checks` of the ports. */
+  readonly check: StartupCheck;
+  close(): Promise<void>;
+}
+
+/** Uses the runtime role. Never migrates: `identity-migrate` does that before the start. */
+export function createPersistence(options: DatabaseOptions): IdentityPersistence {
+  const db = connect(options);
+  return {
+    unitOfWork: { run: (work) => inTransaction(db, (tx) => work(createStores(tx))) },
+    rateLimits: createRateLimits(db),
+    check: { check: () => checkDatabase(db) },
+    close: () => db.$disconnect(),
+  };
+}
+
+/**
+ * NOT_READY: not migrated, or the grants are missing. INVALID: the role may do more than the runtime role.
+ * Nobody would notice that otherwise, and the rule that runtime cannot change roles depends on it.
+ */
+async function checkDatabase(db: PrismaClient): Promise<readonly ConfigurationProblem[]> {
+  const [row] = await inTransaction(db, (tx) => tx.$queryRaw<{ ready: boolean; excessive: boolean }[]>`
+    SELECT count(*) FILTER (WHERE c.relname = 'outbox_messages' AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'INSERT')) = 1 AS ready,
+           coalesce(bool_or((c.relname IN ('accounts', 'security_events') AND has_table_privilege(c.oid, 'DELETE'))
+             OR (c.relname IN ('roles', 'role_permissions') AND has_any_column_privilege(c.oid, 'INSERT, UPDATE'))), false) AS excessive
+      FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'identity' AND c.relkind = 'r'`);
+  return [
+    ...(row?.ready ? [] : [{ path: "database", reason: "NOT_READY" } as const]),
+    ...(row?.excessive ? [{ path: "database.role", reason: "INVALID" } as const] : []),
+  ];
+}
