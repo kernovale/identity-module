@@ -40,7 +40,7 @@ erDiagram
 | 3 | email_change_requests | request_id PK; account_id FK; target_normalized_email (and original representation as needed); status pending/verified/completed/cancelled/expired; requested_at, verified_at, eligible_at, expires_at, finished_at; security_version. At most one active request per account. |
 | 4 | password_credentials | account_id PK/FK; Argon2 PHC-format hash, updated_at, optional credential revision or equivalent compare-and-set marker; never password plaintext. Unique one credential/account. |
 | 5 | external_identities | external_identity_id PK; account_id FK; provider (GOOGLE V1), issuer, subject, linked_at; UNIQUE (issuer, subject), UNIQUE (account_id, provider). No provider access/refresh token; provider email is not canonical identity. |
-| 6 | mfa_authenticators | authenticator_id PK; account_id FK; type TOTP; status PENDING/ACTIVE (remove obsolete records or record lifecycle via audit); encrypted secret, key_id, nonce/tag; last_used_time_step; expires_at for pending, created_at/activated_at. Partial unique one active and one pending per account. |
+| 6 | mfa_authenticators | authenticator_id PK; account_id FK; type TOTP; status PENDING/ACTIVE (remove obsolete records or record lifecycle via audit); encrypted secret, key_id, nonce/tag; last_used_time_step; expires_at for pending, created_at/activated_at. A pending row also holds the setup session ID, the security_version snapshot and an attempt count, because it authorizes its own confirmation (REAUTH-002). Partial unique one active and one pending per account. |
 | 7 | recovery_code_batches | batch_id PK, account_id FK, status ACTIVE/REVOKED, created_at, revoked_at; unique active batch per account. |
 | 8 | recovery_codes | code_id PK, batch_id FK, keyed digest + key_id, consumed_at; unique digest within batch, consume once atomically. Never return stored digest. |
 
@@ -133,8 +133,8 @@ Security events and outbox links in diagram are logical, not required cascading 
 | 16 | permissions | permission_id PK, code UNIQUE immutable, status ACTIVE/RETIRED, description; catalog deployed from code; no arbitrary UI creation. |
 | 17 | account_roles | account_id + role_id composite PK/FKs, assigned_at, assigning actor metadata as appropriate; hard remove relation with audit. |
 | 18 | role_permissions | role_id + permission_id composite PK/FKs, timestamps; hard remove relation with audit. |
-| 19 | authentication_lockouts | account_id FK + category PASSWORD/MFA as composite key (or equivalent); recent failure times (sliding window), level, locked_until, last_failure_at, updated_at. Atomic admission, blocked attempts do not extend. |
-| 20 | rate_limit_buckets | scope + keyed pseudonymous identifier + window/bucket key; count, window_start/end, expiry; atomic UPSERT/conditional count, distributed across replicas; never raw low-entropy identifiers where avoidable. |
+| 19 | authentication_lockouts | account_id FK + category PASSWORD/MFA as composite key (or equivalent); recent failure times (sliding window), level, locked_until, last_failure_at, updated_at. Atomic admission, blocked attempts do not extend. Familiar devices need separate password counts; M3 decides where they are stored. |
+| 20 | rate_limit_buckets | scope + keyed pseudonymous identifier + window/bucket key; count, window_start/end, expiry; atomic UPSERT/conditional count, distributed across replicas; never raw low-entropy identifiers where avoidable. Budgets for guessing codes need recent attempt times instead of one count (sliding window). |
 | 21 | security_events | event_id PK, event_type, occurred_at, outcome, actor/subject/session references where appropriate, trace_id, sanitized structured metadata. No secret or raw body. Avoid cascading FKs; allow controlled privacy retention. |
 | 22 | outbox_messages | message_id PK, type, correlation/event id optional, encrypted payload/key_id/nonce/tag, creation/expiry, status, attempt count, next_attempt_at, lease_until, claim token, completed_at, sanitized last_error. At-least-once; fencing on completion, no SMTP in transaction. |
 
@@ -150,6 +150,8 @@ Security events and outbox links in diagram are logical, not required cascading 
 | Outbox delivery | claim lease in short transaction; network outside; ownership compare-and-set on finalization |
 
 Lock ordering and exact isolation verified with real concurrent connections, including same account operations and cross-actor admin changes. Lock candidate account(s) before dependent rows; do not let workers acquire locks in reverse order. Constraints map conflicts to safe results (no raw SQL error). No global admin transactions that hold locks across external calls.
+
+**Authorization gate (decided, untested):** role and permission changes lock one fixed row in the identity schema. Its table is an addition to the 22 above and follows from the SP-003 repeat. A missing row refuses the change.
 
 ## Indexes and retention
 - Lookup indices: accounts status/creation, claim PK and owner/type, OIDC state and expiry, challenge/grant digest + expiry, session account/status/deadlines, refresh token digest and family chain, role assignments both directions, events time/type/subject, outbox status/next attempt/lease, expired security rows. Partial unique predicates only on stable persisted flags.

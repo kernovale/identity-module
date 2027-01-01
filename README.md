@@ -20,7 +20,7 @@ Reusability, modularity, security, extensibility and maintainability. Each produ
 - Product-level RBAC, delegation, protected roles, administrative controls.
 - Account lifecycle, email changes, security audit and reliable notification outbox.
 - Direct TypeScript application API and optional REST adapter.
-- Node.js 24 LTS; ESM; TypeScript; pnpm; PostgreSQL 18; Prisma 7 and NestJS 11 candidates subject to compatibility verification.
+- Node.js 24 LTS; ESM; TypeScript; pnpm; PostgreSQL 18; Prisma 7 and NestJS 11 candidates (NestJS 12 if it passes) subject to compatibility verification.
 
 V1.1 candidates: organization-scoped authorization and native Google adapter. Node.js 26 upgrade evaluation occurs **after V1.1**. Passkeys, centralized SSO and microservices are not V1.0.
 

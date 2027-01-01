@@ -3,7 +3,7 @@
 
 Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/docs_en). Descriptions are not copied; the notes are our own words. Read a control's text there before testing it.
 
-253 controls: 133 Module, 29 Shared, 29 Host, 62 not applicable.
+253 controls: 132 Module, 30 Shared, 29 Host, 62 not applicable.
 
 - **Module:** the identity packages must meet it. **Shared:** module and Host each own a part. **Host:** the embedding product must meet it, and M8 checks that the integration guide says so.
 - **Result:** `Pending` means no reviewed implementation exists. Spike references are evidence that a design works, not that the product meets the control. `Gap` means an approved requirement or draft does not meet the control as written. `Deviation` means the maintainer accepted that difference.
@@ -121,9 +121,9 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V6.2.10 | 2 | Module | PWD-001 | No periodic expiry | Pending |
 | V6.2.11 | 2 | Module | PWD-001 | G6 decided, not implemented | Pending |
 | V6.2.12 | 2 | Module | PWD-001 | GAP G6: needs a breached-password source | Gap |
-| V6.3.1 | 1 | Module | PWD-002 | Lockout, budgets and KDF gate; SP-003, SP-004 | Pending |
+| V6.3.1 | 1 | Module | PWD-002 | Lockout, budgets and KDF gate; SP-003 (fixed windows only), SP-004 | Pending |
 | V6.3.2 | 1 | Module | ADMIN-001 | No default accounts; trusted bootstrap | Pending |
-| V6.3.3 | 2 | Module | MFA-001 | G1 decided, not implemented | Pending |
+| V6.3.3 | 2 | Shared | MFA-001 | G1 decided, not implemented. Met only when the Host sets `REQUIRED` | Pending |
 | V6.3.4 | 2 | Module | AUTH-002 | Same controls on every path; no undocumented path | Pending |
 | V6.4.1 | 1 | Module | EMAIL-001 | Random, expiring, single-use proofs | Pending |
 | V6.4.2 | 1 | Module | AUTH-001 | No hints or secret questions | Pending |
@@ -166,10 +166,10 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V8.2.3 | 2 | Module | ADMIN-003 | Projections and strict DTOs | Pending |
 | V8.3.1 | 1 | Module | AUTHZ-002 | Checks in Core, not only in guards | Pending |
 | V8.4.1 | 2 | Module | INF-001 | One deployment per product; token audience tests, SP-005 | Pending |
-| V9.1.1 | 1 | Module | SES-001 | SP-005 | Pending |
+| V9.1.1 | 1 | Module | SES-001 | SP-005 (RS256 only) | Pending |
 | V9.1.2 | 1 | Module | SES-001 | ES256 only; SP-005 tested RS256, repeat before M3 | Pending |
 | V9.1.3 | 1 | Module | SES-001 | Keyring only, no jku or jwk; SP-005 | Pending |
-| V9.2.1 | 1 | Module | SES-001 | SP-005 | Pending |
+| V9.2.1 | 1 | Module | SES-001 | SP-005 (RS256 only) | Pending |
 | V9.2.2 | 2 | Module | SES-001 | typ check; SP-005 | Pending |
 | V9.2.3 | 2 | Module | SES-001 | Audience check; SP-005 | Pending |
 | V9.2.4 | 2 | Module | INF-001 | One issuer, audience and key set per product | Pending |

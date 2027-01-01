@@ -1,6 +1,6 @@
 # M1 Report: Architecture and Risk Validation
 
-**Status: technical work complete and all 19 decisions made.** Two decisions still need a test before M2: NestJS 12 and the new authorization gate. Merging needs the maintainer.
+**Status: technical work complete and all 19 decisions made.** Some decisions still need work before M2, above all tests of NestJS 12 and the new authorization gate; see the [list](#work-that-follows-from-the-decisions). Merging needs the maintainer.
 
 ## Exit criteria
 The [roadmap](../ROADMAP.md) asks for the following.
@@ -51,7 +51,7 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 14 | Deleting expired data | A scheduled Host job with its own database role. The runtime role cannot delete accounts, sessions or security events | Before M2 |
 | 15 | Permission codes | Lower case, digits and underscores, at least three dot-separated segments | Before M2 |
 | 16 | Authorization gate | Lock a fixed row in the identity schema instead of an advisory lock, so the product role cannot take it. Test before M2 | Before M2 |
-| 17 | Lockout level reset | After a completed login, including MFA when required, and after a password reset. A correct password alone resets nothing | M3 |
+| 17 | Lockout level reset | After a completed login, including MFA when required, and after a password reset. A correct password alone resets nothing, a password reset never clears MFA counts, and a login on a familiar device clears only that device's count | M3 |
 | 18 | Rate windows | Fixed for ordinary requests, sliding for guessing codes, and 60 seconds from the last send for email | Before M2 |
 | 19 | Grant for TOTP setup | One grant, at setup. The pending setup authorizes its own confirmation | Before M4 |
 
@@ -63,16 +63,20 @@ None of this is done yet.
 | Run the SP-001 checks with NestJS 12 and report the result | 8 | Before M2 |
 | Replace the gate with a locked row and repeat the SP-003 role tests. Add two: the product role cannot take the lock, and a missing row is refused | 16 | Before M2 |
 | Tighten the permission pattern in the OpenAPI draft and the candidate SQL. Both still accept two segments | 15 | Before M2 |
-| Raise the raw password limit in the OpenAPI draft | 3 | M2 |
+| Raise the raw password limit in the OpenAPI draft, and the root `engines` minimum to Node.js 24.7.0 | 3 | M2 |
+| Build and test the maintenance role and its job, starting with the M2 tables | 14 | M2 |
+| Build the 60-second resend interval, and the sliding limit for email codes if M2 includes them | 18 | M2 |
 | Build the blocklist file, and test the pinned engine binary | 4, 5 | M2 |
 | [SP-008](README.md), the outbox worker | Roadmap | Before M2 outbox work |
 | Repeat the SP-005 signature, key and attack tests with ES256 | 7 | Before M3 |
-| Design and test familiar devices, the sliding windows and the level reset | 9, 13, 17, 18 | M3, or the first slice that uses them |
+| Design and test familiar devices, the password failure window and the level reset | 9, 13, 17 | M3 |
+| Write the HTTP table into the OpenAPI draft | 12 | M3 to M5 |
+| Require an explicit MFA mode at startup. Remove the grant from TOTP confirmation in the OpenAPI draft, and add the pending setup columns | 10, 19 | M4 |
 
 Pwdb was last updated in July 2020, so recent breaches are missing and ASVS V6.2.12 stays a gap for the built-in list. The MIT licence is what its author states, not a legal review. Check it before public distribution.
 
 ## Independent review
-Three separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
+Four separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
 
 | Round | Commit | Scope | Outcome |
 |---|---|---|---|
@@ -82,6 +86,7 @@ Three separate Claude sub-agents reviewed in review-only mode. None took part in
 | Second | `c68a6a1` | SP-004, SP-005, tooling, ASVS map, gates | No P0 or P1, two P2 and five P3 |
 | Final | `bafbb3f` | All of M1, by a third reviewer | No P0 or P1, five P2 and six P3 |
 | Final, repeated | `22329fe` | The fixes, by the same third reviewer | Earlier findings fixed. No P0 or P1, two P2 and four P3 |
+| Decisions | `28bbe9e` | The recorded decisions, by a fourth reviewer. Documents only | No P0 or P1, six P2 and eight P3 |
 
 The P1 was a wrong error class: an exhausted connection pool and a connection lost at `COMMIT` were reported as 500 instead of 503. It is fixed and tested, and a lost `COMMIT` is now reported as an unknown outcome.
 
@@ -90,6 +95,8 @@ The two P2 of the second round were in the contract gates: the grant did not bin
 The final review found that the outbox accepted an encrypted payload without nonce or tag, that grants for administration bound too little, that the CSRF rule blocked normal reads, that the cited CI run was outdated, and that some decisions were missing here. The repeated review confirmed the fixes.
 
 Its two new P2 were also proposals: a grant for setting up TOTP could be used to disable it, and the effect of fixed rate windows was understated. These and the four P3 are corrected. **No reviewer has seen these last corrections.** They change two CHECK constraints, one test and proposal text.
+
+The review of the decisions found documents that did not follow them yet, missing follow-up work and unclear reset rules. All findings are corrected in the next commit, which no reviewer has seen.
 
 Other changes caused by the review: narrower database rights, a clock read after the lock, key and policy checks at startup, separate retirement rules for data keys, boundary tests that identify the rule, and corrected performance claims.
 

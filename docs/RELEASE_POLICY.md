@@ -12,7 +12,7 @@ flowchart LR
 ```
 
 ## Vulnerability remediation
-Time to fix a known vulnerability in the packages or their dependencies, counted from the day it is confirmed to affect us: Critical 7 days, High 30 days, Medium 90 days. The release workflow produces an SBOM.
+Time to fix a known vulnerability in the packages or their dependencies: Critical 7 days, High 30 days, Medium 90 days. When the period starts is not decided yet. The release workflow, not built yet, must produce an SBOM.
 
 ## Release gates — all pending
 | Gate | Required evidence |

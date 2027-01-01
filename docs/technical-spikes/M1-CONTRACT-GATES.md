@@ -1,5 +1,5 @@
 # M1 Contract and Architecture Gates
-**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and the configuration and email change expiry proposals were not discussed one by one. Agreed policy stays in the specifications. The OpenAPI draft is not changed yet.
+**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and three proposals were not discussed and stay open: the configuration table, the email change expiry and the global rate limit. Agreed policy stays in the specifications. The OpenAPI draft is not changed yet.
 
 **Before M2** marks what registration and activation need. Other items can wait for the named milestone.
 
