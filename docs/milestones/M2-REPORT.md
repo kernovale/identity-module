@@ -68,7 +68,7 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 |---|---|
 | `pnpm typecheck`, `pnpm lint` | Pass |
 | `pnpm test` | 621 passed |
-| `pnpm test:database` | 290 passed |
+| `pnpm test:database` | 307 passed |
 | `pnpm test:packed` | 2 passed |
 | `verify-clean.sh` (clean checkout, SP-001) | 48 passed |
 | `pnpm audit` | No known vulnerabilities |
@@ -76,7 +76,7 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 **Found in 2.6:** when two people registered the same address at the same moment, PostgreSQL wrote that address into its own log. The insert now avoids the error, and a test covers it. The README tells Hosts which log settings would also show addresses.
 
 ### Timing
-`pnpm measure:timing`, 200 answers per row (100 for the repeated registration), one request at a time on the same machine. "Separation" is the chance that an answer for this address takes longer than one for an unknown address. 0.50 means no difference; near 0 or 1, a single answer is enough to tell them apart.
+`pnpm measure:timing`, 200 answers per row (100 for the repeated registration), one request at a time on the same machine. A second run by the reviewer gave the same picture, with smaller values for wrong codes (0.79, 0.68 and 0.66). "Separation" is the chance that an answer for this address takes longer than one for an unknown address. 0.50 means no difference; near 0 or 1, a single answer is enough to tell them apart.
 
 | Request | Unknown | Pending | Active | Suspended |
 |---|---|---|---|---|
@@ -102,7 +102,9 @@ Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) a
 | Persistence | `449584a` | **2 P1**, 2 P2, 10 P3 | Corrected except one P3 without effect |
 | Cryptography, worker, mail | `85b39a0` | No P0 or P1, 1 P2, 9 P3 | Corrected except two tests of low impact |
 | HTTP, example | `cb0d821` | No P0 or P1, 2 P2, 15 P3 | Corrected except a few tests of low impact |
-| All of M2 | Pending | | |
+| All of M2, by a new reviewer | `43b67a5` | No P0 or P1, 1 P2, 3 P3 | Corrected, see below |
+
+The final review found that API and worker accepted an unencrypted connection to a remote database without a warning. Now `sslmode` is required there, by the same rule as for `identity-migrate`. The three P3 were a missing test for start errors, no mention of `defaultRole` for Hosts, and a rare chance failure of the leak search.
 
 Implementer and reviewers share a model family, so they can share blind spots.
 

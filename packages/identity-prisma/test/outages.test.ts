@@ -22,7 +22,7 @@ describe("the database is unavailable", () => {
     ["the password is wrong", (url) => { url.password = "wrong"; }],
     ["the role does not exist", (url) => { url.username = "nobody_here"; }],
     ["the database does not exist", (url) => { url.pathname = "/no_such_database"; }],
-    ["the host name is unknown", (url) => { url.hostname = "db.invalid"; }],
+    ["the host name is unknown", (url) => { url.hostname = "db.invalid"; url.searchParams.set("sslmode", "disable"); }],
   ])("when %s", async (_name, change) => {
     const url = changed(change);
     const error: unknown = await readNow(url).catch((e: unknown) => e);

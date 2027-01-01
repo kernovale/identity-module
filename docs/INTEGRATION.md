@@ -12,7 +12,8 @@ The packages are not published. `tests/packed/host.test.ts` runs these steps wit
    ```
 3. Prepare the database roles and run `identity-migrate`, as in the [identity-prisma README](../packages/identity-prisma/README.md). It accepts only a Prisma engine whose hash it knows.
 4. Create keys, settings, API and worker as in the [example](../examples/nestjs-api/README.md). Details are in the READMEs of [identity-node](../packages/identity-node/README.md) and [identity-nestjs](../packages/identity-nestjs/README.md).
-5. Schedule `cleanUp` daily. Never migrate at application start.
+5. Optional: to give every new account a role, create it with `deployRoles` and name its code as `defaultRole` in the settings of `createIdentity` and `checkConfiguration`. **Without that setting accounts activate without a role, and M2 has no way to add it later.**
+6. Schedule `cleanUp` daily. Never migrate at application start.
 
 The Host owns HTTPS, the confirmation page, CORS, secrets, backups, logs and alerts.
 

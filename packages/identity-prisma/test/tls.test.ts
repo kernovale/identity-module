@@ -105,6 +105,14 @@ describe("identity-migrate over TLS", () => {
 });
 
 describe("the runtime over TLS", () => {
+  const open = async (host: string, params: string) => { await createPersistence({ connectionString: `postgresql://u:hunter2@${host}/db${params}` }).close(); };
+  it.each([["db.example.test", ""], ["127.0.0.1", "?host=db.example.test"], ["localhost", "?sslmode=require"], ["db.example.test", "?sslmode=no-verify"], ["db.example.test", "?sslmode=prefer"], ["localhost", "?ssl=true"],
+    ["db.example.test", "?sslmode=verify-full&sslmode=no-verify"], ["localhost", "?host=127.0.0.1&host=db.example.test"]])("refuses %s%s, without repeating the URL", async (host, params) => {
+    await expect(open(host, params)).rejects.toThrow(/^(?!.*(hunter2|example)).*ssl/);
+  });
+  it.each([["localhost", ""], ["127.0.0.1", ""], ["[::1]", ""], ["localhost", "?host=/var/run/postgresql"], ["db.example.test", "?sslmode=verify-full"], ["db.example.test", "?sslmode=disable"]])("accepts %s%s", async (host, params) => {
+    await expect(open(host, params)).resolves.toBeUndefined();
+  });
   const now = async (connectionString: string) => { const p = createPersistence({ connectionString }); try { return await p.unitOfWork.run((tx) => tx.now()); } finally { await p.close(); } };
   it("works with the right certificate only", async () => {
     const { port } = await listen("good");

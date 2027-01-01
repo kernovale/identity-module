@@ -20,7 +20,10 @@ const IP = "198.51.100.77";
 /** Names of the secrets that a text holds, in any case, as text or as the bytes of a bytea column. */
 function search(text: string, secrets: Readonly<Record<string, string>>): string[] {
   const decoded = text.replace(/\\x([0-9a-f]+)/g, (_, hex: string) => Buffer.from(hex, "hex").toString("latin1"));
-  return Object.entries(secrets).filter(([, value]) => `${text}\n${decoded}`.toLowerCase().includes(value.toLowerCase())).map(([name]) => name);
+  return Object.entries(secrets).filter(([, value]) => (/^\d{6}$/.test(value)
+    // Six digits also appear by chance in hex and in fractions of a second.
+    ? new RegExp(`(?<![0-9a-f.])${value}(?![0-9a-f])`, "i").test(`${text}\n${decoded}`)
+    : `${text}\n${decoded}`.toLowerCase().includes(value.toLowerCase()))).map(([name]) => name);
 }
 async function searchDatabase(secrets: Readonly<Record<string, string>>): Promise<Record<string, string[]>> {
   const found: Record<string, string[]> = {};
@@ -68,6 +71,7 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
 
   // The search itself works.
   expect(search(`{"a":"\\x${Buffer.from(PASSWORD).toString("hex")}"}`, known)).toEqual(["password"]);
+  expect(search('{"a":"code 123456","b":"2027-01-01T00:00:00.654321+00:00"}', { a: "123456", b: "654321" })).toEqual(["a"]);
 
   expect(await call(REGISTER, { email: EMAIL, password: STRANGER })).toBe(202);
   // While the mail waits.

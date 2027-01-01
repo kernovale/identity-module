@@ -4,7 +4,7 @@ import pg from "pg";
 import { PrismaClient } from "./generated/client.js";
 
 export interface DatabaseOptions {
-  /** PostgreSQL URL of the primary. For another machine, use TLS with `sslmode=verify-full`. */
+  /** PostgreSQL URL of the primary. For another machine, `sslmode` is required: `verify-full`, or `disable` as a deliberate choice. */
   readonly connectionString: string;
   /** Per process. Default 10. */
   readonly maxConnections?: number;
@@ -42,9 +42,15 @@ export function connect({ connectionString, maxConnections = 10 }: DatabaseOptio
   const url = URL.parse(connectionString);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) throw new TypeError("connectionString must be a PostgreSQL URL");
   // The driver would prefer these to the settings above.
-  for (const name of ["options", "lock_timeout", "idle_in_transaction_session_timeout", "query_timeout", "connectionTimeoutMillis"]) {
+  for (const name of ["options", "lock_timeout", "idle_in_transaction_session_timeout", "query_timeout", "connectionTimeoutMillis", "ssl"]) {
     if (url.searchParams.has(name)) throw new TypeError(`connectionString must not set "${name}"`);
   }
+  // The same rule as for the migration. Without it, a forgotten parameter sends addresses and password hashes in clear text.
+  // Like the driver: `host` replaces the host of the URL, a path is a local socket, and the last value counts.
+  const last = (name: string) => url.searchParams.getAll(name).at(-1);
+  const host = last("host") ?? url.hostname;
+  const mode = last("sslmode") ?? (["localhost", "127.0.0.1", "[::1]", "::1"].includes(host) || host.startsWith("/") ? "disable" : undefined);
+  if (mode !== "verify-full" && mode !== "disable") throw new TypeError("sslmode of connectionString must be verify-full or disable");
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1 || maxConnections > 100) throw new RangeError("maxConnections must be from 1 to 100");
   return new PrismaClient({
     adapter: new PrismaPg(new pg.Pool({ Client, connectionString, max: maxConnections, connectionTimeoutMillis: 3000, query_timeout: ANSWER_MILLISECONDS, keepAlive: true, options: SESSION }), { disposeExternalPool: true }),

@@ -65,6 +65,16 @@ it.each([
   expect(output.text).toContain(message);
   expect(output.text).not.toContain("secret");
 });
+it.each([["127.0.0.1:1", "", "IdentityUnavailableError"], ["db.example.test", "", "TypeError"]])("prints only the name of an unexpected error, database on %s%s", async (host, params, name) => {
+  const { ended, output } = run("api", { ...await environment(), IDENTITY_DATABASE_URL: `postgresql://u:hunter2@${host}/db${params}` });
+  expect(await ended).toBe(1);
+  expect(output.text.trim()).toBe(`start failed: ${name}`);
+});
+it("refuses a default role that does not exist", async () => {
+  const { ended, output } = run("api", { ...await environment(), IDENTITY_DEFAULT_ROLE: "NO_SUCH_ROLE" });
+  expect(await ended).toBe(1);
+  expect(output.text).toContain("defaultRole");
+});
 it("refuses a database role with too many rights", async () => {
   const { ended, output } = run("api", { ...await environment(), IDENTITY_DATABASE_URL: db.url("admin") });
   expect(await ended).toBe(1);

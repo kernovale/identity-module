@@ -20,7 +20,7 @@ Never at application start, in this order:
 If a migration fails, Prisma prints only the follow-up error. The cause is in the PostgreSQL log. Nothing of the failed file stays behind.
 
 ## Operation
-- Use `sslmode=verify-full` when the database is on another machine, and `sslrootcert=<file>` for a private authority. `identity-migrate` accepts only these two parameters and `sslmode=disable`, because the Prisma engine answers other modes by accepting any certificate. For another machine `sslmode` is required.
+- `sslmode` is required when the database is on another machine: `verify-full`, with `sslrootcert=<file>` for a private authority, or `disable` when you accept an unencrypted connection. Other modes are refused, because the Prisma engine and the driver read them differently. The same holds for `identity-migrate`, which accepts no other parameters.
 - Every connection sets limits for idle transactions (5 s) and lock waits (3 s) through `options`. A connection pooler that drops `options` removes them, so it must pass them on or set the same values.
 - Run `cleanUp` at least once a day and raise an alert when a run is missing. Security does not depend on it: expiry is checked at use.
 - An answer that takes longer than 5 seconds counts as an outage, and its connection is closed. `cleanUp` can run into that when it waits for locks or its batch is too large; the next run continues.

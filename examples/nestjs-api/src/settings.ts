@@ -16,11 +16,13 @@ const list = (text: string) => text.split(",").map((item) => item.trim());
 export function identitySettings(): IdentityConfigurationInput {
   const confirmationPage = optional("IDENTITY_CONFIRMATION_PAGE");
   const proxies = required("IDENTITY_TRUSTED_PROXIES");
+  const defaultRole = optional("IDENTITY_DEFAULT_ROLE");
   return {
     // createIdentity checks every value, so a wrong mode stops the start.
     verification: { mode: (optional("IDENTITY_VERIFICATION_MODE") ?? "LINK") as "LINK" | "OTP", ...(confirmationPage && { confirmationPage }) },
     productWords: list(required("IDENTITY_PRODUCT_WORDS")),
     trustedProxies: proxies === "none" ? "none" : list(proxies),
+    ...(defaultRole && { defaultRole }),
   };
 }
 
