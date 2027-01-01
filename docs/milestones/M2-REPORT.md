@@ -42,10 +42,10 @@ Specifications are in [`specs/`](../../specs/README.md), acceptance criteria in 
 | Remediation period | Closed | A4, `audit.yml` | The daily scan starts on `main` |
 | Host configuration | Closed | Core `configuration`, Node `smtp`, `tests/database/example`. Decisions A3 and A9 | |
 
-[Roadmap](../ROADMAP.md) acceptance: register, verify and activate work end to end; no login; concurrency and email retry are tested. Safe enumeration: same answers, and no measurable difference in time, see [Timing](#timing).
+[Roadmap](../ROADMAP.md) acceptance: register, verify and activate work end to end; no login; concurrency and email retry are tested. Safe enumeration: same answers, and no difference in time in the [measurement](#timing), which has limits.
 
 ## 3. SP-008 and decisions
-[SP-008](../technical-spikes/SP-008.md) passed and is accepted. The accepted decisions A1 to A8 are in [checkpoint A](M2-CHECKPOINT-A.md). Choices made later are in the plan, for [M2.4](M2-PLAN.md#choices-made-in-m24) and [M2.5](M2-PLAN.md#choices-made-in-m25).
+[SP-008](../technical-spikes/SP-008.md) passed and is accepted. The accepted decisions A1 to A9 are in [checkpoint A](M2-CHECKPOINT-A.md). Choices made later are in the plan, for [M2.4](M2-PLAN.md#choices-made-in-m24) and [M2.5](M2-PLAN.md#choices-made-in-m25).
 
 ## 4. Architecture and public contracts
 - Four packages with the boundaries of ADR 0002. Core imports neither NestJS nor Prisma.
@@ -58,13 +58,13 @@ Specifications are in [`specs/`](../../specs/README.md), acceptance criteria in 
 One [migration](../../packages/identity-prisma/prisma/migrations/20270101000000_registration/migration.sql) creates 12 tables and the gate, without triggers or routines. Tested: an empty database, a repeated and a simultaneous run, a changed file, a failed run, wrong rights, and that product tables stay untouched. There is no earlier version to upgrade from.
 
 ## 6. Tests
-On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section 7:
+On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for commit `7f93d2c`:
 
 | Command | Result |
 |---|---|
 | `pnpm typecheck`, `pnpm lint` | Pass |
 | `pnpm test` | 641 passed |
-| `pnpm test:database` | 313 passed |
+| `pnpm test:database` | 315 passed |
 | `pnpm test:packed` | 2 passed |
 | `verify-clean.sh` (clean checkout, SP-001) | 48 passed |
 | `pnpm audit` | No known vulnerabilities |
@@ -92,14 +92,18 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 | Wrong code | 0.52 | 0.51 | 0.53 |
 
 - **Meaning:** with 100 answers, values from about 0.42 to 0.58 are normal chance. So no difference is visible here. A much longer measurement could still find a smaller one.
-- **Limit:** work that takes longer than the minimum is not hidden. That can happen under load, on a slow server, or when many passwords wait for a hash. The Host can raise the time.
+- **Limit:** work that takes longer than the minimum is not hidden. **One client can cause that** for registrations: it fills the queue for password hashes (8 waiting) and then registers the address it wants to test.
+  - The reviewer showed it with the minimum of 100 ms: separation 0.18 behind a full queue.
+  - With the default of 500 ms it is hidden on a fast server like the Apple M4, by calculation. On a server with about 125 ms per hash, answers take longer than 500 ms. A simulation gave 0.40 with 50 answers, which is no clear result.
+  - Each attempt costs the client its limit of 10 registrations in 15 minutes.
+  - The [README](../../packages/identity-nestjs/README.md) tells Hosts how to choose the value.
 - **Corrected:** the first table for "register again" came from unequal preparation in the measurement, so it is left out above.
 - **Not measured:** a network, load, another machine.
 
 ## 7. CI and tested revision
-The [first run](https://github.com/kernovale/identity-module/actions/runs/53174111280) was on `e148933`: `quality`, `compatibility` and `spikes` passed, `database` failed. The tests used more than the 100 connections that PostgreSQL allows by default; the local database allowed 400. The tests now close their pools and use about 65, and the product code did not change. Later runs are in [PR 5](https://github.com/kernovale/identity-module/pull/5).
+The [first run](https://github.com/kernovale/identity-module/actions/runs/53174111280) was on `e148933`: `quality`, `compatibility` and `spikes` passed, `database` failed. The tests used more than the 100 connections that PostgreSQL allows by default; the local database allowed 400. The tests now close their pools and used at most 65 in samples every 0.3 seconds. That fix changed no product code. Later runs are in [PR 5](https://github.com/kernovale/identity-module/pull/5).
 
-The `database` job now also runs the packed Host; no existing check was removed. Local results above are for the last code commit, `27bff4f`. Only the timing table was measured earlier, at `8975ccd`.
+The `database` job now also runs the packed Host; no existing check was removed. Local results are for the commit named in [section 6](#6-tests). The timing was measured at `8975ccd` (before) and `0eebe1e` (with the minimum time).
 
 ## 8. Independent reviews
 Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) and the [SP-008 report](../technical-spikes/SP-008.md#independent-review).
@@ -111,11 +115,11 @@ Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) a
 | Persistence | `449584a` | **2 P1**, 2 P2, 10 P3 | Corrected except one P3 without effect |
 | Cryptography, worker, mail | `85b39a0` | No P0 or P1, 1 P2, 9 P3 | Corrected except two tests of low impact |
 | HTTP, example | `cb0d821` | No P0 or P1, 2 P2, 15 P3 | Corrected except a few tests of low impact |
-| All of M2, by a new reviewer | `43b67a5`, fixes `feaffcd` | No P0 or P1, 1 P2, 6 P3 | Corrected, see below |
+| All of M2, by a new reviewer | `43b67a5`, `feaffcd`, `0eebe1e` | No P0 or P1, 1 P2, 10 P3 | Corrected, see below |
 
 The final review found that API and worker accepted an unencrypted connection to a remote database without a warning. Now `sslmode` is required there, by the same rule as for `identity-migrate`. The three P3 were a missing test for start errors, no mention of `defaultRole` for Hosts, and a rare chance failure of the leak search.
 
-The same reviewer checked these fixes and closed all four. Three more P3 came up: `NODE_TLS_REJECT_UNAUTHORIZED=0` switched off the certificate check for PostgreSQL, a malformed URL could avoid the new rule, and this report named an old commit. They are corrected in `27bff4f` and in this file. **No reviewer has seen these last corrections**; tests cover the first two.
+The same reviewer checked these fixes and closed all four. Three more P3 came up: `NODE_TLS_REJECT_UNAUTHORIZED=0` switched off the certificate check for PostgreSQL, a malformed URL could avoid the new rule, and this report named an old commit. They are corrected in `27bff4f` and in this file. A third round checked them together with the minimum answer time, at `0eebe1e`: no P0 to P2 and four P3, about the hash queue (see [Timing](#timing)), outdated lines in this report and in the plan, and an unclear error for some local TLS settings. They are corrected. **No reviewer has seen these last corrections**; a test covers the one in code.
 
 Implementer and reviewers share a model family, so they can share blind spots.
 

@@ -104,7 +104,7 @@ One of them changes an accepted rule: the API starts without mail settings. The 
 | Risk | Response |
 |---|---|
 | A stranger's password is activated (pre-hijacking) | Confirmation needs the original password or a new one. Own test group, own reviewer |
-| Responses or timing reveal accounts | Hash on every registration, equal writes on resend, same answer. Timing of register, resend and confirm is measured and reported, not claimed equal |
+| Responses or timing reveal accounts | Hash on every registration, equal writes on resend, same answer. Register, resend and confirm take a minimum time ([A9](M2-CHECKPOINT-A.md#a9-decisions-after-the-first-m2-report)). Timing is measured and reported, not claimed equal |
 | Hashing used to exhaust the server | Limits first, then a bounded queue |
 | Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)) |
 | Duplicate emails | Accepted and documented |
