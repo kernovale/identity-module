@@ -1,5 +1,6 @@
 // The reference application as a Host runs it: two processes from the built files, settings only from the environment.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
+import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
@@ -23,7 +24,7 @@ async function environment(): Promise<Record<string, string>> {
   return {
     ...Object.fromEntries(stdout.trim().split("\n").map((line) => { const [, name = "", value = ""] = /^(\w+)='(.+)'$/.exec(line) ?? []; return [name, value]; })),
     IDENTITY_DATABASE_URL: db.url("runtime"), IDENTITY_CONFIRMATION_PAGE: "http://localhost:3001/verify", IDENTITY_PRODUCT_WORDS: "Kernovale", IDENTITY_TRUSTED_PROXIES: "none",
-    HOST: "127.0.0.1", PORT: "0", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_SECURITY: "NONE", MAIL_FROM_NAME: "Kernovale", MAIL_FROM_ADDRESS: "no-reply@kernovale.test",
+    WEB_ORIGIN: "http://localhost:3001", HOST: "127.0.0.1", PORT: "0", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtp.port), SMTP_SECURITY: "NONE", MAIL_FROM_NAME: "Kernovale", MAIL_FROM_ADDRESS: "no-reply@kernovale.test",
   };
 }
 function run(name: string, env: Record<string, string>) {
@@ -48,6 +49,9 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   expect((await worker.event("WORKER_STARTED"))["fingerprint"]).toBe(started["workerFingerprint"]);
   const port = Number(started["port"]);
   expect(await send(port, "/health", { method: "GET" })).toMatchObject({ status: 200, json: { status: "ok" } });
+  const preflight = await send(port, REGISTER, { method: "OPTIONS", headers: { origin: "http://localhost:3001", "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
+  expect(preflight).toMatchObject({ status: 204, headers: { "access-control-allow-origin": "http://localhost:3001", "access-control-allow-headers": "content-type" } });
+  expect(preflight.headers["x-powered-by"]).toBeUndefined();
   expect((await post(port, REGISTER, { email: EMAIL, password: PASSWORD })).status).toBe(202);
   await expect.poll(() => smtp.mails.length, { timeout: 15_000 }).toBe(1);
   const proofToken = new URL(/http:\S+/.exec(readMail(at(smtp.mails, 0).data).text)?.[0] ?? "").hash.slice("#proof=".length);
@@ -57,6 +61,16 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   for (const { child } of [api, worker]) child.kill("SIGTERM");
   expect(await Promise.all([api.ended, worker.ended])).toEqual([0, 0]);
   for (const { output } of [api, worker]) for (const secret of [EMAIL, PASSWORD, proofToken, env["IDENTITY_DATABASE_URL"] ?? "", env["IDENTITY_OUTBOX_KEYS"] ?? ""]) expect(output.text).not.toContain(secret);
+});
+
+it("stops although a client sent only half a request", async () => {
+  const api = run("api", await environment());
+  const socket = connect(Number((await api.event("API_STARTED"))["port"]), "127.0.0.1").on("error", () => undefined);
+  socket.write(`POST ${REGISTER} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{`);
+  await new Promise((done) => setTimeout(done, 200));
+  api.child.kill("SIGTERM");
+  expect(await api.ended).toBe(0);
+  expect(api.output.text).toContain("API_STOPPED");
 });
 
 it.each([

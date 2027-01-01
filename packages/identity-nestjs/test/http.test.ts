@@ -1,5 +1,8 @@
-import { IncomingMessage } from "node:http";
+import { once } from "node:events";
+import { createServer, IncomingMessage, request, type RequestListener, type Server, type ServerResponse } from "node:http";
 import { connect, Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Body, Controller, ForbiddenException, Get, HttpException, Inject, Module, Post, UnauthorizedException, VersioningType, type CanActivate, type INestApplication } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { IdentityUnavailableError, type IdentityModule } from "@kernovale/identity-core";
@@ -123,6 +126,33 @@ describe("failures", () => {
   });
 });
 
+describe("mistakes of the Host do not end the process", () => {
+  // Vitest fails the run on an unhandled rejection.
+  it("middleware that answers and still goes on", async () => {
+    const { identity, register } = fakeIdentity();
+    const { port } = await start(identity, { before: (app) => { app.use((_: unknown, response: ServerResponse, next: () => void) => { response.end("done"); next(); }); } });
+    expect((await post(port, REGISTER, { email: EMAIL, password: PASSWORD })).text).toBe("done");
+    expect(register).not.toHaveBeenCalled();
+  });
+  it.each([["throws", () => { throw new Error("observer"); }], ["rejects", () => Promise.reject(new Error("observer"))]])("an observer that %s, before and in the controllers", async (_, observe) => {
+    const { identity, register } = fakeIdentity();
+    register.mockRejectedValue(new Error("x"));
+    for (const before of [addParser, undefined]) {
+      const { port } = await start(identity, { observe, ...(before && { before }) });
+      expect((await post(port, REGISTER, { email: EMAIL, password: PASSWORD })).json).toEqual(INTERNAL);
+    }
+  });
+  it("names the code of a database error, and nothing that only looks like one", async () => {
+    const { identity, register } = fakeIdentity();
+    const { port, events } = await start(identity);
+    for (const code of ["23514", "ERR_INVALID_ARG_TYPE", "123456", SECRET, 5]) {
+      register.mockRejectedValueOnce(Object.assign(new Error(SECRET), { code }));
+      await post(port, REGISTER, { email: EMAIL, password: PASSWORD });
+    }
+    expect(events.map((event) => "errorCode" in event && event.errorCode)).toEqual(["23514", "ERR_INVALID_ARG_TYPE", false, false, false]);
+  });
+});
+
 describe("bodies", () => {
   const refused: [string, string, unknown, [string, string][]][] = [
     ["text that is no JSON", REGISTER, `{"password":"${SECRET}"`, [["body", "MALFORMED"]]],
@@ -159,6 +189,12 @@ describe("bodies", () => {
     const { port } = await start(fakeIdentity({ verification: { mode: "OTP" } }).identity);
     expect((await post(port, CONFIRM, { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", password: PASSWORD })).json).toEqual(invalid(["email", "REQUIRED"], ["code", "REQUIRED"]));
   });
+  it("leaves a proof of the wrong mode to Core", async () => {
+    const { identity, confirm } = fakeIdentity({ verification: { mode: "OTP" } });
+    const { port } = await start(identity);
+    await post(port, CONFIRM, { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", proofToken: "p", password: PASSWORD });
+    expect(confirm.mock.calls[0]?.[0]).toMatchObject({ proofToken: "p" });
+  });
   it("refuses bytes that are not UTF-8 instead of changing a password", async () => {
     const { identity, register } = fakeIdentity();
     const { port } = await start(identity);
@@ -193,7 +229,7 @@ describe("bodies", () => {
       expect((await post(port, REGISTER, body)).status).toBe(202);
       expect(register.mock.calls[0]?.[0].password).toHaveLength(2048);
     });
-    it.each([[16_384, 202], [16_385, 413], [2_000_000, 413]])("%i bytes: %i, with and without an announced length", async (length, status) => {
+    it.each([[16_384, 202], [16_385, 413], [500_000, 413]])("%i bytes: %i, with and without an announced length", async (length, status) => {
       const { identity, register } = fakeIdentity();
       const { port, events } = await start(identity);
       const text = json(length);
@@ -207,6 +243,30 @@ describe("bodies", () => {
       expect(register).toHaveBeenCalledTimes(status === 413 ? 0 : 2);
       expect(events).toEqual([]);
     });
+  });
+  it.each([["413", REGISTER, "application/json"], ["415", REGISTER, "text/plain"], ["404", `${BASE}/x`, "application/json"]])("ends the connection of a client that goes on sending after a %s", async (status, path, type) => {
+    const { port } = await start(fakeIdentity().identity);
+    const socket = connect(port, "127.0.0.1");
+    let answer = "";
+    socket.on("data", (data) => { answer += data.toString(); }).on("error", () => undefined);
+    const closed = new Promise((done) => socket.on("close", done));
+    socket.write(`POST ${path} HTTP/1.1\r\nHost: x\r\nContent-Type: ${type}\r\nContent-Length: 1000000000\r\n\r\n${"x".repeat(20_000)}`);
+    await expect.poll(() => answer).toContain(`HTTP/1.1 ${status}`);
+    const sending = setInterval(() => { socket.write("x".repeat(200_000)); }, 5);
+    await closed;
+    clearInterval(sending);
+    expect(socket.bytesWritten).toBeLessThan(20_000_000);
+  });
+  it("drops a request without a client address", async () => {
+    const { identity, register } = fakeIdentity();
+    const { app } = await start(identity);
+    const path = join(tmpdir(), `identity-${String(process.pid)}.sock`);
+    const server = createServer((app.getHttpServer() as Server).listeners("request")[0] as RequestListener).listen(path);
+    try {
+      await once(server, "listening");
+      await expect(new Promise((done, fail) => { request({ socketPath: path, path: REGISTER, method: "POST" }, done).on("error", fail).end("{}"); })).rejects.toMatchObject({ code: "ECONNRESET" });
+      expect(register).not.toHaveBeenCalled();
+    } finally { server.close(); }
   });
   it("a client that leaves while it sends is no error", async () => {
     const { identity, register } = fakeIdentity();
@@ -291,6 +351,14 @@ describe("inside a Host application", () => {
     const answer = await post(port, REGISTER, {}, { origin: "https://app.example.test" });
     expect(answer).toMatchObject({ status: 400, headers: { "access-control-allow-origin": "https://app.example.test" } });
   });
+  it("loads in an application context, which serves nothing", async () => {
+    const { identity } = fakeIdentity();
+    class Command {}
+    Module({ imports: [IdentityNestModule.register({ identity, observe: vi.fn() })] })(Command);
+    const context = await NestFactory.createApplicationContext(Command, { logger: false, abortOnError: false });
+    expect(context.get(IDENTITY)).toBe(identity);
+    await context.close();
+  });
   it("offers the facade to the product", async () => {
     const { identity } = fakeIdentity();
     let injected: unknown;
@@ -347,6 +415,12 @@ describe("guards of the Host", () => {
     Public()(Product.prototype, "open", Object.getOwnPropertyDescriptor(Product.prototype, "open") as PropertyDescriptor);
     const { port } = await start(fakeIdentity().identity, { host: { controllers: [Product], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] } });
     expect(await send(port, "/product/open", { method: "GET" })).toMatchObject({ status: 200, text: "open" });
+    class Open { any() { return "open"; } }
+    Controller("open")(Open);
+    Public()(Open);
+    Get()(Open.prototype, "any", Object.getOwnPropertyDescriptor(Open.prototype, "any") as PropertyDescriptor);
+    const second = await start(fakeIdentity().identity, { host: { controllers: [Open], providers: [{ provide: APP_GUARD, useClass: AccessGuard }] } });
+    expect((await send(second.port, "/open", { method: "GET" })).status).toBe(200);
     expect((await send(port, "/product/forgotten", { method: "GET" })).status).toBe(403);
     expect((await post(port, REGISTER, { email: EMAIL, password: PASSWORD })).status).toBe(202);
   });

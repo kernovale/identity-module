@@ -5,7 +5,7 @@ import { Module, type INestApplication, type ModuleMetadata } from "@nestjs/comm
 import { NestFactory } from "@nestjs/core";
 import { checkConfiguration, type IdentityConfigurationInput, type IdentityModule } from "@kernovale/identity-core";
 import { vi } from "vitest";
-import { IdentityNestModule, useIdentityHttp, type IdentityHttpEvent } from "../src/index.js";
+import { IdentityNestModule, useIdentityHttp, type IdentityHttpEvent, type IdentityHttpOptions } from "../src/index.js";
 
 export const BASE = "/api/v1/identity";
 export const REGISTER = `${BASE}/auth/register`;
@@ -48,12 +48,13 @@ export interface Options {
   readonly before?: (app: INestApplication) => void;
   readonly after?: (app: INestApplication) => void;
   readonly install?: boolean;
+  readonly observe?: IdentityHttpOptions["observe"];
 }
 export const running: INestApplication[] = [];
-export async function start(identity: IdentityModule, { path, host = {}, before, after, install = true }: Options = {}) {
+export async function start(identity: IdentityModule, { path, host = {}, before, after, install = true, observe }: Options = {}) {
   const events: IdentityHttpEvent[] = [];
   class Host {}
-  Module({ ...host, imports: [IdentityNestModule.register({ identity, observe: (event) => { events.push(event); }, ...(path !== undefined && { path }) }), ...host.imports ?? []] })(Host);
+  Module({ ...host, imports: [IdentityNestModule.register({ identity, observe: observe ?? ((event) => { events.push(event); }), ...(path !== undefined && { path }) }), ...host.imports ?? []] })(Host);
   const app = await NestFactory.create(Host, { logger: false, abortOnError: false });
   running.push(app);
   before?.(app);

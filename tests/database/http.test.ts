@@ -162,22 +162,26 @@ describe("passwords at the boundary", () => {
 });
 
 describe("limits", () => {
-  it("count per client behind the proxy, before the password is hashed", async () => {
+  it("count per client behind the proxy", async () => {
     const { register, resend } = await open({ ...LINK, limits: { registrationsPerIpPer15Minutes: 2, resendsPerIpPer15Minutes: 1 } });
     const from = (ip: string) => register(`${Math.random().toString(36).slice(2)}@example.test`, PASSWORD, ip);
     expect([(await from("203.0.113.1")).status, (await from("203.0.113.1")).status]).toEqual([202, 202]);
-    const before = performance.now();
     const refused = await from("203.0.113.1");
-    const took = performance.now() - before;
     expect(code(refused)).toEqual([429, "RATE_LIMIT_EXCEEDED"]);
     expect(Number(refused.headers["retry-after"])).toBeGreaterThan(0);
     expect(Number(refused.headers["retry-after"])).toBeLessThanOrEqual(900);
-    expect(took).toBeLessThan(1000);
     // An address that the client adds itself changes nothing.
     expect((await from("9.9.9.9, 203.0.113.1")).status).toBe(429);
     expect((await from("203.0.113.2")).status).toBe(202);
     expect([(await resend("a@example.test", "203.0.113.1")).status, (await resend("b@example.test", "203.0.113.1")).status]).toEqual([202, 429]);
     expect(await db.query("SELECT count(*)::integer AS n FROM identity.accounts")).toEqual([{ n: 3 }]);
+  });
+  it("a refused client does not take a place in the queue for hashing", async () => {
+    const { register } = await open({ ...LINK, hashing: { concurrency: 1, queueLength: 0 }, limits: { registrationsPerIpPer15Minutes: 1 } });
+    expect((await register("first@example.test", PASSWORD, "203.0.113.1")).status).toBe(202);
+    // If both were hashed, there would be no place for one of them, and it would get 503.
+    const both = await Promise.all([register("second@example.test", PASSWORD, "203.0.113.2"), register("third@example.test", PASSWORD, "203.0.113.1")]);
+    expect(both.map(({ status }) => status)).toEqual([202, 429]);
   });
   it("the limit of a recipient shows nowhere", async () => {
     const { register, resend } = await open(LINK);

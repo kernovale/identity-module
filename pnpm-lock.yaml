@@ -254,11 +254,10 @@ importers:
   packages/identity-core: {}
 
   packages/identity-nestjs:
-    dependencies:
+    devDependencies:
       '@kernovale/identity-core':
         specifier: workspace:*
         version: link:../identity-core
-    devDependencies:
       '@nestjs/common':
         specifier: 12.8.0
         version: 12.8.0(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@7.2.0)
@@ -280,22 +279,19 @@ importers:
 
   packages/identity-node:
     dependencies:
-      '@kernovale/identity-core':
-        specifier: workspace:*
-        version: link:../identity-core
       nodemailer:
         specifier: 11.4.1
         version: 11.4.1
     devDependencies:
+      '@kernovale/identity-core':
+        specifier: workspace:*
+        version: link:../identity-core
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
 
   packages/identity-prisma:
     dependencies:
-      '@kernovale/identity-core':
-        specifier: workspace:*
-        version: link:../identity-core
       '@prisma/adapter-pg':
         specifier: 7.10.1
         version: 7.10.1
@@ -306,6 +302,9 @@ importers:
         specifier: 8.23.1
         version: 8.23.1
     devDependencies:
+      '@kernovale/identity-core':
+        specifier: workspace:*
+        version: link:../identity-core
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5

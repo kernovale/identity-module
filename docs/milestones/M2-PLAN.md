@@ -97,6 +97,7 @@ One of them changes an accepted rule and **needs the maintainer's confirmation**
 | Every request gets its own trace ID. One from the client is ignored | A client could reuse an ID to confuse an investigation |
 | Unknown paths and methods answer 404, not 405 | The error catalog has no 405 |
 | `ajv` 8.21.0 and `yaml` 2.9.1 as development dependencies of the repository | The contract tests compare real answers with the OpenAPI file. No package ships them |
+| `identity-core` is a peer dependency of the three adapters | With two copies, Core and adapters do not recognise each other's errors: 503 became 500 |
 | A database that takes no connections (SQLSTATE 55000) is an outage | Found by the HTTP tests: it gave 500 instead of 503 |
 
 ## Risks

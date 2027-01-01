@@ -29,17 +29,18 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kernovale/identity-core": "workspace:*",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "pg": "8.23.1"
   },
   "devDependencies": {
+    "@kernovale/identity-core": "workspace:*",
     "@types/node": "24.19.5",
     "@types/pg": "8.23.1",
     "prisma": "7.10.1"
   },
   "peerDependencies": {
+    "@kernovale/identity-core": "workspace:*",
     "prisma": "7.10.1"
   },
   "peerDependenciesMeta": {

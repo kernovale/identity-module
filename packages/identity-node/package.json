@@ -23,13 +23,14 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kernovale/identity-core": "workspace:*",
     "nodemailer": "11.4.1"
   },
   "devDependencies": {
+    "@kernovale/identity-core": "workspace:*",
     "@types/node": "24.19.5"
   },
   "peerDependencies": {
+    "@kernovale/identity-core": "workspace:*",
     "@types/node": ">=24.7.0"
   },
   "peerDependenciesMeta": {

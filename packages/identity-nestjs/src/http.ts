@@ -11,6 +11,8 @@ import { createClientAddress } from "./proxies.js";
 const ROUTES: readonly string[] = ["/auth/register", "/auth/email-verification/resend", "/auth/email-verification/confirm"];
 /** The longest valid request needs about 14 KiB: 2,048 characters of password and 254 of address, each escaped as 6 bytes. */
 const BODY_LIMIT = 16_384;
+/** What a client may still send after a refusal. Ending at once could lose the answer. */
+const REST_LIMIT = 1_048_576;
 const JSON_TYPE = /^application\/json[ \t]*(?:;[ \t]*charset=(?:utf-8|"utf-8")[ \t]*)?$/i;
 
 type Incoming = IncomingMessage & { body?: unknown };
@@ -56,13 +58,17 @@ export class IdentityHttp implements OnApplicationBootstrap {
   install(app: INestApplication): void {
     if (this.#installed) throw new Error("useIdentityHttp was already called");
     this.#installed = true;
-    app.use(this.#path, (request: Incoming, response: ServerResponse, next: () => void) => { void this.#receive(request, response, next); });
+    app.use(this.#path, (request: Incoming, response: ServerResponse, next: () => void) => {
+      this.#receive(request, response).then((accepted) => { if (accepted) next(); }).catch(next);
+    });
   }
 
   /** Refuses the start instead of serving routes without the checks below. */
   onApplicationBootstrap(): void {
+    const adapter = this.#host.httpAdapter as HttpAdapterHost["httpAdapter"] | undefined;
+    // An application context for a command or a worker serves nothing.
+    if (!adapter) return;
     if (!this.#installed) throw new Error("call useIdentityHttp(app) before the application starts");
-    const adapter = this.#host.httpAdapter;
     const { router } = adapter.getInstance<{ router?: { stack?: readonly { route?: { path?: unknown } }[] } }>();
     const served = new Set(router?.stack?.map(({ route }) => route?.path));
     if (adapter.getType() !== "express" || !ROUTES.every((route) => served.has(this.#path + route))) {
@@ -70,13 +76,16 @@ export class IdentityHttp implements OnApplicationBootstrap {
     }
   }
 
-  async #receive(request: Incoming, response: ServerResponse, next: () => void): Promise<void> {
+  /** True when the controllers may go on. */
+  async #receive(request: Incoming, response: ServerResponse): Promise<boolean> {
+    // Something of the Host answered already and still went on.
+    if (response.headersSent) return false;
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     try {
       const address = this.#clientAddress(request);
       // Undefined when the client is gone already, or on a Unix socket, which has no address to count.
-      if (address === undefined) { response.destroy(); return; }
+      if (address === undefined) { response.destroy(); return false; }
       setContext(request, address);
       if (request.method !== "POST" || !ROUTES.includes((request.url ?? "").replace(/\?.*$/s, ""))) throw new Refusal("RESOURCE_NOT_FOUND");
       if (!JSON_TYPE.test(request.headers["content-type"] ?? "") || (request.headers["content-encoding"] ?? "identity") !== "identity") {
@@ -90,11 +99,13 @@ export class IdentityHttp implements OnApplicationBootstrap {
       request.body = parse(body);
     } catch (error) {
       // The client went away while it was sending.
-      if (!request.complete && request.destroyed) return;
+      if (!request.complete && request.destroyed) return false;
       answerProblem(error, request, response, this.#options.observe);
-      return;
+      let rest = 0;
+      request.on("data", (chunk: Buffer) => { rest += chunk.length; if (rest > REST_LIMIT) request.destroy(); });
+      return false;
     }
-    next();
+    return true;
   }
 }
 

@@ -23,6 +23,7 @@ describe("the address that the limits count", () => {
     ["an empty header", PROXIES, "10.1.1.1", "", "10.1.1.1"],
     ["garbage from the proxy", PROXIES, "10.1.1.1", "203.0.113.9, unknown", "10.1.1.1"],
     ["garbage behind a second proxy", PROXIES, "10.1.1.1", "203.0.113.9, unknown, 10.2.2.2", "10.2.2.2"],
+    ["a zone in the header", PROXIES, "10.1.1.1", "fe80::1%en0", "10.1.1.1"],
     ["IPv6", PROXIES, "2001:db8:1::5", "2001:db8:ffff::9", "2001:db8:ffff::9"],
     ["IPv4 written as IPv6", PROXIES, "::ffff:10.1.1.1", "203.0.113.9", "203.0.113.9"],
     ["an untrusted IPv4 written as IPv6", PROXIES, "::ffff:198.51.100.1", "203.0.113.9", "::ffff:198.51.100.1"],

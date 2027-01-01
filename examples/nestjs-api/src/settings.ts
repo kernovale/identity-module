@@ -4,7 +4,7 @@ import process from "node:process";
 import { IdentityConfigurationError, type IdentityConfigurationInput } from "@kernovale/identity-core";
 import type { KeyDefinition, SmtpOptions } from "@kernovale/identity-node";
 
-const optional = (name: string): string | undefined => process.env[name] || undefined;
+export const optional = (name: string): string | undefined => process.env[name] || undefined;
 export function required(name: string): string {
   const value = optional(name);
   if (value === undefined) throw new IdentityConfigurationError([{ path: name, reason: "MISSING" }]);

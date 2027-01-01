@@ -38,8 +38,10 @@ function toRefusal(error: unknown, traceId: string): { readonly refusal: Refusal
   const code = error instanceof HttpException ? FROM_HOST[error.getStatus()] : undefined;
   if (code === "IDENTITY_UNAVAILABLE") return { refusal: new Refusal(code), event: { code, traceId, reason: "HOST" } };
   if (code) return { refusal: new Refusal(code) };
-  const known = error instanceof Error ? error : undefined;
-  return { refusal: new Refusal("INTERNAL_ERROR"), event: { code: "INTERNAL_ERROR", traceId, error: known?.name ?? typeof error,
+  const known: (Error & { readonly code?: unknown }) | undefined = error instanceof Error ? error : undefined;
+  // Only the form of a SQLSTATE or a Node.js code, because anything can be in this field.
+  const errorCode = typeof known?.code === "string" && /^(?:[0-9A-Z]{5}|E[A-Z_]{3,60})$/.test(known.code) ? known.code : undefined;
+  return { refusal: new Refusal("INTERNAL_ERROR"), event: { code: "INTERNAL_ERROR", traceId, error: known?.name ?? typeof error, ...(errorCode !== undefined && { errorCode }),
     frames: (known?.stack ?? "").split("\n").map((line) => line.trim()).filter((line) => /^at .+:\d+:\d+\)?$/.test(line)) } };
 }
 
@@ -55,7 +57,8 @@ export function answerProblem(error: unknown, request: IncomingMessage, response
     response.setHeader("Content-Type", "application/problem+json");
     response.end(JSON.stringify({ type: `urn:kernovale:identity:error:${code.toLowerCase().replaceAll("_", "-")}`, title, status, code, traceId, ...(details.errors && { errors: details.errors }) }));
   }
-  if (event) observe(event);
+  // A failing observer must not take the process down.
+  if (event) void Promise.resolve().then(() => observe(event)).catch(() => undefined);
 }
 
 @Catch()
