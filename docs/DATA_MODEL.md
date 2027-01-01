@@ -133,7 +133,7 @@ Security events and outbox links in diagram are logical, not required cascading 
 | 16 | permissions | permission_id PK, code UNIQUE immutable, status ACTIVE/RETIRED, description; catalog deployed from code; no arbitrary UI creation. |
 | 17 | account_roles | account_id + role_id composite PK/FKs, assigned_at, assigning actor metadata as appropriate; hard remove relation with audit. |
 | 18 | role_permissions | role_id + permission_id composite PK/FKs, timestamps; hard remove relation with audit. |
-| 19 | authentication_lockouts | account_id FK + category PASSWORD/MFA as composite key (or equivalent); failure count/window/level, locked_until, last_failure_at, updated_at. Atomic admission, blocked attempts do not extend. |
+| 19 | authentication_lockouts | account_id FK + category PASSWORD/MFA as composite key (or equivalent); recent failure times (sliding window), level, locked_until, last_failure_at, updated_at. Atomic admission, blocked attempts do not extend. |
 | 20 | rate_limit_buckets | scope + keyed pseudonymous identifier + window/bucket key; count, window_start/end, expiry; atomic UPSERT/conditional count, distributed across replicas; never raw low-entropy identifiers where avoidable. |
 | 21 | security_events | event_id PK, event_type, occurred_at, outcome, actor/subject/session references where appropriate, trace_id, sanitized structured metadata. No secret or raw body. Avoid cascading FKs; allow controlled privacy retention. |
 | 22 | outbox_messages | message_id PK, type, correlation/event id optional, encrypted payload/key_id/nonce/tag, creation/expiry, status, attempt count, next_attempt_at, lease_until, claim token, completed_at, sanitized last_error. At-least-once; fencing on completion, no SMTP in transaction. |
@@ -155,7 +155,7 @@ Lock ordering and exact isolation verified with real concurrent connections, inc
 - Lookup indices: accounts status/creation, claim PK and owner/type, OIDC state and expiry, challenge/grant digest + expiry, session account/status/deadlines, refresh token digest and family chain, role assignments both directions, events time/type/subject, outbox status/next attempt/lease, expired security rows. Partial unique predicates only on stable persisted flags.
 - Expired temporary proofs cleaned after 24h; pending accounts expiry 24h (security validity enforced before cleanup); verified email change reservation expiry 72h; terminated sessions and refresh history retained for 30d after family terminal; security audit 90d, operational logs 30d, outbox metadata 7d after terminal. Clean encrypted payload immediately when unnecessary; honor privacy and legal requirements through host policy.
 - Trusted host hard purge only, not public API. Soft deletion revokes sessions, releases claims, removes credentials/role edges, preserves permitted tombstone/audit until controlled purge. No restore of deleted account, no business-data cascade.
-- Scheduled cleanup runs in batches with deterministic lock order; security expires even if worker is delayed.
+- Scheduled cleanup is a Host job with its own maintenance role, not the API or worker. It records each run so that the Host can alert on missed ones, and runs in batches with deterministic lock order; security expires even if worker is delayed.
 
 ## Verification
 SP-002 must establish separate Prisma migration history (including shadow and upgrade paths); SP-003 validates constraints/locks and transactional outcome persistence. No generated SQL or production DDL is included. See [spikes](technical-spikes/README.md).

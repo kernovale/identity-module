@@ -1,29 +1,31 @@
 # ASVS 5.0.0 Applicability Map
-**Status:** proposed mapping for all level 1 and level 2 controls, pending maintainer review. This is not a conformance claim.
+**Status:** proposed mapping for all level 1 and level 2 controls, pending maintainer review except the gaps, which are decided. This is not a conformance claim.
 
 Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0/docs_en). Descriptions are not copied; the notes are our own words. Read a control's text there before testing it.
 
 253 controls: 133 Module, 29 Shared, 29 Host, 62 not applicable.
 
 - **Module:** the identity packages must meet it. **Shared:** module and Host each own a part. **Host:** the embedding product must meet it, and M8 checks that the integration guide says so.
-- **Result:** `Pending` means no reviewed implementation exists. Spike references are evidence that a design works, not that the product meets the control. `Gap` means an approved requirement or draft does not meet the control as written.
+- **Result:** `Pending` means no reviewed implementation exists. Spike references are evidence that a design works, not that the product meets the control. `Gap` means an approved requirement or draft does not meet the control as written. `Deviation` means the maintainer accepted that difference.
 
-## Gaps that need a decision
-| Gap | Controls | Conflict | Recommendation |
+## Gap decisions
+Decided by the maintainer on 2027-01-01. "Conflict" describes the state before the decision.
+
+| Gap | Controls | Conflict | Decision |
 |---|---|---|---|
-| G1 | V6.3.3 | Level 2 requires MFA, or two combined factors, to access the application. MFA-001 makes it a policy with an optional mode | Keep the policy. State that a Host claiming level 2 must set `REQUIRED` |
-| G2 | V6.5.5 | A TOTP may live 30 seconds at most. MFA-001 accepts one step either side, so up to about 90 seconds. Single use is still enforced | Accept and document the deviation, or drop the window. Decide before SP-007 |
-| G3 | V3.3.1, V3.3.3 | Cookies need a `__Host-` name. The OpenAPI draft uses `identity_bff`, `identity_refresh` and `identity_workflow` | Rename with `__Host-` before the contract freeze |
-| G4 | V11.2.3 | 128-bit strength needs RSA 3072. The specification sets no key size | Require RSA 3072 or larger |
-| G5 | V6.2.8 | Passwords must be verified unmodified. PWD-001 normalizes to NFC | Keep NFC, which avoids lockouts between keyboards, and document the deviation |
-| G6 | V6.1.2, V6.2.4, V6.2.11, V6.2.12 | Common, breached and context-specific lists are needed. Only the mechanism exists | Choose the data source, licence and update process before M2 |
-| G7 | V7.1.2 | The number of parallel sessions must be documented | State "unlimited, visible and revocable", or set a limit |
-| G8 | V15.1.1, V15.1.2, V15.2.1 | No remediation time frames or SBOM | Set time frames in M2; produce the SBOM in the release workflow |
-| G9 | V16.3.2, V16.3.3 | Failed authorization and attempts to bypass controls must be logged. The candidate event list has no event for denial, rate limits, CSRF or grant mismatch | Add these event types before the taxonomy freezes |
-| G10 | V6.2.3 | Changing a password must require the current one. Reauthentication with Google also grants the change | Require password reauthentication when the account has a password |
-| G11 | V6.1.1 | Documentation must explain how malicious lockout is prevented. An attacker can keep a known account locked | Decide in M3, for example by not blocking a known device or by relying on rate limits first |
-| G12 | V11.5.1 | Values that must not be guessable need 128 bits. The optional email code has six digits, which V6.5.4 allows | Document the deviation: five attempts and ten minutes |
-| G13 | V14.2.1 | No sensitive data in URLs. SEC-003 prefers the fragment only "where feasible" | Always put the proof in the fragment |
+| G1 | V6.3.3 | Level 2 requires MFA, or two combined factors, to access the application. MFA-001 makes it a policy with an optional mode | Three modes stay. The Host must choose one; only `REQUIRED` meets the control |
+| G2 | V6.5.5 | A TOTP may live 30 seconds at most. MFA-001 accepts one step either side, so up to about 90 seconds. Single use is still enforced | Accepted deviation: one step either side, single use |
+| G3 | V3.3.1, V3.3.3 | Cookies need a `__Host-` name. The OpenAPI draft uses `identity_bff`, `identity_refresh` and `identity_workflow` | Rename with `__Host-` in M3 |
+| G4 | V11.2.3 | 128-bit strength needs RSA 3072. The specification sets no key size | ES256 replaces RS256. SP-005 is repeated before M3 |
+| G5 | V6.2.8 | Passwords must be verified unmodified. PWD-001 normalizes to NFC | Accepted deviation: keep NFC |
+| G6 | V6.1.2, V6.2.4, V6.2.11, V6.2.12 | Common, breached and context-specific lists are needed. Only the mechanism exists | Built-in list of long common passwords, Host product words and the user's email. The Host can replace the list. V6.2.12 stays a gap without a larger breach source |
+| G7 | V7.1.2 | The number of parallel sessions must be documented | No limit; every session is visible and revocable |
+| G8 | V15.1.1, V15.1.2, V15.2.1 | No remediation time frames or SBOM | Critical 7 days, High 30, Medium 90. SBOM in the release workflow |
+| G9 | V16.3.2, V16.3.3 | Failed authorization and attempts to bypass controls must be logged. The candidate event list has no event for denial, rate limits, CSRF or grant mismatch | Add the events, with bounded volume |
+| G10 | V6.2.3 | Changing a password must require the current one. Reauthentication with Google also grants the change | The current password is required when the account has one |
+| G11 | V6.1.1 | Documentation must explain how malicious lockout is prevented. An attacker can keep a known account locked | Familiar devices get a separate failure count. Design and tests in M3 |
+| G12 | V11.5.1 | Values that must not be guessable need 128 bits. The optional email code has six digits, which V6.5.4 allows | Accepted deviation: five attempts, ten minutes |
+| G13 | V14.2.1 | No sensitive data in URLs. SEC-003 prefers the fragment only "where feasible" | The proof is always in the fragment |
 
 ## Controls
 | ID | Level | Applies to | Requirement | Note and planned evidence | Result |
@@ -68,9 +70,9 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V2.4.1 | 2 | Module | SEC-001 | Rate limits and KDF admission; SP-003, SP-004 | Pending |
 | V3.2.1 | 1 | Shared | SEC-004 | JSON API with nosniff; Host pages set their own headers | Pending |
 | V3.2.2 | 1 | Host | SEC-004 | Host renders display names as text | Pending |
-| V3.3.1 | 1 | Module | SEC-004 | GAP G3: draft cookie names lack the required prefix | Gap |
+| V3.3.1 | 1 | Module | SEC-004 | G3 decided, not implemented | Pending |
 | V3.3.2 | 2 | Module | SEC-004 | SameSite per cookie purpose; contract tests | Pending |
-| V3.3.3 | 2 | Module | SEC-004 | GAP G3: draft cookie names lack __Host- | Gap |
+| V3.3.3 | 2 | Module | SEC-004 | G3 decided, not implemented | Pending |
 | V3.3.4 | 2 | Module | SEC-004 | HttpOnly on every identity cookie | Pending |
 | V3.4.1 | 1 | Host | SEC-004 | Host ingress sets HSTS | Pending |
 | V3.4.2 | 1 | Shared | SEC-004 | Exact CORS allowlist; Host supplies origins | Pending |
@@ -104,24 +106,24 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V5.4.1 | 2 | N/A | – | No file upload or download | N/A |
 | V5.4.2 | 2 | N/A | – | No file upload or download | N/A |
 | V5.4.3 | 2 | N/A | – | No file upload or download | N/A |
-| V6.1.1 | 1 | Module | SEC-001 | GAP G11: malicious lockout of a known account is not addressed | Gap |
-| V6.1.2 | 2 | Module | PWD-001 | GAP G6: no context-specific word list is defined | Gap |
+| V6.1.1 | 1 | Module | SEC-001 | G11 decided, not implemented | Pending |
+| V6.1.2 | 2 | Module | PWD-001 | G6 decided, not implemented | Pending |
 | V6.1.3 | 2 | Module | AUTH-002 | Password, Google, recovery and reset paths are specified | Pending |
 | V6.2.1 | 1 | Module | PWD-001 | 15 characters; SP-004 boundaries | Pending |
 | V6.2.2 | 1 | Module | PWD-004 | Change password route | Pending |
-| V6.2.3 | 1 | Module | PWD-004 | GAP G10: a Google reauthentication can replace the current password | Gap |
-| V6.2.4 | 1 | Module | PWD-001 | GAP G6: blocklist mechanism only, no data set | Gap |
+| V6.2.3 | 1 | Module | PWD-004 | G10 decided, not implemented | Pending |
+| V6.2.4 | 1 | Module | PWD-001 | G6 decided, not implemented | Pending |
 | V6.2.5 | 1 | Module | PWD-001 | No composition rules; SP-004 | Pending |
 | V6.2.6 | 1 | Host | PWD-001 | Host form | Pending |
 | V6.2.7 | 1 | Host | PWD-001 | Host form | Pending |
-| V6.2.8 | 1 | Module | PWD-001 | GAP G5: NFC normalization is an approved modification | Gap |
+| V6.2.8 | 1 | Module | PWD-001 | Accepted deviation G5: NFC normalization is an approved modification | Deviation |
 | V6.2.9 | 2 | Module | PWD-001 | 128 characters; SP-004 | Pending |
 | V6.2.10 | 2 | Module | PWD-001 | No periodic expiry | Pending |
-| V6.2.11 | 2 | Module | PWD-001 | GAP G6: needs the list from 6.1.2 | Gap |
+| V6.2.11 | 2 | Module | PWD-001 | G6 decided, not implemented | Pending |
 | V6.2.12 | 2 | Module | PWD-001 | GAP G6: needs a breached-password source | Gap |
 | V6.3.1 | 1 | Module | PWD-002 | Lockout, budgets and KDF gate; SP-003, SP-004 | Pending |
 | V6.3.2 | 1 | Module | ADMIN-001 | No default accounts; trusted bootstrap | Pending |
-| V6.3.3 | 2 | Module | MFA-001 | GAP G1: MFA policy has an optional mode | Gap |
+| V6.3.3 | 2 | Module | MFA-001 | G1 decided, not implemented | Pending |
 | V6.3.4 | 2 | Module | AUTH-002 | Same controls on every path; no undocumented path | Pending |
 | V6.4.1 | 1 | Module | EMAIL-001 | Random, expiring, single-use proofs | Pending |
 | V6.4.2 | 1 | Module | AUTH-001 | No hints or secret questions | Pending |
@@ -131,7 +133,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V6.5.2 | 2 | Module | MFA-003 | 128-bit recovery codes; keyed digest, SP-005 | Pending |
 | V6.5.3 | 2 | Module | SEC-002 | CSPRNG; SP-005 | Pending |
 | V6.5.4 | 2 | Module | MFA-003 | 128-bit codes; 6-digit email code | Pending |
-| V6.5.5 | 2 | Module | MFA-001 | GAP G2: a one-step window accepts a TOTP for longer than 30 seconds | Gap |
+| V6.5.5 | 2 | Module | MFA-001 | Accepted deviation G2: a one-step window accepts a TOTP for longer than 30 seconds | Deviation |
 | V6.6.1 | 2 | N/A | – | No telephone network | N/A |
 | V6.6.2 | 2 | Module | EMAIL-002 | Codes bound to their challenge; SP-005 context test | Pending |
 | V6.6.3 | 2 | Module | EMAIL-002 | Five attempts and recipient budget | Pending |
@@ -140,7 +142,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V6.8.3 | 2 | N/A | – | No SAML | N/A |
 | V6.8.4 | 2 | Module | REAUTH-001 | Fresh provider proof is checked; SP-006 | Pending |
 | V7.1.1 | 2 | Module | SES-002 | 30 minutes idle, 24 hours absolute; justify any deviation from NIST SP 800-63B | Pending |
-| V7.1.2 | 2 | Module | SES-004 | GAP G7: no concurrent session limit or statement | Gap |
+| V7.1.2 | 2 | Module | SES-004 | G7 decided, not implemented | Pending |
 | V7.1.3 | 2 | Module | OIDC-001 | Google session is independent; document it | Pending |
 | V7.2.1 | 1 | Module | SES-001 | Verification in the backend with the primary database; SP-005 token part | Pending |
 | V7.2.2 | 1 | Module | SES-001 | Tokens issued per session | Pending |
@@ -165,7 +167,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V8.3.1 | 1 | Module | AUTHZ-002 | Checks in Core, not only in guards | Pending |
 | V8.4.1 | 2 | Module | INF-001 | One deployment per product; token audience tests, SP-005 | Pending |
 | V9.1.1 | 1 | Module | SES-001 | SP-005 | Pending |
-| V9.1.2 | 1 | Module | SES-001 | RS256 only; SP-005 | Pending |
+| V9.1.2 | 1 | Module | SES-001 | ES256 only; SP-005 tested RS256, repeat before M3 | Pending |
 | V9.1.3 | 1 | Module | SES-001 | Keyring only, no jku or jwk; SP-005 | Pending |
 | V9.2.1 | 1 | Module | SES-001 | SP-005 | Pending |
 | V9.2.2 | 2 | Module | SES-001 | typ check; SP-005 | Pending |
@@ -204,7 +206,7 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V11.1.2 | 2 | Module | SEC-002 | Inventory in the SP-005 report | Pending |
 | V11.2.1 | 2 | Module | SEC-002 | Node.js crypto and jose only | Pending |
 | V11.2.2 | 2 | Module | SEC-002 | Key IDs, PHC parameters and rotation; SP-004, SP-005 | Pending |
-| V11.2.3 | 2 | Module | SEC-002 | GAP G4: RSA 2048 is below 128 bits | Gap |
+| V11.2.3 | 2 | Module | SEC-002 | G4 decided, not implemented | Pending |
 | V11.3.1 | 1 | Module | SEC-002 | GCM only; no PKCS#1 v1.5 encryption | Pending |
 | V11.3.2 | 1 | Module | SEC-002 | AES-256-GCM; SP-005 | Pending |
 | V11.3.3 | 2 | Module | SEC-002 | GCM tag and context; SP-005 | Pending |
@@ -212,8 +214,8 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V11.4.2 | 2 | Module | PWD-001 | Argon2id; SP-004 | Pending |
 | V11.4.3 | 2 | Module | SEC-002 | SHA-256 | Pending |
 | V11.4.4 | 2 | N/A | – | No keys are derived from passwords | N/A |
-| V11.5.1 | 2 | Module | SEC-002 | GAP G12: the 6-digit email code has about 20 bits | Gap |
-| V11.6.1 | 2 | Module | SEC-002 | RS256; key checks at startup, SP-005 | Pending |
+| V11.5.1 | 2 | Module | SEC-002 | Accepted deviation G12: the 6-digit email code has about 20 bits | Deviation |
+| V11.6.1 | 2 | Module | SEC-002 | ES256; key checks at startup, SP-005 tested RS256, repeat before M3 | Pending |
 | V12.1.1 | 1 | Host | SEC-004 | Host ingress | Pending |
 | V12.1.2 | 2 | Host | SEC-004 | Host ingress | Pending |
 | V12.1.3 | 2 | Host | SEC-004 | Only if the Host uses mTLS | Pending |
@@ -238,17 +240,17 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V13.4.5 | 2 | Host | SEC-004 | Host decides on documentation and monitoring routes | Pending |
 | V14.1.1 | 2 | Shared | SEC-005 | Classification table to write in M2 | Pending |
 | V14.1.2 | 2 | Shared | SEC-005 | Retention and encryption rules exist; complete with 14.1.1 | Pending |
-| V14.2.1 | 1 | Module | SEC-003 | GAP G13: email link proofs may be in the query string | Gap |
+| V14.2.1 | 1 | Module | SEC-003 | G13 decided, not implemented | Pending |
 | V14.2.2 | 2 | Module | SEC-004 | no-store on sensitive responses | Pending |
 | V14.2.3 | 2 | Module | SEC-005 | No third-party calls except provider and SMTP | Pending |
 | V14.2.4 | 2 | Shared | SEC-005 | Encryption and retention tests | Pending |
 | V14.3.1 | 1 | Host | SES-004 | Host clears client state; module clears cookies | Pending |
 | V14.3.2 | 2 | Module | SEC-004 | Cache-Control: no-store | Pending |
 | V14.3.3 | 2 | Shared | SEC-004 | No refresh token in browser storage; Host keeps the rule | Pending |
-| V15.1.1 | 1 | Module | INF-001 | GAP G8: no remediation time frames | Gap |
-| V15.1.2 | 2 | Module | INF-001 | GAP G8: SBOM not produced yet | Gap |
+| V15.1.1 | 1 | Module | INF-001 | G8 decided, not implemented | Pending |
+| V15.1.2 | 2 | Module | INF-001 | G8 decided, not implemented | Pending |
 | V15.1.3 | 2 | Module | SEC-001 | KDF cost and limits; SP-004 | Pending |
-| V15.2.1 | 1 | Module | INF-001 | GAP G8: depends on 15.1.1; audit runs in CI | Gap |
+| V15.2.1 | 1 | Module | INF-001 | G8 decided, not implemented | Pending |
 | V15.2.2 | 2 | Module | SEC-001 | KDF gate; SP-004 | Pending |
 | V15.2.3 | 2 | Shared | INF-001 | Packages ship dist only; Host image | Pending |
 | V15.3.1 | 1 | Module | ADMIN-003 | Projections | Pending |
@@ -265,8 +267,8 @@ Control IDs come from the official [ASVS 5.0.0 files](https://github.com/OWASP/A
 | V16.2.4 | 2 | Shared | SEC-005 | Structured events | Pending |
 | V16.2.5 | 2 | Module | SEC-005 | Redaction tests | Pending |
 | V16.3.1 | 2 | Module | SEC-005 | AUTHENTICATION_ATTEMPT | Pending |
-| V16.3.2 | 2 | Module | SEC-005 | GAP G9: denied authorization is not in the event list | Gap |
-| V16.3.3 | 2 | Module | SEC-005 | GAP G9: no event for rate limits, CSRF or grant mismatch | Gap |
+| V16.3.2 | 2 | Module | SEC-005 | G9 decided, not implemented | Pending |
+| V16.3.3 | 2 | Module | SEC-005 | G9 decided, not implemented | Pending |
 | V16.3.4 | 2 | Module | SEC-006 | Unexpected and dependency failures | Pending |
 | V16.4.1 | 2 | Module | SEC-005 | Structured encoding; injection tests | Pending |
 | V16.4.2 | 2 | Shared | SEC-005 | Runtime cannot change events, SP-002; Host protects logs | Pending |

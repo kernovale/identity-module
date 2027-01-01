@@ -1,5 +1,5 @@
 # Technical Spikes
-**Status:** [SP-001](SP-001.md) to [SP-005](SP-005.md) pass. The SP-001 decisions are approved; the proposals from [SP-002](SP-002.md), [SP-003](SP-003.md), [SP-004](SP-004.md), SP-005 and the [contract gates](M1-CONTRACT-GATES.md) wait for the maintainer. See the [M1 report](M1-REPORT.md). SP-006 to SP-008 are pending.
+**Status:** [SP-001](SP-001.md) to [SP-005](SP-005.md) pass. The maintainer has decided their proposals; the [M1 report](M1-REPORT.md#maintainer-decisions) lists the decisions and the tests they still need. SP-006 to SP-008 are pending.
 
 Time-box each to a reproducible minimal experiment; record environment, steps/commands, observed results, limitations, decision, regression test conversion and reviewer. Do not commit spike prototypes as production code without review. P0 before major implementation; P1 before relevant slice.
 
@@ -9,7 +9,7 @@ Time-box each to a reproducible minimal experiment; record environment, steps/co
 | SP-002 | PostgreSQL 18 / Prisma 7 adapter, identity schema and separate migration history, shadow DB, default namespace, least privilege | clean/upgrade migration affects only intended schema; record ownership & drift strategy | M1 |
 | SP-003 | Partial indexes, claim collision, same-family FK/index, row-lock order, read committed + transactional revalidation | real concurrent connections, no double claim/rotation, counters/reuse revoke commit despite rejection; SQL error mapping | M1 |
 | SP-004 | Argon2id parameters and blocklist, bounded memory/queue admission | real hash verification, measured resource/latency and capacity; no unsafe parameter change; stress bounded | M1 |
-| SP-005 | JWT RS256/typ/kid/claims/audience, secret cipher/HMAC separation, key rotation | vectors, invalid keys/alg/claims rejection, active/overlap/revoke and fail closed | M1 |
+| SP-005 | JWT RS256 (ES256 to be repeated before M3)/typ/kid/claims/audience, secret cipher/HMAC separation, key rotation | vectors, invalid keys/alg/claims rejection, active/overlap/revoke and fail closed | M1 |
 | SP-006 | Google authorization code/state/nonce/PKCE, issuer/subject, redirect allowlist and callback continuation | mock and controlled real browser smoke, no token leak, safe existing-account linking, authoritative email rules | before M5 |
 | SP-007 | TOTP 6 digits/±1, pending replacement, recovery digest and atomic timestep consumption | known vectors, replay race and restricted recovery, no raw stored secrets | before M4 |
 | SP-008 | PG outbox worker lease/fence and encrypted delivery payload, retry and expiry | real crash/duplicate/outage recovery, no network in transaction, cleanup and claims order | before M2 |

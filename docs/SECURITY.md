@@ -24,7 +24,7 @@ Security controls independent from product UI. Default deny, fail closed on indi
 | Item | Default |
 |---|---|
 | Password | 15–128 characters NFC; local blocklist; Argon2id 64 MiB, iterations 3, parallelism 4, salt 128b, output 256b |
-| Password failure | 5 in 15m, escalating 1/2/4/8/15m; cap; no extend on blocked; reset clears password lock only |
+| Password failure | 5 in any 15m (sliding), escalating 1/2/4/8/15m; cap; no extend on blocked; reset clears password lock only |
 | Email verification | link 1h; optional email OTP 6 digits 10m/5 attempts, not MFA; resend 60s, delivery 5/hr |
 | Pending registration | maximum 24h |
 | Password reset | 30m, single use, revoke all/no auto-login |

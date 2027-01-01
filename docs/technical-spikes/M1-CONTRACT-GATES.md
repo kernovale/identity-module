@@ -1,5 +1,5 @@
 # M1 Contract and Architecture Gates
-**Status:** proposals for the maintainer. Nothing here is approved yet. Agreed policy stays in the specifications; this page covers the implementation details they leave open.
+**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and the configuration and email change expiry proposals were not discussed one by one. Agreed policy stays in the specifications. The OpenAPI draft is not changed yet.
 
 **Before M2** marks what registration and activation need. Other items can wait for the named milestone.
 
@@ -8,12 +8,12 @@
 |---|---|---|---|
 | Schema and migration ownership | [SP-002](SP-002.md#proposed-ownership-and-drift-strategy): SQL is authoritative, the Host pipeline runs it, released files are immutable | SP-002 | Before M2 |
 | Physical columns | The candidate SQL for 22 tables is the starting point. Each slice reviews its own tables before release. Additions to DATA_MODEL: `target_key_id` on grants, and an email change token takes its address only from the change request | SP-002, SP-003 | Before M2 |
-| Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows | SP-003 | Before M2 |
+| Lock order | [SP-003](SP-003.md#proposed-rules): authorization gate, accounts by ascending ID, then dependent rows. The gate becomes a locked row in the identity schema, not an advisory lock | SP-003; the row is untested | Before M2 |
 | Expiry of an email change | One `expires_at` on the request, which is authoritative. The copy on the email claim changes in the same transaction. It is set to request time + 24 h, then replaced by verification time + 72 h. `eligible_at` is verification time + 24 h | Schema only, no behaviour test | M5 |
 | KDF limits | [SP-004](SP-004.md#proposed-baseline): 1 or 2 parallel hashes, 8 waiting, 2 s | SP-004 | Before M2 |
-| Password failure window | Fixed window as tested, or sliding. A fixed window can miss five failures across its edge | SP-003 | M3 |
+| Password failure window | Sliding. The fixed window tested in SP-003 can miss five failures across its edge | Not tested | M3 |
 | Global rate limit | Not measured. Use the SEC-001 budgets plus the KDF limit; set a global number after the M7 load test | None | M7 |
-| Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum | SP-001, SP-004 | Before M2 |
+| Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12 replaces 11 if it passes the same checks | SP-001, SP-004 | Before M2 |
 
 ## Configuration
 | Topic | Proposal |
@@ -48,7 +48,6 @@ Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`,
 | Revoke own session | Session ID |
 | Link Google | Redirect key |
 | Set up TOTP | Action `SETUP` |
-| Confirm TOTP | Action `CONFIRM`, setup ID |
 | Disable TOTP | Action `DISABLE` |
 | Suspend or restore an account | Action, account ID |
 | Revoke an account's session | Action, account ID, session ID |
@@ -61,7 +60,7 @@ Bind a grant to `HMAC-SHA-256(version, purpose, sorted field names and values)`,
 
 Every value the request can change must be bound. An operation added later needs its own row.
 
-**Open before M4:** the draft asks for a grant on both TOTP setup and confirm. Grants are single use, and reauthentication replaces the session, so the user would prove identity twice and the pending setup must survive the new session. Alternative: only setup takes a grant, and the pending setup authorizes its own confirmation. That changes REAUTH-002, so the maintainer decides.
+**TOTP confirmation takes no grant.** Only setup does. The pending setup authorizes its own confirmation under these conditions: same account and session, unchanged security version, at most 10 minutes, limited attempts, single use. Someone who sees the QR code in that time could confirm with their own device. SP-007 tests the flow.
 
 Use a keyed digest instead of plain SHA-256, because an email address can be guessed. This needs its own HMAC purpose. The grant stores the key ID, so a rotation does not break open grants. SP-005 tested the encoding for HMAC, not this use.
 
@@ -72,5 +71,5 @@ The draft already returns `newRecoveryCodes` together with the authentication re
 | Spike | Must finish before | Input from M1 |
 |---|---|---|
 | SP-008 outbox worker | M2 outbox work | Schema and roles from SP-002, encryption context from SP-005 |
-| SP-007 TOTP and recovery | M4 | Locking from SP-003, encryption from SP-005, decision on gap G2 |
+| SP-007 TOTP and recovery | M4 | Locking from SP-003, encryption from SP-005, one-step window, single grant at setup |
 | SP-006 Google sign-in | M5 | Verifier encryption from SP-005, continuation proposal above |
