@@ -1,5 +1,5 @@
 # identity-prisma
-PostgreSQL 18 persistence for the Identity Module: migrations, rights, transactions, rate limits, cleanup.
+PostgreSQL 18 persistence for the Identity Module: migrations, rights, transactions, rate limits, cleanup. `identity-core` is a peer dependency: install the same version of all identity packages.
 
 ## Roles
 | Role | Used by | May |

@@ -51,6 +51,8 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   expect(await send(port, "/health", { method: "GET" })).toMatchObject({ status: 200, json: { status: "ok" } });
   const preflight = await send(port, REGISTER, { method: "OPTIONS", headers: { origin: "http://localhost:3001", "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
   expect(preflight).toMatchObject({ status: 204, headers: { "access-control-allow-origin": "http://localhost:3001", "access-control-allow-headers": "content-type" } });
+  const answer = await post(port, REGISTER, {}, { origin: "http://localhost:3001" });
+  expect(answer.headers["access-control-expose-headers"]).toBe("Retry-After");
   expect(preflight.headers["x-powered-by"]).toBeUndefined();
   expect((await post(port, REGISTER, { email: EMAIL, password: PASSWORD })).status).toBe(202);
   await expect.poll(() => smtp.mails.length, { timeout: 15_000 }).toBe(1);
@@ -74,6 +76,7 @@ it("stops although a client sent only half a request", async () => {
 });
 
 it.each([
+  ["api", "WEB_ORIGIN", "*", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "http://localhost:3001/", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "null", "WEB_ORIGIN INVALID"],
   ["api", "IDENTITY_TRUSTED_PROXIES", undefined, "IDENTITY_TRUSTED_PROXIES MISSING"], ["api", "IDENTITY_TRUSTED_PROXIES", "0.0.0.0/0", "trustedProxies INVALID"],
   ["api", "IDENTITY_VERIFICATION_MODE", "NONE", "verification.mode INVALID"], ["api", "IDENTITY_OUTBOX_KEYS", "[{secret", "IDENTITY_OUTBOX_KEYS INVALID"], ["worker", "SMTP_HOST", "smtp.example.test", "mail.security INVALID"],
 ] as const)("%s refuses to start with %s=%s", async (name, variable, value, message) => {

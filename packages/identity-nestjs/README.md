@@ -8,7 +8,7 @@ const identity = await createIdentity(settings, ports); // see identity-node
 class AppModule {}
 
 const app = await NestFactory.create(AppModule);
-app.enableCors({ origin: "https://app.example.com" }); // if browsers call the API directly
+app.enableCors({ origin: "https://app.example.com" }); // if browsers call the API directly; also set exposedHeaders: ["Retry-After"]
 useIdentityHttp(app);
 await app.listen(3000);
 ```

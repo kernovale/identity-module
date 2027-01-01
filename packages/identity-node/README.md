@@ -1,5 +1,5 @@
 # identity-node
-Node.js adapters for the Identity Module: password hashing, blocklist, keys, message encryption, mail worker, SMTP. Needs Node.js 24.7.0 or later. TypeScript projects also need `@types/node`.
+Node.js adapters for the Identity Module: password hashing, blocklist, keys, message encryption, mail worker, SMTP. Needs Node.js 24.7.0 or later. TypeScript projects also need `@types/node`. `identity-core` is a peer dependency: install the same version of all identity packages.
 
 ## API process
 `createNodeSecurity` gives Core everything except persistence. Call it inside the port factory:

@@ -4,7 +4,7 @@ import process from "node:process";
 import { IdentityConfigurationError, type IdentityConfigurationInput } from "@kernovale/identity-core";
 import type { KeyDefinition, SmtpOptions } from "@kernovale/identity-node";
 
-export const optional = (name: string): string | undefined => process.env[name] || undefined;
+const optional = (name: string): string | undefined => process.env[name] || undefined;
 export function required(name: string): string {
   const value = optional(name);
   if (value === undefined) throw new IdentityConfigurationError([{ path: name, reason: "MISSING" }]);
@@ -33,6 +33,14 @@ export function keys(name: string): readonly KeyDefinition[] {
     // Without the cause: its message repeats the text, which holds a key.
     throw new IdentityConfigurationError([{ path: name, reason: "INVALID" }]);
   }
+}
+
+/** Undefined when no browser calls the API directly. */
+export function webOrigin(): string | undefined {
+  const text = optional("WEB_ORIGIN");
+  // Refuses "*", a path and a slash at the end, with which every browser would be let in or none.
+  if (text !== undefined && (!/^https?:/.test(text) || URL.parse(text)?.origin !== text)) throw new IdentityConfigurationError([{ path: "WEB_ORIGIN", reason: "INVALID" }]);
+  return text;
 }
 
 export function smtpSettings(): SmtpOptions {
