@@ -66,7 +66,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Risk | Response |
 |---|---|
 | A stranger's password is activated (pre-hijacking) | Confirmation needs the original password or a new one. Own test group, own reviewer |
-| Responses or timing reveal accounts | Hash on every registration, same answer, measured and reported, not claimed equal |
+| Responses or timing reveal accounts | Hash on every registration, equal writes on resend, same answer. Timing of register, resend and confirm is measured and reported, not claimed equal |
 | Hashing used to exhaust the server | Limits first, then a bounded queue |
 | Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)) |
 | Duplicate emails | Accepted and documented |
