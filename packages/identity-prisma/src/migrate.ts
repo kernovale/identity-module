@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { alwaysCheckCertificate } from "./tls.js";
 
 /**
  * SHA-256 of the schema engine of Prisma 7.10.1 (engine d1b3f377ca835d73fd50954a5e22128b9ebdd6b8), as published
@@ -86,6 +87,7 @@ export async function migrate({ connectionString, runtimeRole, maintenanceRole, 
 
 async function withClient(connectionString: string, work: (client: pg.Client) => Promise<unknown>): Promise<void> {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
+  alwaysCheckCertificate(client);
   // Without a listener, a lost connection would end the process. The running query reports it as well.
   client.on("error", () => undefined);
   await client.connect();

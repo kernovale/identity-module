@@ -4,7 +4,7 @@ import { connect, createServer, type AddressInfo, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createSecureContext, TLSSocket } from "node:tls";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, migrationUrls } from "../src/migrate.js";
 import { createPersistence } from "../src/index.js";
 import { admin, bootstrap, query, roleName, urlFor } from "./server.js";
@@ -61,6 +61,7 @@ afterAll(async () => {
   for (let i = 0; i < round; i++) await admin(`DROP DATABASE ${server.id}_tls${String(i)} WITH (FORCE)`);
   await rm(work, { recursive: true });
 });
+const now = async (connectionString: string) => { const p = createPersistence({ connectionString }); try { return await p.unitOfWork.run((tx) => tx.now()); } finally { await p.close(); } };
 const verified = (authority: string) => `sslmode=verify-full&sslrootcert=${encodeURIComponent(file(`${authority}.pem`))}`;
 
 describe("identity-migrate over TLS", () => {
@@ -104,16 +105,34 @@ describe("identity-migrate over TLS", () => {
   });
 });
 
+describe("NODE_TLS_REJECT_UNAUTHORIZED=0", () => {
+  beforeEach(() => { vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
+  it.each([["an unknown authority", "other"], ["another host name", "elsewhere"]])("still refuses %s, for migration and runtime", async (_name, certificate) => {
+    // The first connection is the driver, the second the engine.
+    for (const certificates of [[certificate], ["good", certificate]]) {
+      await expect(run(url((await listen(...certificates)).port, verified("good")))).rejects.toThrow();
+      expect(await tables()).toBe(0);
+    }
+    await expect(now(url((await listen(certificate)).port, verified("good"), "runtime"))).rejects.toMatchObject({ reason: "DATABASE_UNAVAILABLE" });
+    expect(await now(url((await listen("good")).port, verified("good"), "runtime"))).toBeInstanceOf(Date);
+  });
+  it("leaves the check to the driver of the migration, before the engine starts", async () => {
+    const { port, connections } = await listen("other");
+    await expect(run(url(port, verified("good")))).rejects.toThrow(/certificate/i);
+    expect(connections()).toBe(1);
+  });
+});
+
 describe("the runtime over TLS", () => {
   const open = async (host: string, params: string) => { await createPersistence({ connectionString: `postgresql://u:hunter2@${host}/db${params}` }).close(); };
   it.each([["db.example.test", ""], ["127.0.0.1", "?host=db.example.test"], ["localhost", "?sslmode=require"], ["db.example.test", "?sslmode=no-verify"], ["db.example.test", "?sslmode=prefer"], ["localhost", "?ssl=true"],
-    ["db.example.test", "?sslmode=verify-full&sslmode=no-verify"], ["localhost", "?host=127.0.0.1&host=db.example.test"]])("refuses %s%s, without repeating the URL", async (host, params) => {
-    await expect(open(host, params)).rejects.toThrow(/^(?!.*(hunter2|example)).*ssl/);
+    ["db.example.test", "?sslmode=verify-full&sslmode=no-verify"], ["localhost", "?host=127.0.0.1&host=db.example.test"], ["db.example.test", "?sslm%6Fde=verify-full&x=%"], ["db.example.test", "?sslm%6Fde=verify-full&x=a b"]])("refuses %s%s, without repeating the URL", async (host, params) => {
+    await expect(open(host, params)).rejects.toThrow(/^(?!.*(hunter2|example)).*(ssl|percent)/);
   });
   it.each([["localhost", ""], ["127.0.0.1", ""], ["[::1]", ""], ["localhost", "?host=/var/run/postgresql"], ["db.example.test", "?sslmode=verify-full"], ["db.example.test", "?sslmode=disable"]])("accepts %s%s", async (host, params) => {
     await expect(open(host, params)).resolves.toBeUndefined();
   });
-  const now = async (connectionString: string) => { const p = createPersistence({ connectionString }); try { return await p.unitOfWork.run((tx) => tx.now()); } finally { await p.close(); } };
   it("works with the right certificate only", async () => {
     const { port } = await listen("good");
     expect(await now(url(port, verified("good"), "runtime"))).toBeInstanceOf(Date);

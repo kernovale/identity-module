@@ -1,7 +1,7 @@
-import type { Socket } from "node:net";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "./generated/client.js";
+import { alwaysCheckCertificate, connectionOf } from "./tls.js";
 
 export interface DatabaseOptions {
   /** PostgreSQL URL of the primary. For another machine, `sslmode` is required: `verify-full`, or `disable` as a deliberate choice. */
@@ -26,7 +26,8 @@ const ANSWER_MILLISECONDS = 5000;
 class Client extends pg.Client {
   constructor(config?: string | pg.ClientConfig) {
     super(config);
-    const { connection } = this as unknown as { readonly connection: { readonly stream: Socket } };
+    alwaysCheckCertificate(this);
+    const connection = connectionOf(this);
     const query = this.query.bind(this) as (...args: unknown[]) => unknown;
     // All forms of `query` stay as they are. Only the promise that Prisma uses is watched.
     this.query = ((...args: unknown[]) => {
@@ -41,6 +42,8 @@ export function connect({ connectionString, maxConnections = 10 }: DatabaseOptio
   // None of these messages may repeat the URL, which contains a password.
   const url = URL.parse(connectionString);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) throw new TypeError("connectionString must be a PostgreSQL URL");
+  // The driver would encode such a text again and then read other parameter names than the checks below.
+  if (/\s|%(?![0-9a-f]{2})/i.test(connectionString)) throw new TypeError("connectionString must encode spaces and percent signs");
   // The driver would prefer these to the settings above.
   for (const name of ["options", "lock_timeout", "idle_in_transaction_session_timeout", "query_timeout", "connectionTimeoutMillis", "ssl"]) {
     if (url.searchParams.has(name)) throw new TypeError(`connectionString must not set "${name}"`);
