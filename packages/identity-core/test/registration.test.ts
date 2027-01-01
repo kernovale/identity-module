@@ -135,7 +135,11 @@ describe("AUTH-001 registration", () => {
     await expect(identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: "" })).rejects.toThrow(TypeError);
   });
 
-  it("starts again when another request takes the address first", async () => {
+  it.each([["open", false], ["used up", true]])("starts again when another request takes the address first, with the email limit %s", async (_name, usedUp) => {
+    if (usedUp) {
+      world.interrupt({ 1: () => { throw new IdentityUnavailableError("DATABASE_UNAVAILABLE"); } });
+      await expect(register()).rejects.toThrow(unavailable("DATABASE_UNAVAILABLE"));
+    }
     const original = world.ports.unitOfWork.run.bind(world.ports.unitOfWork);
     let calls = 0;
     world.ports.unitOfWork.run = async (work) => original(async (tx) => {
@@ -147,7 +151,10 @@ describe("AUTH-001 registration", () => {
     world.state.accounts.push({ accountId: "other", status: "ACTIVE", securityVersion: 1, email: { original: EMAIL, normalized: KEY }, pendingUntil: null });
     expect(await register()).toEqual(DONE);
     expect(calls).toBe(2);
-    expect(world.mail).toEqual([{ type: "ACCOUNT_EXISTS_NOTICE", to: "Owner@example.test" }]);
+    expect(world.mail).toEqual(usedUp ? [] : [{ type: "ACCOUNT_EXISTS_NOTICE", to: "Owner@example.test" }]);
+    expect(world.state.messages).toHaveLength(1);
+    expect(world.state.accounts.map((a) => a.accountId)).toEqual(["other"]);
+    expect(world.state.credentials.size).toBe(0);
   });
 
   it.each(["hashing", "sealing"] as const)("leaves nothing behind when %s fails", async (step) => {
