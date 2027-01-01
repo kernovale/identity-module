@@ -1,5 +1,5 @@
 # M1 Contract and Architecture Gates
-**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and three proposals were not discussed and stay open: the configuration table, the email change expiry and the global rate limit. Agreed policy stays in the specifications. In the OpenAPI draft only the permission code pattern has changed so far.
+**Status:** approved by the maintainer on 2027-01-01, together with the [19 decisions](M1-REPORT.md#maintainer-decisions). Exceptions: rows that name a later spike or test wait for its result, and two proposals were not discussed and stay open: the email change expiry and the global rate limit. The configuration table for M2 was accepted later ([A3](../milestones/M2-CHECKPOINT-A.md#a3-host-configuration)). Agreed policy stays in the specifications. In the OpenAPI draft only the permission code pattern has changed so far.
 
 **Before M2** marks what registration and activation need. Other items can wait for the named milestone.
 
@@ -20,7 +20,7 @@
 
 The role comes from deployment, never from the caller. If it was retired meanwhile, it grants nothing, because only active roles count.
 
-**Proposed by the implementer, not yet confirmed by the maintainer.** The startup check alone misses later changes: an administrator or a deployment can edit the role while replicas run, and during a rollout replicas can disagree about which role is the default. Two additions would close this:
+**Both additions accepted 2027-01-01** ([M2 decisions A1 and A2](../milestones/M2-CHECKPOINT-A.md)). The startup check alone misses later changes: an administrator or a deployment can edit the role while replicas run, and during a rollout replicas can disagree about which role is the default. Two additions would close this:
 1. Activation reads the role's permissions again and refuses to assign a role with an `identity.*` permission (M2).
 2. A runtime permission change may not add an `identity.*` permission to the default role (M6).
 

@@ -7,8 +7,8 @@ Stable codes for machine behavior; title/message human-readable, not parsed for 
 
 | Code | HTTP | Client / disclosure |
 |---|---:|---|
-| VALIDATION_FAILED | 400 | Correct input; expose only safe format/policy validation |
-| AUTHENTICATION_FAILED | 400 | Generic login failure; no account state or lockout disclosure |
+| VALIDATION_FAILED | 400, 413, 415 | 413 body too large, 415 wrong content type. Correct input; expose only safe format/policy validation |
+| AUTHENTICATION_FAILED | 400 | Generic login failure, or wrong original password with a valid email proof; no account state or lockout disclosure |
 | INVALID_CHALLENGE | 400 | Restart or continue according to allowed flow; no cross-purpose leak |
 | ACCESS_TOKEN_EXPIRED | 401 | After claims/signature/source validation; single coordinated refresh |
 | SESSION_INVALID | 401 | Clear invalid credentials; prompt login |

@@ -1,5 +1,5 @@
 # M2 Plan: Registration and Activation
-**Status:** M2.0 done, M2.1 experiments done. Two human checkpoints are open: [A](M2-CHECKPOINT-A.md) (decisions) and B ([SP-008](../technical-spikes/SP-008.md)). No product code exists yet.
+**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 in progress.
 
 Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
 
@@ -38,11 +38,11 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 
 | Gate | State | Closed by |
 |---|---|---|
-| SP-008 | Experiments pass, acceptance open | Checkpoint B |
-| Default role | Open | A1, A2, tests in 2.3 |
-| Candidate SQL | Open | A5, migration review in 2.3 |
+| SP-008 | **Closed** | Accepted 2027-01-01 |
+| Default role | Decided (A1, A2) | Tests in 2.2 and 2.3 |
+| Candidate SQL | Decided (A5) | Migration review in 2.3 |
 | Key provider port | Open | Port review in 2.2, failure tests in 2.4 |
-| Data classification | Draft | A8 |
+| Data classification | Decided (A8) | Leak search in 2.6 |
 | Read committed for every write | Open | Repeatable read tests and a lint rule in 2.3 |
 | Password length | Open | 2.2, OpenAPI in 2.5 |
 | Node.js minimum 24.7.0 | Open. Root still says 24.0.0, packages say nothing | 2.4, with a new check of `crypto.argon2` |
@@ -50,9 +50,9 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Prisma engine binary | Open | 2.3, installation guide in 2.6 |
 | Email proof in the fragment | Open | 2.4 |
 | Maintenance role | Shown for the outbox in SP-008, others open | 2.3 |
-| Resend interval and email code limit | Open | A7, 2.3 |
-| Remediation period | Open | A4 |
-| Host configuration | Open | A3, 2.2 |
+| Resend interval and email code limit | Decided (A7) | Tests in 2.3 |
+| Remediation period | **Closed** (A4). The daily scan starts once it is on `main` | `audit.yml` |
+| Host configuration | Decided (A3) | Startup tests in 2.2 to 2.4 |
 
 ### Other work assigned to M2
 | Work | Source | Phase |
@@ -71,7 +71,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)) |
 | Duplicate emails | Accepted and documented |
 | Prisma CLI and engine binary outside the lockfile | Overrides, pinned hash, tests |
-| New runtime dependency for SMTP | Needs approval at Checkpoint B |
+| New runtime dependency for SMTP | `nodemailer` 11.4.1 approved (B2) |
 | Implementer and reviewers share a model family | Objective tests, deliberate faults, human review |
 
 ## Review

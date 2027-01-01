@@ -1,5 +1,5 @@
-# M2 Checkpoint A: Decisions needed
-**Status: waiting for the maintainer.** Nothing here is approved. Each item has a recommendation; "accept all recommendations" is a valid answer. Work that depends on an item waits for it.
+# M2 Checkpoint A: Decisions
+**Status: accepted.** The maintainer accepted all recommendations A1 to A8 on 2027-01-01. The specifications, ADRs, data model and OpenAPI draft now contain them; this document keeps the options and reasons. "Accepted when" lists the tests that still have to pass.
 
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|

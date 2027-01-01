@@ -1,5 +1,5 @@
 # Technical Spikes
-**Status:** [SP-001](SP-001.md) to [SP-005](SP-005.md) pass. The maintainer has decided their proposals; the [M1 report](M1-REPORT.md#maintainer-decisions) lists the decisions and the tests they still need. [SP-008](SP-008.md) has run and waits for maintainer acceptance. SP-006 and SP-007 are pending.
+**Status:** [SP-001](SP-001.md) to [SP-005](SP-005.md) pass. The maintainer has decided their proposals; the [M1 report](M1-REPORT.md#maintainer-decisions) lists the decisions and the tests they still need. [SP-008](SP-008.md) passes and is accepted. SP-006 and SP-007 are pending.
 
 Time-box each to a reproducible minimal experiment; record environment, steps/commands, observed results, limitations, decision, regression test conversion and reviewer. Do not commit spike prototypes as production code without review. P0 before major implementation; P1 before relevant slice.
 

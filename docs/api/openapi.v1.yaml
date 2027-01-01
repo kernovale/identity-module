@@ -32,6 +32,10 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -92,6 +96,10 @@ paths:
           description: No content
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -121,6 +129,10 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -2240,10 +2252,12 @@ components:
         email: *id012
         password: &id014
           type: string
-          minLength: 15
-          maxLength: 128
+          minLength: 1
+          maxLength: 2048
           format: password
           writeOnly: true
+          description: Raw limit only. The policy is 15 to 128 characters after Unicode
+            NFC normalization, checked by the server.
       additionalProperties: false
       required:
       - email
@@ -2279,45 +2293,77 @@ components:
       - proofToken
     EmailProof:
       oneOf:
-      - type: object
-        properties:
-          proofToken: *id013
-          password:
-            type: string
-            format: password
-            writeOnly: true
-          newPassword: *id014
-          verificationAction:
-            type: string
-            enum:
-            - CONFIRM_EXISTING_CREDENTIAL
-            - RESTART_REGISTRATION
-        additionalProperties: false
-        required:
-        - proofToken
-      - type: object
-        properties:
-          challengeToken: *id013
-          code:
-            type: string
-            pattern: ^[0-9]{6}$
-          password:
-            type: string
-            format: password
-            writeOnly: true
-          newPassword: *id014
-          verificationAction:
-            type: string
-            enum:
-            - CONFIRM_EXISTING_CREDENTIAL
-            - RESTART_REGISTRATION
-        additionalProperties: false
-        required:
-        - challengeToken
-        - code
-      description: Wire fields are candidates. Require original credential proof or
-        safe verified-owner restart before activation; no email-only activation of
-        unknown credentials.
+      - $ref: '#/components/schemas/ConfirmCredentialByLink'
+      - $ref: '#/components/schemas/RestartRegistrationByLink'
+      - $ref: '#/components/schemas/ConfirmCredentialByCode'
+      - $ref: '#/components/schemas/RestartRegistrationByCode'
+      description: The deployment uses either links or codes and refuses the other.
+        A valid proof alone never activates an account. It needs the original password
+        or a new one.
+    ConfirmCredentialByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        proofToken: *id013
+        password: &id016
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+      - verificationAction
+      - proofToken
+      - password
+    RestartRegistrationByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        proofToken: *id013
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - verificationAction
+      - proofToken
+      - newPassword
+    ConfirmCredentialByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        email: *id012
+        code: &id015
+          type: string
+          pattern: ^[0-9]{6}$
+          writeOnly: true
+        password: *id016
+      additionalProperties: false
+      required:
+      - verificationAction
+      - email
+      - code
+      - password
+    RestartRegistrationByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        email: *id012
+        code: *id015
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - verificationAction
+      - email
+      - code
+      - newPassword
     PasswordReset:
       type: object
       properties:
@@ -3059,6 +3105,18 @@ components:
   responses:
     Problem400:
       description: Invalid request or generic authentication failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem413:
+      description: Request body too large
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem415:
+      description: Content type is not JSON
       content:
         application/problem+json:
           schema:

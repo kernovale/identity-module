@@ -52,7 +52,7 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 15 | Permission codes | Lower case, digits and underscores, at least three dot-separated segments | Before M2 |
 | 16 | Authorization gate | Lock a fixed row in the identity schema instead of an advisory lock, so the product role cannot take it. Test before M2. **Result: passes** | Before M2 |
 | 17 | Lockout level reset | After a completed login, including MFA when required, and after a password reset. A correct password alone resets nothing, a password reset never clears MFA counts, and a login on a familiar device clears only that device's count | M3 |
-| 18 | Rate windows | Fixed for ordinary requests, sliding for guessing codes, and 60 seconds from the last send for email | Before M2 |
+| 18 | Rate windows | Fixed for ordinary requests, sliding for guessing codes, and 60 seconds from the last send for email. **Amended by [M2 decision A7](../milestones/M2-CHECKPOINT-A.md#a7-behaviour-to-settle):** from the last accepted request | Before M2 |
 | 19 | Grant for TOTP setup | One grant, at setup. The pending setup authorizes its own confirmation | Before M4 |
 
 ### Work that follows from the decisions

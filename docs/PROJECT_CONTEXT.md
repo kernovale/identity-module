@@ -17,7 +17,7 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 | Spec consolidation | This baseline, pending repository review |
 | M0 | Merged (PRs [2](https://github.com/kernovale/identity-module/pull/2), [3](https://github.com/kernovale/identity-module/pull/3)) without the quality CI and test commands the roadmap requires; M1 added them |
 | M1 | Merged on 2027-01-01 as `7e82215` ([PR 4](https://github.com/kernovale/identity-module/pull/4)). CI on `main` passed ([run 53119930740](https://github.com/kernovale/identity-module/actions/runs/53119930740)). See the [M1 report](technical-spikes/M1-REPORT.md) |
-| M2 | In progress. See the [plan](milestones/M2-PLAN.md). Waiting for decisions ([checkpoint A](milestones/M2-CHECKPOINT-A.md)) and for acceptance of [SP-008](technical-spikes/SP-008.md) |
+| M2 | In progress. See the [plan](milestones/M2-PLAN.md). [Checkpoint A](milestones/M2-CHECKPOINT-A.md) and [SP-008](technical-spikes/SP-008.md) are accepted |
 | M3–M8 | Not started |
 | Product implementation / security findings | Not yet available |
 

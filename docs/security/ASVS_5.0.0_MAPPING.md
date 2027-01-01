@@ -135,7 +135,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V6.5.4 | 2 | Module | MFA-003 | 128-bit codes; 6-digit email code | Pending |
 | V6.5.5 | 2 | Module | MFA-001 | Accepted deviation G2: a one-step window accepts a TOTP for longer than 30 seconds | Deviation |
 | V6.6.1 | 2 | N/A | – | No telephone network | N/A |
-| V6.6.2 | 2 | Module | EMAIL-002 | Each code bound to its own proof, not to the requesting client (proposed in M2 checkpoint A6); SP-005 context test | Pending |
+| V6.6.2 | 2 | Module | EMAIL-002 | Each code bound to its own proof, not to the requesting client (M2 decision A6); SP-005 context test | Pending |
 | V6.6.3 | 2 | Module | EMAIL-002 | Five attempts and recipient budget | Pending |
 | V6.8.1 | 2 | Module | OIDC-002 | Key is issuer plus subject | Pending |
 | V6.8.2 | 2 | Module | OIDC-001 | SP-006 | Pending |
@@ -238,7 +238,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V13.4.3 | 2 | Host | SEC-004 | Host web server | Pending |
 | V13.4.4 | 2 | Host | SEC-004 | Host ingress | Pending |
 | V13.4.5 | 2 | Host | SEC-004 | Host decides on documentation and monitoring routes | Pending |
-| V14.1.1 | 2 | Shared | SEC-005 | Classification table to write in M2 | Pending |
+| V14.1.1 | 2 | Shared | SEC-005 | [Classification for M2](../milestones/M2-CHECKPOINT-A.md#a8-data-classification) accepted; leak tests open | Pending |
 | V14.1.2 | 2 | Shared | SEC-005 | Retention and encryption rules exist; complete with 14.1.1 | Pending |
 | V14.2.1 | 1 | Module | SEC-003 | G13 decided, not implemented | Pending |
 | V14.2.2 | 2 | Module | SEC-004 | no-store on sensitive responses | Pending |
@@ -247,7 +247,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V14.3.1 | 1 | Host | SES-004 | Host clears client state; module clears cookies | Pending |
 | V14.3.2 | 2 | Module | SEC-004 | Cache-Control: no-store | Pending |
 | V14.3.3 | 2 | Shared | SEC-004 | No refresh token in browser storage; Host keeps the rule | Pending |
-| V15.1.1 | 1 | Module | INF-001 | G8 decided, not implemented | Pending |
+| V15.1.1 | 1 | Module | INF-001 | G8; periods and their start are in the [release policy](../RELEASE_POLICY.md#vulnerability-remediation), daily scan in `audit.yml` | Pending |
 | V15.1.2 | 2 | Module | INF-001 | G8 decided, not implemented | Pending |
 | V15.1.3 | 2 | Module | SEC-001 | KDF cost and limits; SP-004 | Pending |
 | V15.2.1 | 1 | Module | INF-001 | G8 decided, not implemented | Pending |
