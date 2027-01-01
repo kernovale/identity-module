@@ -68,7 +68,7 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 |---|---|
 | `pnpm typecheck`, `pnpm lint` | Pass |
 | `pnpm test` | 621 passed |
-| `pnpm test:database` | 307 passed |
+| `pnpm test:database` | 312 passed |
 | `pnpm test:packed` | 2 passed |
 | `verify-clean.sh` (clean checkout, SP-001) | 48 passed |
 | `pnpm audit` | No known vulnerabilities |
@@ -90,7 +90,7 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for the commit in section
 - **Not measured:** a network, load, another machine.
 
 ## 7. CI and tested revision
-CI has not run on any M2 commit. The `database` job now also runs the packed Host; no existing check was removed. Local results above are for the last code commit, `8975ccd`.
+CI has not run on any M2 commit. The `database` job now also runs the packed Host; no existing check was removed. Local results above are for the last code commit, `27bff4f`. Only the timing table was measured earlier, at `8975ccd`.
 
 ## 8. Independent reviews
 Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) and the [SP-008 report](../technical-spikes/SP-008.md#independent-review).
@@ -102,9 +102,11 @@ Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) a
 | Persistence | `449584a` | **2 P1**, 2 P2, 10 P3 | Corrected except one P3 without effect |
 | Cryptography, worker, mail | `85b39a0` | No P0 or P1, 1 P2, 9 P3 | Corrected except two tests of low impact |
 | HTTP, example | `cb0d821` | No P0 or P1, 2 P2, 15 P3 | Corrected except a few tests of low impact |
-| All of M2, by a new reviewer | `43b67a5` | No P0 or P1, 1 P2, 3 P3 | Corrected, see below |
+| All of M2, by a new reviewer | `43b67a5`, fixes `feaffcd` | No P0 or P1, 1 P2, 6 P3 | Corrected, see below |
 
 The final review found that API and worker accepted an unencrypted connection to a remote database without a warning. Now `sslmode` is required there, by the same rule as for `identity-migrate`. The three P3 were a missing test for start errors, no mention of `defaultRole` for Hosts, and a rare chance failure of the leak search.
+
+The same reviewer checked these fixes and closed all four. Three more P3 came up: `NODE_TLS_REJECT_UNAUTHORIZED=0` switched off the certificate check for PostgreSQL, a malformed URL could avoid the new rule, and this report named an old commit. They are corrected in `27bff4f` and in this file. **No reviewer has seen these last corrections**; tests cover the first two.
 
 Implementer and reviewers share a model family, so they can share blind spots.
 
