@@ -1,5 +1,5 @@
 # M2 Plan: Registration and Activation
-**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is implemented and reviewed (`ba91af7`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. One maintainer decision about M2.2 is open, listed under [other work](#other-work-assigned-to-m2).
+**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is implemented and reviewed (`ba91af7`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)).
 
 Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
 
@@ -60,7 +60,6 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Lint rule against raw string SQL | ASVS V1.2.4 | 2.3 |
 | Lint rule against partial unique indexes as Prisma selectors | SP-002, finding 7 | 2.3 |
 | Mail header injection tests | ASVS V1.3.11 | 2.4 |
-| **Maintainer decision:** when a registration finds the email limit used up and no live account, nothing is created although the answer is 202. Proposal: create the pending account without an email, so that a later resend works | Core review, P2-1 | 2.2 |
 | `security_events` keeps its account columns nullable, for the rate limit events of M3 | Core review | 2.3 |
 | Startup check of `trustedProxies`: valid addresses or networks, no network that covers everyone | A3, core review | 2.5 |
 | Real races that the in-memory tests of Core cannot show: clock read after the lock, lookup with and without lock, two registrations of an expired address | Core review | 2.3 |

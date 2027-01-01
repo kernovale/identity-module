@@ -9,7 +9,7 @@
 | [A4](#a4-start-of-the-remediation-period) | When do the 7, 30 and 90 days start? | When we first receive or find it, with a daily scan | Release policy |
 | [A5](#a5-schema) | Accept the M2 schema? | Yes, 13 tables | Persistence |
 | [A6](#a6-http-contract) | Accept the M2 HTTP contract? | Yes | Core, HTTP |
-| [A7](#a7-behaviour-to-settle) | Settle five behaviours? Number 3 amends an M1 decision | As listed | Core |
+| [A7](#a7-behaviour-to-settle) | Settle these behaviours? Number 3 amends an M1 decision | As listed | Core |
 | [A8](#a8-data-classification) | Accept the data classification? | Yes | M2 exit |
 
 ## A1. Check the default role again at activation
@@ -191,6 +191,7 @@ Items 1, 2, 4 and 5 are open in the specifications. **Item 3 changes the wording
 | 3 | Decision 18 and SEC-001 count 60 seconds "from the last send". The worker sends later than the API answers. What is "send"? | The moment the API accepts the request. The limit commits first, in its own transaction as SP-003 requires, so a failure right after it costs the user one email of the budget. A refused resend keeps the previous proof valid. If the worker was delayed, two emails can arrive less than 60 seconds apart. SEC-001 then says "from the last accepted request" | The real delivery: matches the wording, but the answer depends on the worker, and during an outage no limit would apply |
 | 4 | Limits for resend and confirm are missing in SEC-001 | Resend 10 per 15 min and confirm 30 per min, per IP. Confirm also starts a password hash | No limit: lets anyone fill the hash queue |
 | 5 | What does "block product words and the email" mean for 15 characters or more? | Ignoring case, remove every product word, the address, and its local part if it has 4 characters or more. Refuse if fewer than 8 characters remain | Exact match: almost never applies. Any occurrence: refuses good long passphrases |
+| 6 | **Added and accepted after the M2.2 review, 2027-01-01.** A registration finds the email limit used up and no live account | Create the pending account without an email. A later resend sends one | Create nothing: the answer is still 202, but every resend does nothing either |
 
 **Known limits.** A stranger who knows an address can trigger up to five emails an hour and replace the link each time. After the fifth, the last link stays valid. Notices use the same limit, so M4 must decide whether password reset gets its own. The rule in 5 does not judge the remaining characters.
 

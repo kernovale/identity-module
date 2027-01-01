@@ -66,13 +66,19 @@ export class RegistrationService {
     for (let round = 1; ; round++) {
       try {
         await this.#ports.unitOfWork.run(async (tx) => {
-          if (!budget.allowed) { await this.#discard(tx); return; }
           const holder = await tx.accounts.lockByEmail(email.normalized);
           const now = await tx.now();
           // Whoever registers last must not replace the first password.
-          if (holder && isLive(holder, now)) { await this.#writeTo(tx, holder, now, context); return; }
+          if (holder && isLive(holder, now)) {
+            if (budget.allowed) await this.#writeTo(tx, holder, now, context);
+            else await this.#discard(tx);
+            return;
+          }
           if (holder) await this.#release(tx, holder.accountId, now, context);
-          await this.#create(tx, email, passwordHash, now, context);
+          const { account, pendingUntil } = await this.#create(tx, email, passwordHash, now, context);
+          // Without an email the account still exists, so that a later resend can send one.
+          if (budget.allowed) await this.#issue(tx, account, pendingUntil, now, context);
+          else await this.#discard(tx);
         });
         return ok(undefined);
       } catch (error) {
@@ -209,14 +215,14 @@ export class RegistrationService {
 
   // --- Inside a transaction --------------------------------------------------
 
-  async #create(tx: Transaction, email: EmailAddress, passwordHash: string, now: Date, context: RequestContext): Promise<void> {
+  async #create(tx: Transaction, email: EmailAddress, passwordHash: string, now: Date, context: RequestContext): Promise<{ account: AccountState; pendingUntil: Date }> {
     const accountId = this.#ports.runtime.uuid();
     const pendingUntil = after(now, this.#config.verification.pendingLifetimeSeconds);
     await tx.accounts.createPending({ accountId, email, passwordHash, now, pendingUntil });
     await this.#event(tx, "ACCOUNT_REGISTERED", accountId, now, context);
     const account = await tx.accounts.lock(accountId);
     if (!account) throw new Error("the new account is missing");
-    await this.#issue(tx, account, pendingUntil, now, context);
+    return { account, pendingUntil };
   }
 
   /** An expired registration. It needs no cleanup job, and the next owner gets a new account ID. */

@@ -100,6 +100,37 @@ describe("AUTH-001 registration", () => {
     expect(world.mail).toHaveLength(1);
   });
 
+  it.each([["LINK", linkMode], ["OTP", codeMode]] as const)("creates the account without an email when the limit is used up, and a resend sends one later, in %s mode", async (_mode, input) => {
+    await start(input);
+    // The limit commits, then the database fails: the email is counted, but nothing exists.
+    world.interrupt({ 1: () => { throw new IdentityUnavailableError("DATABASE_UNAVAILABLE"); } });
+    await expect(register()).rejects.toThrow(unavailable("DATABASE_UNAVAILABLE"));
+    world.advance(10);
+    expect(await register()).toEqual(DONE);
+    expect(world.only().status).toBe("PENDING_VERIFICATION");
+    expect([world.mail, world.state.proofs, events()]).toEqual([[], [], ["ACCOUNT_REGISTERED SUCCESS"]]);
+    expect(world.state.messages.map((m) => m.content.type)).toEqual(["DISCARDED"]);
+    expect(await (input === linkMode ? confirm(PASSWORD, "A".repeat(43)) : confirmCode("123456"))).toEqual(INVALID);
+
+    world.advance(50);
+    await resend();
+    expect(world.mail).toHaveLength(1);
+    expect(await (input === linkMode ? confirm() : confirmCode())).toEqual(DONE);
+  });
+
+  it("replaces an expired registration even when its resends used up the limit", async () => {
+    await register(EMAIL, "chosen by a stranger");
+    world.advance(86_400 - 300);
+    for (let i = 0; i < 5; i++) { await resend(); world.advance(60); }
+    expect(await register()).toEqual(DONE);
+    expect(world.mail).toEqual([]);
+    expect(world.state.accounts.map((a) => a.status)).toEqual(["DELETED", "PENDING_VERIFICATION"]);
+    world.advance(3600);
+    await resend();
+    expect(await confirm()).toEqual(DONE);
+    expect(world.state.credentials.size).toBe(1);
+  });
+
   it("refuses to run without the client address", async () => {
     await expect(identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: "" })).rejects.toThrow(TypeError);
   });
