@@ -41,26 +41,29 @@ export async function readSql(file: "bootstrap" | "grants", names: Readonly<Reco
 }
 
 /**
- * The same connection for the schema engine. It knows neither `verify-full` nor `sslrootcert`, and answers an unknown
+ * The same connection for the driver and for the schema engine. The engine knows neither `verify-full` nor `sslrootcert`, and answers an unknown
  * mode by accepting any certificate or none. So everything that is not translated here is refused.
  */
-export function engineUrl(connectionString: string): string {
+export function migrationUrls(connectionString: string): { readonly driver: string; readonly engine: string } {
   const url = URL.parse(connectionString);
   if (!url || !["postgres:", "postgresql:"].includes(url.protocol)) throw new TypeError("the migration URL must be a PostgreSQL URL");
   for (const name of url.searchParams.keys()) {
     if (name !== "sslmode" && name !== "sslrootcert") throw new TypeError("the migration URL may only set sslmode and sslrootcert");
   }
-  const mode = url.searchParams.get("sslmode") ?? "disable";
+  // Explicit, because the driver would also read PGSSLMODE and the engine would not.
+  const mode = url.searchParams.get("sslmode") ?? (["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ? "disable" : undefined);
   const authority = url.searchParams.get("sslrootcert");
   if (mode !== "disable" && mode !== "verify-full") throw new TypeError("sslmode of the migration URL must be verify-full or disable");
   if (mode === "disable" && authority !== null) throw new TypeError("sslrootcert needs sslmode=verify-full");
+  url.searchParams.set("sslmode", mode);
+  const driver = url.href;
   // Puts the migration history next to the tables, apart from the one of the product.
   url.search = "";
   url.searchParams.set("schema", "identity");
   url.searchParams.set("sslmode", mode === "disable" ? "disable" : "require");
   if (mode !== "disable") url.searchParams.set("sslaccept", "strict");
   if (authority !== null) url.searchParams.set("sslcert", resolve(authority));
-  return url.href;
+  return { driver, engine: url.href };
 }
 
 /** Applies the pending migrations, then the rights. Run it in the deployment pipeline, never at application start. */
@@ -69,15 +72,25 @@ export async function migrate({ connectionString, runtimeRole, maintenanceRole, 
   enginePath = resolve(enginePath);
   if (!Object.values(SCHEMA_ENGINES).includes(hash("sha256", await readFile(enginePath), "hex"))) throw new Error("the Prisma schema engine is not the pinned one");
 
-  const url = engineUrl(connectionString);
-  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
-  await client.connect();
-  try {
+  const { driver, engine } = migrationUrls(connectionString);
+  await withClient(driver, async (client) => {
     const { rows } = await client.query<{ name: string }>("SELECT current_user AS name");
     // The owner of the tables could give itself every right again.
     if (new Set([rows[0]?.name, runtimeRole, maintenanceRole]).size !== 3) throw new Error("migration, runtime and maintenance need three different roles");
-    await deploy(url, enginePath);
-    await client.query(await readSql("grants", { runtime: runtimeRole, maintenance: maintenanceRole }));
+  });
+  await deploy(engine, enginePath);
+  // A new connection: the first one could have been closed for being idle.
+  const grants = await readSql("grants", { runtime: runtimeRole, maintenance: maintenanceRole });
+  await withClient(driver, (client) => client.query(grants));
+}
+
+async function withClient(connectionString: string, work: (client: pg.Client) => Promise<unknown>): Promise<void> {
+  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
+  // Without a listener, a lost connection would end the process. The running query reports it as well.
+  client.on("error", () => undefined);
+  await client.connect();
+  try {
+    await work(client);
   } finally {
     await client.end();
   }

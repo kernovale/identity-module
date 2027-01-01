@@ -7,7 +7,7 @@ const rawSql = [{
   selector: "MemberExpression[property.name=/^(\\$queryRawUnsafe|\\$executeRawUnsafe|raw)$/], MemberExpression[property.value=/^(\\$queryRawUnsafe|\\$executeRawUnsafe|raw)$/]",
   message: "Use $queryRaw or $executeRaw as a tagged template.",
 }, {
-  selector: "CallExpression[callee.property.name=/^(\\$queryRaw|\\$executeRaw|sql)$/], CallExpression[callee.property.value=/^(\\$queryRaw|\\$executeRaw|sql)$/], Property[key.name=/^\\$(query|execute)Raw/], ImportSpecifier[imported.name=/^(raw|sql)$/]",
+  selector: ":not(TaggedTemplateExpression) > MemberExpression[property.name=/^(\\$queryRaw|\\$executeRaw|sql)$/], MemberExpression[property.value=/^(\\$queryRaw|\\$executeRaw|sql)$/], NewExpression[callee.property.name='Sql'], Property[key.name=/^\\$(query|execute)Raw/], ImportSpecifier[imported.name=/^(raw|sql|Sql)$/]",
   message: "Only as a tagged template on the transaction. A plain call could pass text as SQL.",
 }, {
   selector: "ImportExpression",

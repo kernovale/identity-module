@@ -1,5 +1,5 @@
 # M2 Plan: Registration and Activation
-**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)).
+**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)). M2.3 is complete and reviewed (`449584a`): two P1, two P2 and ten P3, all corrected except one P3 without effect (a clock fault that no test notices). Two additions wait for the maintainer, see the gates "Default role" and "Startup check of the database role". CI has not run on any M2 commit yet, and the TLS checks of the Prisma engine were tested on macOS only.
 
 Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
 

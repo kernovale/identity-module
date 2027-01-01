@@ -129,6 +129,8 @@ describe("Core lint rules", () => {
     ["Prisma.raw", "export const a = (Prisma: any) => Prisma.raw('x');"],
     ["$queryRaw as a plain call", "export const a = (tx: any) => tx.$queryRaw(['x']);"],
     ["Prisma.sql as a plain call", "export const a = (Prisma: any) => Prisma.sql(['x']);"],
+    ["$queryRaw in a variable", "export const a = (tx: any) => { const q = tx.$queryRaw; return q(['x']); };"],
+    ["new Prisma.Sql", "export const a = (Prisma: any) => new Prisma.Sql(['x'], []);"],
     ["a destructured raw query", "export const a = ({ $queryRawUnsafe }: any) => $queryRawUnsafe('x');"],
     ["an imported raw", 'import { raw } from "@prisma/client/runtime/client"; export const a = raw("x");'],
     ["a dynamic import", 'export const a = () => import("pg");'],

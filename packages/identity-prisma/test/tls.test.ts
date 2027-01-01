@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createSecureContext, TLSSocket } from "node:tls";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { engineUrl, migrate } from "../src/migrate.js";
+import { migrate, migrationUrls } from "../src/migrate.js";
 import { createPersistence } from "../src/index.js";
 import { admin, bootstrap, query, roleName, urlFor } from "./server.js";
 import { server } from "./support.js";
@@ -18,11 +18,11 @@ const file = (path: string) => join(work, path);
 const openssl = (...args: string[]) => execFileSync("openssl", args, { cwd: work, stdio: "pipe" });
 
 /** An authority, and a certificate of it for the host. */
-async function issue(authority: string, host: string): Promise<void> {
-  openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", `/CN=${authority}`, "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign", "-keyout", `${authority}.key`, "-out", `${authority}.pem`);
-  openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", `/CN=${host}`, "-keyout", `${authority}-host.key`, "-out", `${authority}.csr`);
-  await writeFile(file(`${authority}.ext`), `subjectAltName=DNS:${host}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`);
-  openssl("x509", "-req", "-days", "30", "-in", `${authority}.csr`, "-CA", `${authority}.pem`, "-CAkey", `${authority}.key`, "-CAcreateserial", "-extfile", `${authority}.ext`, "-out", `${authority}-host.pem`);
+async function issue(authority: string, host: string, name = authority): Promise<void> {
+  if (name === authority) openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "30", "-subj", `/CN=${authority}`, "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign", "-keyout", `${authority}.key`, "-out", `${authority}.pem`);
+  openssl("req", "-newkey", "rsa:2048", "-nodes", "-subj", `/CN=${host}`, "-keyout", `${name}-host.key`, "-out", `${name}.csr`);
+  await writeFile(file(`${name}.ext`), `subjectAltName=DNS:${host}\nextendedKeyUsage=serverAuth\nbasicConstraints=CA:FALSE\n`);
+  openssl("x509", "-req", "-days", "30", "-in", `${name}.csr`, "-CA", `${authority}.pem`, "-CAkey", `${authority}.key`, "-set_serial", "7", "-extfile", `${name}.ext`, "-out", `${name}-host.pem`);
 }
 /** PostgreSQL behind TLS. Connection n shows certificate n, the last one from then on. "none" refuses TLS. */
 async function listen(...certificates: string[]): Promise<{ port: number; connections: () => number }> {
@@ -51,7 +51,9 @@ const tables = async () => (await query(urlFor(server, "admin", name), "SELECT 1
 
 beforeAll(async () => {
   work = await mkdtemp(join(tmpdir(), "identity-tls-"));
-  await Promise.all([issue("good", "localhost"), issue("other", "localhost"), issue("elsewhere", "db.example.test")]);
+  await Promise.all([issue("good", "localhost"), issue("other", "localhost")]);
+  // The right authority, so that only the host name is wrong.
+  await issue("good", "db.example.test", "elsewhere");
 });
 beforeEach(async () => { name = `${server.id}_tls${String(round++)}`; await bootstrap(server, name); });
 afterAll(async () => {
@@ -72,8 +74,7 @@ describe("identity-migrate over TLS", () => {
   it.each([["no TLS", "none"], ["an unknown authority", "other"], ["another host name", "elsewhere"]])("sends the engine to no server with %s", async (_name, certificate) => {
     for (const certificates of [[certificate], ["good", certificate]]) {
       const { port, connections } = await listen(...certificates);
-      const authority = certificate === "elsewhere" && certificates.length === 1 ? "elsewhere" : "good";
-      await expect(run(url(port, verified(authority)))).rejects.toThrow();
+      await expect(run(url(port, verified("good")))).rejects.toThrow();
       expect(connections()).toBeGreaterThanOrEqual(certificates.length);
       expect(await tables()).toBe(0);
     }
@@ -84,8 +85,19 @@ describe("identity-migrate over TLS", () => {
     expect(await tables()).toBe(0);
   });
   it.each(["sslmode=require", "sslmode=prefer", "sslmode=no-verify", "sslmode=verify-ca", "sslmode=VERIFY-FULL", "sslmode=verify-full&sslaccept=accept_invalid_certs", "ssl=true", "sslrootcert=x", "host=elsewhere", "schema=public"])(
-    "refuses %s, which the engine reads differently", (params) => { expect(() => engineUrl(`postgresql://u:hunter2@localhost/db?${params}`)).toThrow(/^(?!.*hunter2).*(sslmode|sslrootcert)/); });
-  it("refuses a URL without repeating it", () => { expect(() => engineUrl("hunter2")).toThrow(/^the migration URL must be a PostgreSQL URL$/); });
+    "refuses %s, which the engine reads differently", (params) => { expect(() => migrationUrls(`postgresql://u:hunter2@localhost/db?${params}`)).toThrow(/^(?!.*hunter2).*(sslmode|sslrootcert)/); });
+  it("needs an explicit choice for another machine, and ignores PGSSLMODE", () => {
+    expect(() => migrationUrls("postgresql://u:hunter2@db.example.test/db")).toThrow(/^sslmode of the migration URL must be/);
+    const plain = { driver: "postgresql://u:p@localhost/db?sslmode=disable", engine: "postgresql://u:p@localhost/db?schema=identity&sslmode=disable" };
+    expect(migrationUrls("postgresql://u:p@localhost/db")).toEqual(plain);
+    expect(migrationUrls("postgresql://u:p@db/db?sslmode=disable").driver).toBe("postgresql://u:p@db/db?sslmode=disable");
+  });
+  it("adds the rights even when the server closes idle connections during the migration", async () => {
+    await admin(`ALTER DATABASE ${name} SET idle_session_timeout = '20ms'`);
+    await run(urlFor(server, "migrator", name));
+    expect(await query(urlFor(server, "admin", name), `SELECT has_table_privilege('${roleName(server, "runtime")}', 'identity.accounts', 'INSERT') AS ok`)).toEqual([{ ok: true }]);
+  });
+  it("refuses a URL without repeating it", () => { expect(() => migrationUrls("hunter2")).toThrow(/^the migration URL must be a PostgreSQL URL$/); });
   it.each([["the migration role", "migrator"], ["the same role twice", "maintenance"]] as const)("refuses %s as the runtime role", async (_name, role) => {
     await expect(run(urlFor(server, "migrator", name), { runtimeRole: roleName(server, role) })).rejects.toThrow("three different roles");
     expect(await tables()).toBe(0);
@@ -99,7 +111,7 @@ describe("the runtime over TLS", () => {
     expect(await now(url(port, verified("good"), "runtime"))).toBeInstanceOf(Date);
     for (const certificate of ["other", "elsewhere", "none"]) {
       const bad = await listen(certificate);
-      await expect(now(url(bad.port, verified(certificate === "elsewhere" ? "elsewhere" : "good"), "runtime"))).rejects.toMatchObject({ reason: "DATABASE_UNAVAILABLE" });
+      await expect(now(url(bad.port, verified("good"), "runtime"))).rejects.toMatchObject({ reason: "DATABASE_UNAVAILABLE" });
     }
   });
 });
