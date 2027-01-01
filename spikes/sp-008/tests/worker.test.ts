@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { assertPolicy, backoffMs, claim, finish, maySend, OutboxWorker, PermanentDeliveryError, release, sweep } from "../src/outbox.ts";
-import { registerPending } from "../src/registration.ts";
+import pg from "pg";
+import { assertPolicy, backoffMs, claim, connectionOptions, finish, maySend, OutboxWorker, PermanentDeliveryError, release, sweep } from "../src/outbox.ts";
+import { registerPending, resend } from "../src/registration.ts";
 import { cipher, createFixture, policy, sleep, until, type Fixture } from "./support.ts";
 
 let f: Fixture;
@@ -39,6 +40,7 @@ describe("claims", () => {
     await Promise.all(Array.from({ length: 20 }, () => add()));
     const strict = f.client("-c default_transaction_isolation=repeatable\\ read");
     const claimed = (await Promise.all(Array.from({ length: 10 }, () => claim(strict, policy, 2)))).flat().map((m) => m.message_id);
+    expect(claimed.length).toBeGreaterThan(0);
     expect(new Set(claimed).size).toBe(claimed.length);
   });
 
@@ -48,6 +50,68 @@ describe("claims", () => {
       await tx.$queryRaw`SELECT 1 FROM identity.outbox_messages WHERE message_id = ${locked.messageId}::uuid FOR UPDATE`;
       expect((await claim(f.client(), policy)).map((m) => m.message_id)).toEqual([free.messageId]);
     });
+  });
+});
+
+describe("selection", () => {
+  const set = (id: string, change: string) => f.test.query("admin", `UPDATE identity.outbox_messages SET ${change} WHERE message_id = $1`, [id]);
+
+  it("never claims an expired or exhausted message, even when the sweep missed it", async () => {
+    await set((await add()).messageId, "expires_at = now()");
+    await set((await add()).messageId, `attempt_count = ${String(policy.maxAttempts)}`);
+    expect(await claim(f.db, policy)).toEqual([]);
+  });
+
+  it("takes the message that has waited longest first", async () => {
+    const [newer, older] = [await add(), await add()];
+    await set(older.messageId, "next_attempt_at = now() - interval '1 minute'");
+    expect((await claim(f.db, policy, 1)).map((m) => m.message_id)).toEqual([older.messageId]);
+    expect((await claim(f.db, policy, 1)).map((m) => m.message_id)).toEqual([newer.messageId]);
+  });
+
+  it("sweeps in limited batches and skips locked rows", async () => {
+    const ids = [await add(), await add(), await add(), await add()].map((m) => m.messageId);
+    for (const id of ids) await set(id, "expires_at = now()");
+    expect(await sweep(f.db, policy, 2)).toBe(2);
+    await f.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM identity.outbox_messages WHERE message_id = ANY(${ids}::uuid[]) AND status = 'PENDING' ORDER BY message_id LIMIT 1 FOR UPDATE`;
+      expect(await sweep(f.client(), policy)).toBe(1);
+    });
+  });
+});
+
+describe("a session that stalls inside a transaction", () => {
+  /** Claims without committing and then does nothing, like a paused host. */
+  const stall = async (id: string, idleMs: number) => {
+    const session = new pg.Client({ connectionString: f.test.url("runtime"), options: connectionOptions(idleMs) });
+    session.on("error", () => undefined); // PostgreSQL ends it.
+    await session.connect();
+    await session.query("BEGIN");
+    await session.query(`UPDATE identity.outbox_messages SET status = 'LEASED', claim_token = gen_random_uuid(), lease_until = now(), attempt_count = 1 WHERE message_id = $1`, [id]);
+    return session;
+  };
+
+  it("loses its locks to the idle timeout, and the message is delivered", async () => {
+    const { messageId } = await add();
+    const session = await stall(messageId, 400);
+    try {
+      const worker = new OutboxWorker(f.db, cipher, ok, policy);
+      expect(await worker.runOnce()).toEqual([]); // The lease cannot help: the row is locked.
+      await until(async () => (await worker.runOnce()).includes("DELIVERED"), 3000);
+    } finally {
+      await session.end().catch(() => undefined);
+    }
+  });
+
+  it("does not block an account operation for longer than the lock timeout", async () => {
+    const issued = await add();
+    const session = await stall(issued.messageId, 10_000);
+    const api = f.client("-c lock_timeout=300");
+    const started = Date.now();
+    await expect(resend(api, cipher, issued.accountId, "blocked@example.test")).rejects.toMatchObject({ code: "P2010" });
+    expect(Date.now() - started).toBeLessThan(2000);
+    await session.end();
+    await resend(api, cipher, issued.accountId, "blocked@example.test");
   });
 });
 
@@ -127,6 +191,37 @@ describe("retries", () => {
     expect(Date.now() - started).toBeLessThan(policy.leaseMs);
   });
 
+  it("tells the adapter to abort", async () => {
+    await add();
+    let signal: AbortSignal | undefined;
+    await new OutboxWorker(f.db, cipher, (_, given) => { signal = given; return new Promise(() => undefined); }, policy).runOnce();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it("can send as many copies as there are attempts when a provider accepts but answers too late", async () => {
+    const { messageId } = await add();
+    let copies = 0;
+    const worker = new OutboxWorker(f.db, cipher, () => { copies++; return new Promise(() => undefined); }, policy);
+    for (let i = 0; i < policy.maxAttempts + 1; i++) { await worker.runOnce(); await makeDue(messageId); }
+    expect(copies).toBe(policy.maxAttempts);
+  });
+
+  it("repeats a failed result write instead of sending again", async () => {
+    await add();
+    let transactions = 0;
+    let sends = 0;
+    // The worker's transactions are: sweep, claim, last check, result.
+    const flaky = new Proxy(f.db, { get(target, name) {
+      if (name !== "$transaction") return Reflect.get(target, name) as unknown;
+      return async (...args: Parameters<typeof target.$transaction>) => {
+        if (++transactions === 4) throw new Error("Connection terminated");
+        return target.$transaction(...args);
+      };
+    } });
+    expect(await new OutboxWorker(flaky, cipher, () => { sends++; return Promise.resolve(); }, policy).runOnce()).toEqual(["DELIVERED"]);
+    expect(sends).toBe(1);
+  });
+
   it("stores only fixed error codes", async () => {
     await add();
     const [held] = await claim(f.db, policy);
@@ -141,7 +236,7 @@ describe("retries", () => {
     }
   });
 
-  it.each([["leaseMs", 999], ["concurrency", 0], ["concurrency", 51], ["maxAttempts", 0], ["maxAttempts", Infinity], ["deliveryTimeoutMs", 1.5], ["backoffCapMs", 1], ["backoffCapMs", 86_400_001], ["pollMs", 0]])("refuses the unsafe policy %s=%s", (name, value) => {
+  it.each([["leaseMs", 999], ["concurrency", 0], ["concurrency", 51], ["maxAttempts", 0], ["maxAttempts", Infinity], ["deliveryTimeoutMs", 1.5], ["backoffCapMs", 1], ["backoffCapMs", 86_400_001], ["pollMs", 0], ["pollMs", 60_001], ["leaseMs", 600_001], ["deliveryTimeoutMs", 60_001]])("refuses the unsafe policy %s=%s", (name, value) => {
     expect(() => { assertPolicy({ ...policy, [name]: value }); }).toThrow(RangeError);
   });
 });
@@ -185,6 +280,21 @@ describe("no transaction around the network", () => {
     await f.test.query("admin", "SELECT 1 FROM identity.outbox_messages WHERE message_id = $1 FOR UPDATE NOWAIT", [messageId]);
     finishDelivery();
     expect(await run).toEqual(["DELIVERED"]);
+  });
+});
+
+describe("observer", () => {
+  it("hears every outcome, and its own failure stops nothing", async () => {
+    const seen: string[] = [];
+    const observe = (event: { code: string }) => { seen.push(event.code); throw new Error("observer"); };
+    const worker = new OutboxWorker(f.db, cipher, ok, policy, observe);
+    worker.start();
+    await add();
+    await until(() => seen.length === 1);
+    await add();
+    await until(() => seen.length === 2);
+    await worker.stop();
+    expect(seen).toEqual(["DELIVERED", "DELIVERED"]);
   });
 });
 

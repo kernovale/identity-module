@@ -10,7 +10,7 @@ import { PrismaClient } from "../../sp-002/identity/generated/client.ts";
 import { createTestDatabase, deployIdentity, type TestDatabase } from "../../sp-002/support/db.ts";
 import type { KeyState } from "../../sp-005/src/keyring.ts";
 import { SecretCipher } from "../../sp-005/src/secrets.ts";
-import type { DeliveryRequest, WorkerPolicy } from "../src/outbox.ts";
+import { connectionOptions, type DeliveryRequest, type WorkerPolicy } from "../src/outbox.ts";
 
 export const keyHex = randomBytes(32).toString("hex");
 export const key = (id: string, hex = keyHex, state: KeyState = "ACTIVE") => ({ id, state, key: createSecretKey(Buffer.from(hex, "hex")) });
@@ -46,7 +46,7 @@ export async function createFixture(): Promise<Fixture> {
   await test.query("migrator", sql);
   const clients: PrismaClient[] = [];
   const connect = (connectionString: string, options?: string) => {
-    const created = new PrismaClient({ adapter: new PrismaPg({ connectionString, max: 10, ...(options ? { options } : {}) }) });
+    const created = new PrismaClient({ adapter: new PrismaPg({ connectionString, max: 10, options: `${connectionOptions()} ${options ?? ""}` }) });
     clients.push(created);
     return created;
   };

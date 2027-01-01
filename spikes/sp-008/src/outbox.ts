@@ -7,11 +7,18 @@
 // - Delivery is at least once. A crash after sending and before finishing sends again.
 import { randomInt, randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "../../sp-002/identity/generated/client.ts";
+import { classify } from "../../sp-003/src/errors.ts";
 import { inTransaction } from "../../sp-003/src/operations.ts";
 import { KeyUnavailableError } from "../../sp-005/src/keyring.ts";
-import { DecryptionError, type SecretCipher } from "../../sp-005/src/secrets.ts";
+import { type SecretCipher } from "../../sp-005/src/secrets.ts";
 
 type Tx = Prisma.TransactionClient;
+/**
+ * For every connection that touches the outbox, API included. A lease does not help against a worker
+ * that stalls inside a transaction: its row locks stay until PostgreSQL ends the session.
+ */
+export const connectionOptions = (idleInTransactionMs = 5000, lockMs = 3000): string =>
+  `-c idle_in_transaction_session_timeout=${String(idleInTransactionMs)} -c lock_timeout=${String(lockMs)} -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3`;
 const bytes = (value: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(value);
 
 export interface Mail { readonly to: string; readonly proof: string }
@@ -63,7 +70,7 @@ export interface WorkerPolicy {
 export function assertPolicy(p: WorkerPolicy): void {
   const values = [p.concurrency, p.leaseMs, p.deliveryTimeoutMs, p.maxAttempts, p.backoffBaseMs, p.backoffCapMs, p.pollMs];
   if (values.some((v) => !Number.isSafeInteger(v) || v < 1)) throw new RangeError("policy values must be positive integers");
-  if (p.concurrency > 50 || p.maxAttempts > 100) throw new RangeError("policy is unbounded");
+  if (p.concurrency > 50 || p.maxAttempts > 100 || p.deliveryTimeoutMs > 60_000 || p.leaseMs > 600_000 || p.pollMs > 60_000) throw new RangeError("policy is unbounded");
   if (p.leaseMs < 2 * p.deliveryTimeoutMs) throw new RangeError("the lease must be at least twice the delivery timeout");
   if (p.backoffCapMs < p.backoffBaseMs || p.backoffCapMs > 86_400_000) throw new RangeError("invalid backoff");
 }
@@ -87,7 +94,7 @@ export async function sweep(db: PrismaClient, policy: WorkerPolicy, limit = 100)
       SELECT message_id FROM identity.outbox_messages
        WHERE (status = 'PENDING' OR (status = 'LEASED' AND lease_until <= statement_timestamp()))
          AND (expires_at <= statement_timestamp() OR attempt_count >= ${policy.maxAttempts})
-       ORDER BY message_id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+       ORDER BY expires_at, message_id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     UPDATE identity.outbox_messages m
        SET status = CASE WHEN m.expires_at <= statement_timestamp() THEN 'EXPIRED' ELSE 'FAILED' END,
            last_error = CASE WHEN m.expires_at <= statement_timestamp() THEN m.last_error ELSE 'ATTEMPTS_EXHAUSTED' END,
@@ -150,13 +157,17 @@ export interface DeliveryRequest extends Mail {
   readonly type: string;
 }
 export type Deliver = (request: DeliveryRequest, signal: AbortSignal) => Promise<void>;
-export type Outcome = "DELIVERED" | "RETRY" | "FAILED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "UNRECORDED";
+export type Outcome = "DELIVERED" | "RETRY" | "FAILED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "PAYLOAD_UNREADABLE" | "UNRECORDED" | "INTERNAL_ERROR";
+/** For metrics and alerts. Fixed codes and message IDs only. */
+export interface WorkerEvent { readonly code: Outcome | "OUTBOX_UNAVAILABLE"; readonly messageId?: string }
+/** The payload is authentic but says something else than its row. Only this is final at once. */
+class EnvelopeMismatchError extends Error { override readonly name = "EnvelopeMismatchError"; }
 
 export class OutboxWorker {
   #running: { readonly stop: AbortController; readonly done: Promise<void> } | undefined;
 
   constructor(readonly db: PrismaClient, readonly cipher: SecretCipher, readonly deliver: Deliver, readonly policy: WorkerPolicy,
-    readonly onError: (code: "OUTBOX_UNAVAILABLE") => void = () => undefined) {
+    readonly observe: (event: WorkerEvent) => void = () => undefined) {
     assertPolicy(policy);
   }
 
@@ -168,11 +179,33 @@ export class OutboxWorker {
   }
 
   async #process(message: Claimed): Promise<Outcome> {
+    let code: Outcome;
     try {
-      return await this.#attempt(message);
-    } catch {
-      // The database failed after the claim. The lease ends by itself and the message is claimed again.
-      return "UNRECORDED";
+      code = await this.#attempt(message);
+    } catch (error) {
+      // After either, the lease ends by itself and the message is claimed again.
+      code = classify(error) === "BUG" ? "INTERNAL_ERROR" : "UNRECORDED";
+    }
+    this.#report({ code, messageId: message.message_id });
+    return code;
+  }
+
+  /** A faulty observer must not stop deliveries. */
+  #report(event: WorkerEvent): void {
+    try { this.observe(event); } catch { /* Nothing safe is left to do here. */ }
+  }
+
+  /** The mail is out, so a failed write would mean a duplicate. Repeating it is safe because of the claim token. */
+  async #finishDelivered(message: Claimed): Promise<Outcome> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        if (await finish(this.db, message, "DELIVERED")) return "DELIVERED";
+        // False after an error can also mean that the first try did commit.
+        return attempt === 1 ? "LOST" : "UNRECORDED";
+      } catch (error) {
+        if (attempt >= 3) throw error;
+        await new Promise((done) => { setTimeout(done, this.policy.backoffBaseMs / 10); });
+      }
     }
   }
 
@@ -181,11 +214,11 @@ export class OutboxWorker {
     try {
       mail = this.#open(message);
     } catch (error) {
-      if (error instanceof KeyUnavailableError) {
-        // An outage of ours, not a failed delivery: it costs no attempt and is bounded by the expiry.
-        return (await release(this.db, message, this.policy.backoffCapMs, "KEY_UNAVAILABLE", true)) ? "KEY_UNAVAILABLE" : "LOST";
-      }
-      return (await finish(this.db, message, "FAILED", "PAYLOAD_INVALID")) ? "FAILED" : "LOST";
+      if (error instanceof EnvelopeMismatchError) return (await finish(this.db, message, "FAILED", "PAYLOAD_INVALID")) ? "FAILED" : "LOST";
+      // An outage of ours, not a failed delivery: it costs no attempt and is bounded by the expiry. GCM cannot tell a
+      // wrong key from a changed payload, and deleting the payload would let one bad replica empty the queue.
+      const code = error instanceof KeyUnavailableError ? "KEY_UNAVAILABLE" : "PAYLOAD_UNREADABLE";
+      return (await release(this.db, message, this.policy.backoffCapMs, code, true)) ? code : "LOST";
     }
     if (!(await maySend(this.db, this.policy, message))) return "NOT_SENT";
     try {
@@ -194,14 +227,16 @@ export class OutboxWorker {
       if (error instanceof PermanentDeliveryError) return (await finish(this.db, message, "FAILED", "REJECTED")) ? "FAILED" : "LOST";
       return (await release(this.db, message, backoffMs(this.policy, message.attempt_count), "DELIVERY_FAILED")) ? "RETRY" : "LOST";
     }
-    return (await finish(this.db, message, "DELIVERED")) ? "DELIVERED" : "LOST";
+    return this.#finishDelivered(message);
   }
 
   #open(message: Claimed): Mail {
     const plain = this.cipher.open({ keyId: message.payload_key_id, nonce: message.payload_nonce,
       ciphertext: message.payload_ciphertext, tag: message.payload_tag }, message.message_id, new Date());
     const envelope = JSON.parse(plain.toString("utf8")) as { v: number; type: string; expiresAt: string; mail: Mail };
-    if (envelope.v !== 1 || envelope.type !== message.type || Date.parse(envelope.expiresAt) !== message.expires_at.getTime()) throw new DecryptionError("envelope mismatch");
+    // A newer format must wait for a newer worker during a rollout.
+    if (envelope.v !== 1) throw new Error("unknown envelope version");
+    if (envelope.type !== message.type || Date.parse(envelope.expiresAt) !== message.expires_at.getTime()) throw new EnvelopeMismatchError("envelope mismatch");
     return envelope.mail;
   }
 
@@ -234,7 +269,7 @@ export class OutboxWorker {
       try {
         busy = (await this.runOnce()).length > 0;
       } catch {
-        this.onError("OUTBOX_UNAVAILABLE");
+        this.#report({ code: "OUTBOX_UNAVAILABLE" });
       }
       if (!busy && !stop.aborted) {
         await new Promise<void>((resume) => {

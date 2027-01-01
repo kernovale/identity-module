@@ -13,6 +13,8 @@ ALTER TABLE identity.outbox_messages
   -- Only fixed codes, so a provider reply with an address in it cannot be stored.
   ADD CONSTRAINT outbox_messages_error_check CHECK (last_error ~ '^[A-Z_]{1,40}$');
 CREATE INDEX outbox_messages_correlation_idx ON identity.outbox_messages (correlation_id) WHERE status IN ('PENDING', 'LEASED');
+-- Lets the sweep skip finished messages.
+CREATE INDEX outbox_messages_open_expiry_idx ON identity.outbox_messages (expires_at) WHERE status IN ('PENDING', 'LEASED');
 
 -- The retention job sees no payload columns and cannot write.
 GRANT USAGE ON SCHEMA identity TO :"maintenance";

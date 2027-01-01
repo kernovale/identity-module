@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { KeyUnavailableError } from "../../sp-005/src/keyring.ts";
 import { SecretCipher } from "../../sp-005/src/secrets.ts";
 import { claim, finish, OutboxWorker, sealMessage } from "../src/outbox.ts";
@@ -8,6 +8,8 @@ import { cipher, createFixture, key, policy, type Fixture } from "./support.ts";
 let f: Fixture;
 beforeAll(async () => { f = await createFixture(); });
 afterAll(() => f.close());
+const drain = async () => { await f.test.query("admin", "DELETE FROM identity.outbox_messages"); };
+beforeEach(drain);
 const counts = async () => (await f.test.query("admin", `SELECT (SELECT count(*) FROM identity.accounts)::int a, (SELECT count(*) FROM identity.account_email_claims)::int c,
   (SELECT count(*) FROM identity.security_action_tokens)::int t, (SELECT count(*) FROM identity.security_events)::int e, (SELECT count(*) FROM identity.outbox_messages)::int o`)).rows[0] as unknown;
 
@@ -42,10 +44,10 @@ describe("one transaction for state, audit and message", () => {
   });
 
   it("does not show a worker an uncommitted message", async () => {
-    let seen = -1;
-    await registerPending(f.db, cipher, "hidden@example.test", 3_600_000, { beforeCommit: async () => { seen = (await claim(f.client(), policy, 50)).filter((m) => m.type === "EMAIL_VERIFICATION").length; } });
-    // Only the messages of the first two tests were visible.
-    expect(seen).toBe(2);
+    const { messageId } = await registerPending(f.db, cipher, "visible@example.test");
+    let seen: string[] = [];
+    await registerPending(f.db, cipher, "hidden@example.test", 3_600_000, { beforeCommit: async () => { seen = (await claim(f.client(), policy, 50)).map((m) => m.message_id); } });
+    expect(seen).toEqual([messageId]);
   });
 
   it("writes nothing when the encryption key is missing", async () => {
@@ -67,8 +69,6 @@ describe("encrypted payload", () => {
   it("binds the payload to its message, type and expiry", async () => {
     const sent: string[] = [];
     const worker = new OutboxWorker(f.db, cipher, (m) => { sent.push(m.messageId); return Promise.resolve(); }, { ...policy, concurrency: 50 });
-    await worker.runOnce(); // Clear earlier messages.
-    sent.length = 0;
     const [moved, source, relabelled, extended, intact] = [await registerPending(f.db, cipher, "b1@example.test"), await registerPending(f.db, cipher, "b2@example.test"),
       await registerPending(f.db, cipher, "b3@example.test"), await registerPending(f.db, cipher, "b4@example.test"), await registerPending(f.db, cipher, "b5@example.test")];
     await f.test.query("admin", `UPDATE identity.outbox_messages t SET payload_ciphertext = s.payload_ciphertext, payload_nonce = s.payload_nonce, payload_tag = s.payload_tag
@@ -77,7 +77,9 @@ describe("encrypted payload", () => {
     await f.test.query("admin", "UPDATE identity.outbox_messages SET expires_at = expires_at + interval '1 day' WHERE message_id = $1", [extended.messageId]);
     await worker.runOnce();
     expect(sent.sort()).toEqual([source.messageId, intact.messageId].sort());
-    for (const bad of [moved, relabelled, extended]) expect(await f.row(bad.messageId)).toMatchObject({ status: "FAILED", last_error: "PAYLOAD_INVALID", payload_ciphertext: null });
+    // Not authentic: could also be our key, so it waits. Authentic but different: final.
+    expect(await f.row(moved.messageId)).toMatchObject({ status: "PENDING", attempt_count: 0, last_error: "PAYLOAD_UNREADABLE" });
+    for (const bad of [relabelled, extended]) expect(await f.row(bad.messageId)).toMatchObject({ status: "FAILED", last_error: "PAYLOAD_INVALID", payload_ciphertext: null });
   });
 
   it("delivers a message sealed with the previous key after a rotation", async () => {
@@ -103,6 +105,26 @@ describe("encrypted payload", () => {
     expect(await new OutboxWorker(f.db, cipher, deliver, policy).runOnce()).toEqual(["DELIVERED"]);
   });
 
+  it("does not lose messages when one worker has wrong bytes under the right key ID", async () => {
+    const issued = await registerPending(f.db, cipher, "wrongbytes@example.test");
+    const wrong = new SecretCipher("outbox-payload", [key("k1", "ef".repeat(32))]);
+    expect(await new OutboxWorker(f.db, wrong, () => Promise.reject(new Error("must not send")), policy).runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+    const row = await f.row(issued.messageId);
+    // Waits for the longest delay, so a broken worker does not spin.
+    expect((row["next_attempt_at"] as Date).getTime() - Date.now()).toBeGreaterThan(policy.backoffCapMs / 2);
+    await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now()");
+    expect(await new OutboxWorker(f.db, cipher, () => Promise.resolve(), policy).runOnce()).toEqual(["DELIVERED"]);
+  });
+
+  it("leaves an unknown envelope version for a newer worker", async () => {
+    const issued = await registerPending(f.db, cipher, "version@example.test");
+    const sealed = cipher.seal(Buffer.from(JSON.stringify({ v: 2 })), issued.messageId);
+    await f.test.query("admin", "UPDATE identity.outbox_messages SET payload_ciphertext = $2, payload_nonce = $3, payload_tag = $4 WHERE message_id = $1",
+      [issued.messageId, sealed.ciphertext, sealed.nonce, sealed.tag]);
+    expect(await new OutboxWorker(f.db, cipher, () => Promise.reject(new Error("must not send")), policy).runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+    expect(await f.row(issued.messageId)).toMatchObject({ status: "PENDING", attempt_count: 0 });
+  });
+
   it("refuses a revoked key like a missing one", async () => {
     await registerPending(f.db, cipher, "revoked@example.test");
     const revoked = new SecretCipher("outbox-payload", [key("k2", "ab".repeat(32)), key("k1", undefined, "REVOKED")]);
@@ -111,10 +133,7 @@ describe("encrypted payload", () => {
 });
 
 describe("a newer proof", () => {
-  const drain = async () => { await f.test.query("admin", "DELETE FROM identity.outbox_messages"); };
-
   it("cancels the waiting message of the older one", async () => {
-    await drain();
     const first = await registerPending(f.db, cipher, "again@example.test");
     const second = await resend(f.db, cipher, first.accountId, "again@example.test");
     const proofs: string[] = [];
@@ -124,7 +143,6 @@ describe("a newer proof", () => {
   });
 
   it("takes a claimed message away from its worker before it is sent", async () => {
-    await drain();
     const first = await registerPending(f.db, cipher, "claimed@example.test");
     const [held] = await claim(f.db, policy);
     await resend(f.db, cipher, first.accountId, "claimed@example.test");
@@ -134,7 +152,6 @@ describe("a newer proof", () => {
   });
 
   it("is noticed by a worker between its claim and its delivery", async () => {
-    await drain();
     const first = await registerPending(f.db, cipher, "between@example.test");
     let transactions = 0;
     // The worker's transactions are: sweep, claim, last check. Replace the proof right before the third.
@@ -151,7 +168,6 @@ describe("a newer proof", () => {
   });
 
   it("leaves a mail that was already on its way with a worthless proof", async () => {
-    await drain();
     const first = await registerPending(f.db, cipher, "late@example.test");
     let second: string | undefined;
     const worker = new OutboxWorker(f.db, cipher, async () => { second = (await resend(f.db, cipher, first.accountId, "late@example.test")).proof; }, { ...policy, concurrency: 1 });

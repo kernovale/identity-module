@@ -91,7 +91,7 @@ describe("outages", () => {
   it("a running worker reports a database outage and continues afterwards", async () => {
     const errors: string[] = [];
     const sent: string[] = [];
-    const worker = new OutboxWorker(f.client("-c application_name=loop"), cipher, (m) => { sent.push(m.messageId); return Promise.resolve(); }, policy, (code) => errors.push(code));
+    const worker = new OutboxWorker(f.client("-c application_name=loop"), cipher, (m) => { sent.push(m.messageId); return Promise.resolve(); }, policy, (event) => { if (event.code !== "DELIVERED") errors.push(event.code); });
     worker.start();
     await f.test.query("admin", `ALTER ROLE ${f.test.roles.runtime} NOLOGIN`);
     await f.test.query("admin", "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'loop'");
