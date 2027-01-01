@@ -132,6 +132,79 @@ describe("encrypted payload", () => {
     expect(count("PAYLOAD_UNREADABLE")).toBeLessThanOrEqual(slow.concurrency + 8);
   });
 
+  describe("with many messages nobody can read in front of new ones", () => {
+    const patient = { ...policy, backoffBaseMs: 1000, backoffCapMs: 2000 };
+    const current = new SecretCipher("outbox-payload", [key("k2", "ab".repeat(32)), key("k1", undefined, "REVOKED")]);
+    let run = 0;
+    /** Runs one worker until five new messages are out. Returns how long that took and the events. */
+    const deliverNew = async (worker: SecretCipher, old: SecretCipher, beforeNew: (running: OutboxWorker) => Promise<void> = () => Promise.resolve()) => {
+      const suffix = `${String(run++)}@example.test`;
+      for (let i = 0; i < 30; i++) await registerPending(f.db, old, `old${String(i)}-${suffix}`);
+      await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now() - interval '1 minute', created_at = now() - interval '1 minute'");
+      const events: { code: string; waiting?: number }[] = [];
+      const sender = new OutboxWorker(f.db, worker, () => Promise.resolve(), patient, (event) => { events.push(event); });
+      await beforeNew(sender);
+      for (let i = 0; i < 5; i++) await registerPending(f.db, worker, `new${String(i)}-${suffix}`);
+      const delivered = () => events.filter((e) => e.code === "DELIVERED").length;
+      const started = performance.now();
+      sender.start();
+      try { await until(() => delivered() >= 5, 8000); } finally { await sender.stop(); }
+      return { took: performance.now() - started, events };
+    };
+
+    it("does not let messages with a revoked key delay them, and reports how many wait", async () => {
+      const { took, events } = await deliverNew(current, cipher);
+      expect(took).toBeLessThan(patient.backoffBaseMs / 2);
+      expect(events.filter((e) => e.code === "KEY_UNAVAILABLE" && e.waiting === undefined)).toHaveLength(patient.concurrency);
+      expect(events).toContainEqual({ code: "KEY_UNAVAILABLE", waiting: 30 });
+      const { rows } = await f.test.query("admin", "SELECT count(*)::int AS n FROM identity.outbox_messages WHERE status = 'PENDING' AND attempt_count = 0");
+      expect(rows).toEqual([{ n: 30 }]);
+    });
+
+    it("delays them by one pause at most when the key bytes were replaced under the same ID", async () => {
+      const replaced = new SecretCipher("outbox-payload", [key("k1", "ab".repeat(32))]);
+      const { took } = await deliverNew(replaced, cipher);
+      expect(took).toBeLessThan(patient.backoffBaseMs * 1.5);
+    });
+
+    it("does not delay them at all once the key has worked", async () => {
+      const replaced = new SecretCipher("outbox-payload", [key("k1", "ab".repeat(32))]);
+      const { took } = await deliverNew(replaced, cipher, async (sender) => {
+        await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now() + interval '1 hour'");
+        await registerPending(f.db, replaced, "proof@example.test");
+        expect(await sender.runOnce()).toEqual(["DELIVERED"]);
+        await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now() - interval '1 minute' WHERE status = 'PENDING'");
+      });
+      expect(took).toBeLessThan(patient.backoffBaseMs / 2);
+    });
+
+    it("keeps using a good key while another one is in doubt", async () => {
+      const mixed = new SecretCipher("outbox-payload", [key("k2", "ab".repeat(32)), key("k1", "ef".repeat(32), "VERIFICATION_ONLY")]);
+      const { took } = await deliverNew(mixed, cipher);
+      expect(took).toBeLessThan(patient.backoffBaseMs / 2);
+    });
+
+    it("tries a doubted key with the newest message that is not known to be unreadable", async () => {
+      const ids: string[] = [];
+      for (let i = 0; i < 3; i++) ids.push((await registerPending(f.db, cipher, `probe${String(i)}@example.test`)).messageId);
+      await f.test.query("admin", "UPDATE identity.outbox_messages SET last_error = 'PAYLOAD_UNREADABLE' WHERE message_id = $1", [ids[2]]);
+      expect((await claim(f.db, policy, 1, ["k1"], true)).map((m) => m.message_id)).toEqual([ids[1]]);
+      expect(await claim(f.db, policy, 5, ["k2"], true)).toEqual([]);
+      expect(await claim(f.db, policy, 5, ["k1"])).toEqual([]);
+    });
+  });
+
+  it("tries a doubted key with one message per pause", async () => {
+    await Promise.all(Array.from({ length: 12 }, (_, i) => registerPending(f.db, cipher, `single${String(i)}@example.test`)));
+    const worker = new OutboxWorker(f.db, new SecretCipher("outbox-payload", [key("k1", "ef".repeat(32))]), () => Promise.resolve(), { ...policy, backoffBaseMs: 400 });
+    const claimed: number[] = [];
+    for (let i = 0; i < 2; i++) {
+      claimed.push((await worker.runOnce()).length, (await worker.runOnce()).length);
+      await sleep(450);
+    }
+    expect(claimed).toEqual([policy.concurrency, 0, 1, 0]);
+  });
+
   it("leaves an unknown envelope version for a newer worker", async () => {
     const issued = await registerPending(f.db, cipher, "version@example.test");
     const sealed = cipher.seal(Buffer.from(JSON.stringify({ v: 2 })), issued.messageId);

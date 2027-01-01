@@ -10,7 +10,7 @@ import type { Prisma, PrismaClient } from "../../sp-002/identity/generated/clien
 import { classify } from "../../sp-003/src/errors.ts";
 import { inTransaction } from "../../sp-003/src/operations.ts";
 import { KeyUnavailableError } from "../../sp-005/src/keyring.ts";
-import { type SecretCipher } from "../../sp-005/src/secrets.ts";
+import { DecryptionError, type SecretCipher } from "../../sp-005/src/secrets.ts";
 
 type Tx = Prisma.TransactionClient;
 /**
@@ -103,15 +103,21 @@ export async function sweep(db: PrismaClient, policy: WorkerPolicy, limit = 100)
       FROM dead WHERE m.message_id = dead.message_id`);
 }
 
-/** The attempt is counted here, not on failure, so a message that kills its worker cannot loop for ever. */
-export async function claim(db: PrismaClient, policy: WorkerPolicy, limit = policy.concurrency): Promise<Claimed[]> {
+/**
+ * The attempt is counted here, not on failure, so a message that kills its worker cannot loop for ever.
+ * `keyIds` are skipped. With `only` they are the sole ones taken, newest first and known unreadable ones last:
+ * the message most likely to show that a key works.
+ */
+export async function claim(db: PrismaClient, policy: WorkerPolicy, limit = policy.concurrency, keyIds: readonly string[] = [], only = false): Promise<Claimed[]> {
   const token = randomUUID();
   return inTransaction(db, (tx) => tx.$queryRaw<Claimed[]>`
     WITH due AS MATERIALIZED (
       SELECT message_id FROM identity.outbox_messages
        WHERE ((status = 'PENDING' AND next_attempt_at <= statement_timestamp()) OR (status = 'LEASED' AND lease_until <= statement_timestamp()))
          AND expires_at > statement_timestamp() AND attempt_count < ${policy.maxAttempts}
-       ORDER BY next_attempt_at, message_id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+         AND (payload_key_id = ANY(${[...keyIds]}::text[])) = ${only}::boolean
+       ORDER BY CASE WHEN ${only}::boolean THEN last_error IS NOT DISTINCT FROM 'PAYLOAD_UNREADABLE' END,
+                CASE WHEN ${only}::boolean THEN created_at END DESC, next_attempt_at, message_id LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     UPDATE identity.outbox_messages m
        SET status = 'LEASED', claim_token = ${token}::uuid, attempt_count = m.attempt_count + 1,
            lease_until = statement_timestamp() + ${policy.leaseMs}::integer * interval '1 millisecond'
@@ -149,6 +155,14 @@ export async function release(db: PrismaClient, message: Pick<Claimed, "message_
      WHERE message_id = ${message.message_id}::uuid AND status = 'LEASED' AND claim_token = ${message.claim_token}::uuid`)) === 1;
 }
 
+/** Open messages sealed with these keys. */
+export async function countWaiting(db: PrismaClient, keyIds: readonly string[]): Promise<number> {
+  const rows = await inTransaction(db, (tx) => tx.$queryRaw<{ count: number }[]>`
+    SELECT count(*)::integer AS count FROM identity.outbox_messages
+     WHERE status IN ('PENDING', 'LEASED') AND expires_at > statement_timestamp() AND payload_key_id = ANY(${[...keyIds]}::text[])`);
+  return rows[0]?.count ?? 0;
+}
+
 /** The provider refused for good, for example an address that does not exist. Anything else is retried. */
 export class PermanentDeliveryError extends Error { override readonly name = "PermanentDeliveryError"; }
 export interface DeliveryRequest extends Mail {
@@ -158,14 +172,19 @@ export interface DeliveryRequest extends Mail {
 }
 export type Deliver = (request: DeliveryRequest, signal: AbortSignal) => Promise<void>;
 export type Outcome = "DELIVERED" | "RETRY" | "FAILED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "PAYLOAD_UNREADABLE" | "UNRECORDED" | "INTERNAL_ERROR";
-/** For metrics and alerts. Fixed codes and message IDs only. */
-export interface WorkerEvent { readonly code: Outcome | "OUTBOX_UNAVAILABLE"; readonly messageId?: string }
+/** For metrics and alerts. Fixed codes, message IDs and counts only. `waiting`: messages this worker skips because it lacks their key. */
+export interface WorkerEvent { readonly code: Outcome | "OUTBOX_UNAVAILABLE"; readonly messageId?: string; readonly waiting?: number }
 /** The payload is authentic but says something else than its row. Only this is final at once. */
 class EnvelopeMismatchError extends Error { override readonly name = "EnvelopeMismatchError"; }
 
 export class OutboxWorker {
-  /** Set while this worker cannot read what it claims. Time of the monotonic clock. */
-  #suspectUntil: number | undefined;
+  /**
+   * What this worker learned about each key ID. Key bytes never change during its life.
+   * PROVEN: opened a message. UNAVAILABLE: missing, revoked or ended. A number: could not read a message,
+   * so the bytes may be wrong; skipped until that time of the monotonic clock, then tried with one message.
+   */
+  readonly #keys = new Map<string, "PROVEN" | "UNAVAILABLE" | number>();
+  #countAt = 0;
   #running: { readonly stop: AbortController; readonly done: Promise<void> } | undefined;
 
   constructor(readonly db: PrismaClient, readonly cipher: SecretCipher, readonly deliver: Deliver, readonly policy: WorkerPolicy,
@@ -176,14 +195,22 @@ export class OutboxWorker {
   /** One sweep and one batch. Rejects when the database is down. */
   async runOnce(): Promise<Outcome[]> {
     await sweep(this.db, this.policy);
-    if (this.#suspectUntil !== undefined && performance.now() < this.#suspectUntil) return [];
-    // A worker with a bad key fails at once and would win most claims from healthy ones. It pauses, then tries one message.
-    const batch = await claim(this.db, this.policy, this.#suspectUntil === undefined ? this.policy.concurrency : 1);
-    const outcomes = await Promise.all(batch.map((message) => this.#process(message)));
-    const unreadable = outcomes.filter((code) => code === "KEY_UNAVAILABLE" || code === "PAYLOAD_UNREADABLE").length;
-    if (unreadable > 0 && unreadable === outcomes.length) this.#suspectUntil = performance.now() + this.policy.backoffBaseMs;
-    else if (outcomes.length > 0) this.#suspectUntil = undefined;
-    return outcomes;
+    await this.#countUnavailable();
+    // A worker with a bad key fails at once and would win most claims from healthy ones, so it leaves that key alone.
+    const skipped = [...this.#keys].filter(([, state]) => state !== "PROVEN");
+    const retry = skipped.find(([, state]) => typeof state === "number" && state <= performance.now());
+    let batch = retry ? await claim(this.db, this.policy, 1, [retry[0]], true) : [];
+    if (batch.length === 0) batch = await claim(this.db, this.policy, this.policy.concurrency, skipped.map(([id]) => id));
+    return Promise.all(batch.map((message) => this.#process(message)));
+  }
+
+  /** Skipped messages cause no outcome, so their number is reported instead. */
+  async #countUnavailable(): Promise<void> {
+    const ids = [...this.#keys].filter(([, state]) => state === "UNAVAILABLE").map(([id]) => id);
+    if (ids.length === 0 || performance.now() < this.#countAt) return;
+    this.#countAt = performance.now() + this.policy.backoffBaseMs;
+    const waiting = await countWaiting(this.db, ids);
+    if (waiting > 0) this.#report({ code: "KEY_UNAVAILABLE", waiting });
   }
 
   async #process(message: Claimed): Promise<Outcome> {
@@ -227,6 +254,10 @@ export class OutboxWorker {
       // An outage of ours, not a failed delivery: it costs no attempt and is bounded by the expiry. GCM cannot tell a
       // wrong key from a changed payload, and deleting the payload would let one bad replica empty the queue.
       const code = error instanceof KeyUnavailableError ? "KEY_UNAVAILABLE" : "PAYLOAD_UNREADABLE";
+      const keyId = message.payload_key_id;
+      if (code === "KEY_UNAVAILABLE") this.#keys.set(keyId, "UNAVAILABLE");
+      // With a proven key the message itself is damaged, and nothing else has to wait.
+      else if (!(error instanceof DecryptionError && this.#keys.get(keyId) === "PROVEN")) this.#keys.set(keyId, performance.now() + this.policy.backoffBaseMs);
       return (await release(this.db, message, backoffMs(this.policy, 1), code, true)) ? code : "LOST";
     }
     if (!(await maySend(this.db, this.policy, message))) return "NOT_SENT";
@@ -245,6 +276,7 @@ export class OutboxWorker {
     const envelope = JSON.parse(plain.toString("utf8")) as { v: number; type: string; expiresAt: string; mail: Mail };
     // A newer format must wait for a newer worker during a rollout.
     if (envelope.v !== 1) throw new Error("unknown envelope version");
+    this.#keys.set(message.payload_key_id, "PROVEN");
     if (envelope.type !== message.type || Date.parse(envelope.expiresAt) !== message.expires_at.getTime()) throw new EnvelopeMismatchError("envelope mismatch");
     return envelope.mail;
   }
