@@ -135,7 +135,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V6.5.4 | 2 | Module | MFA-003 | 128-bit codes; 6-digit email code | Pending |
 | V6.5.5 | 2 | Module | MFA-001 | Accepted deviation G2: a one-step window accepts a TOTP for longer than 30 seconds | Deviation |
 | V6.6.1 | 2 | N/A | – | No telephone network | N/A |
-| V6.6.2 | 2 | Module | EMAIL-002 | Codes bound to their challenge; SP-005 context test | Pending |
+| V6.6.2 | 2 | Module | EMAIL-002 | Each code bound to its own proof, not to the requesting client (M2 checkpoint A6); SP-005 context test | Pending |
 | V6.6.3 | 2 | Module | EMAIL-002 | Five attempts and recipient budget | Pending |
 | V6.8.1 | 2 | Module | OIDC-002 | Key is issuer plus subject | Pending |
 | V6.8.2 | 2 | Module | OIDC-001 | SP-006 | Pending |

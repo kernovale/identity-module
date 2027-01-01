@@ -4,7 +4,7 @@
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|
 | [A1](#a1-check-the-default-role-again-at-activation) | Check the default role again at activation? | Yes. Refuse the activation with 503 | Activation |
-| [A2](#a2-keep-administration-rights-out-of-the-default-role) | Refuse `identity.*` permissions on the default role at runtime? | Yes, as an M6 gate | M6 only |
+| [A2](#a2-keep-administration-rights-out-of-the-default-role) | Refuse `identity.*` permissions on the default role at runtime? | Yes, with a mark in the M2 schema | Schema, role script, startup. Runtime refusal is an M6 gate |
 | [A3](#a3-host-configuration) | Accept the configuration table? | Yes, with fixed ranges | Core, startup |
 | [A4](#a4-start-of-the-remediation-period) | When do the 7, 30 and 90 days start? | When we first receive or find it, with a daily scan | Release policy |
 | [A5](#a5-schema) | Accept the M2 schema? | Yes, 13 tables | Persistence |
@@ -19,7 +19,7 @@ This item only protects later activations. Accounts that already hold the role a
 
 | Option | Consequence |
 |---|---|
-| **Check again, refuse the activation (recommended)** | One more query per activation. Nothing is committed, no attempt is counted, the user gets 503 and an operational event is raised. Registration stops until the role is fixed |
+| **Check again, refuse the activation (recommended)** | One more query per activation. The activation is not committed, the reserved attempts of the proof and the recipient are given back, the user gets 503 and an operational event is raised. Registration stops until the role is fixed |
 | Check again, activate without the role | Users get in, but without the intended rights. Nothing in M2 repairs them later |
 | Startup check only | No cost, but the gap stays |
 
@@ -32,12 +32,12 @@ This item only protects later activations. Accounts that already hold the role a
 
 | Option | Consequence |
 |---|---|
-| **Mark default roles in the database and refuse the change under the gate (recommended)** | Administrators must use another role. The mark is needed because, during a rollout, one replica does not know the default role of another. The deployment script sets it and removes it only when no replica uses the role any more |
+| **Mark default roles in the database and refuse the change under the gate (recommended)** | Administrators must use another role. The mark is needed because, during a rollout, one replica does not know the default role of another. The deployment script sets it. It removes it only when no replica uses the role and **no account holds it**, because otherwise a former default role could make all its holders administrators |
 | Warn only | **Does not fail safe.** All existing holders become administrators immediately. A1 only stops further activations |
 
 Until M6, only a deployment script can change roles. In M2 that script takes the gate and refuses `identity.*` on a marked role. Startup refuses a default role without the mark.
 
-**Accepted when**, in M2, the script refuses such a change. In M6, tests show that the runtime refuses it too, also with two simultaneous changes and while two roles are marked.
+**Accepted when**, in M2, the script refuses such a change, also for a former default role that accounts still hold, and refuses to remove that mark. In M6, tests show that the runtime refuses it too, also with two simultaneous changes and while two roles are marked.
 
 ## A3. Host configuration
 **Context.** M1 left this table open. Without ranges, a Host can silently weaken a security rule.
@@ -106,7 +106,8 @@ Recommended details: the period ends with the fix on `main`, and after the first
 | New table `rate_limit_attempts`: scope, identifier digest, recent times, expiry | A bucket with one count can store neither the sliding window nor the time of the last email. One statement checks and adds a time. The hourly email limit uses it too and so becomes sliding, which is stricter than the fixed window of SEC-001 |
 | `outbox_messages`: `CANCELLED`, payload removed in every final state, fixed error codes | [SP-008](../technical-spikes/SP-008.md#findings), needs Checkpoint B |
 | `accounts`: new `activated_at` | Separates a registration that was never completed from a deleted account, whose tombstone must stay. A CHECK keeps it empty while pending and requires it when active or suspended |
-| `roles`: new mark for default roles | A2 |
+| `roles`: new mark for default roles | A2. Only the deployment script may write it. Runtime gets no right to this column, in M6 either |
+| `outbox_messages`: a type for messages the worker discards | A7, number 2. They hold no address and no proof, and end as `DELIVERED` without a send |
 | `authorization_gate` is included | The deployment script that creates roles must take it |
 
 **Rights.** Less than in SP-002, because M2 has no role administration.
@@ -159,9 +160,9 @@ Paths and success codes stay as in the [draft](../api/openapi.v1.yaml). All resp
 | Recipient limit reached | Same 202 or 400 as otherwise, because 429 would show that the address is in use |
 | Hash queue full, database or key missing, A1 | 503 |
 
-**Order of checks at confirmation.** First the rules that depend on nothing but the input, then the proof, and only then the rule that compares the new password with the email address. Otherwise the error would show whether the address has a pending registration. A password refused by that last rule uses up neither the proof nor an attempt. An attempt is reserved in the database before any password is hashed, so parallel requests cannot exceed the limit, and it is given back when the failure is ours (503).
+**Order of checks at confirmation.** First the rules that depend on nothing but the input, then the proof, and only then the rule that compares the new password with the email address. Otherwise the error would show whether the address has a pending registration. A password refused by that last rule uses up neither the proof nor an attempt. An attempt is reserved in the database before any password is hashed, so parallel requests cannot exceed the limit, and it is given back when the failure is ours (503). A crash in between costs the user one attempt.
 
-**Email codes.** Six digits do not say which registration they belong to. The draft uses a `challengeToken` for that, but nothing in the draft or the candidate schema delivers or stores one. A refused resend must also look like a successful one while the earlier code keeps working.
+**Email codes.** Six digits do not say which registration they belong to. The draft uses a `challengeToken` for that, but no answer to register or resend delivers one, and the candidate schema does not store one. Only the draft's login answer has a challenge of type `EMAIL_VERIFICATION` with a token. M3 must align it with the choice made here. A refused resend must also look like a successful one while the earlier code keeps working.
 
 | Option | Consequence |
 |---|---|
@@ -184,14 +185,14 @@ Items 1, 2, 4 and 5 are open in the specifications. **Item 3 changes the wording
 | # | Question | Recommendation | Alternative |
 |---|---|---|---|
 | 1 | Someone registers an address that is already pending | Keep the first password and treat it as a resend. The mailbox owner can always restart | Replace the password: whoever registers last wins |
-| 2 | Register or resend for an active or suspended address | Send a notice without a proof, the same for both. The owner learns of it, and the paths do similar work. On resend, an unknown address gets no email. Instead a message is queued that the worker discards, so the API does the same work. Notices expire after 24 h | Send nothing: simpler, but easier to measure and confusing for a real user |
+| 2 | Register or resend for an active or suspended address | Send a notice without a proof, the same for both. The owner learns of it, and the paths do similar work. On resend, an unknown address gets no email. Instead a message is queued that the worker discards, so the API does the same work. These messages count under a separate limit with the same work, so a stranger cannot use up the emails of an address before its owner registers. Notices expire after 24 h | Send nothing: simpler, but easier to measure and confusing for a real user |
 | 3 | Decision 18 and SEC-001 count 60 seconds "from the last send". The worker sends later than the API answers. What is "send"? | The moment the API accepts the request. The limit commits first, in its own transaction as SP-003 requires, so a failure right after it costs the user one email of the budget. A refused resend keeps the previous proof valid. If the worker was delayed, two emails can arrive less than 60 seconds apart. SEC-001 then says "from the last accepted request" | The real delivery: matches the wording, but the answer depends on the worker, and during an outage no limit would apply |
 | 4 | Limits for resend and confirm are missing in SEC-001 | Resend 10 per 15 min and confirm 30 per min, per IP. Confirm also starts a password hash | No limit: lets anyone fill the hash queue |
 | 5 | What does "block product words and the email" mean for 15 characters or more? | Ignoring case, remove every product word, the address, and its local part if it has 4 characters or more. Refuse if fewer than 8 characters remain | Exact match: almost never applies. Any occurrence: refuses good long passphrases |
 
 **Known limits.** A stranger who knows an address can trigger up to five emails an hour and replace the link each time. After the fifth, the last link stays valid. Notices use the same limit, so M4 must decide whether password reset gets its own. The rule in 5 does not judge the remaining characters.
 
-**Accepted when** each row has a test for the chosen behaviour.
+**Accepted when** each row has a test for the chosen behaviour, including five resends for an unknown address followed by a registration that still sends its email.
 
 ## A8. Data classification
 For ASVS V14.1.1. Later milestones add their data.
@@ -204,7 +205,7 @@ For ASVS V14.1.1. Later milestones add their data.
 | | Link proof, email code and address inside the email payload | AES-256-GCM, bound to the message. API and worker can both decrypt it. Elsewhere never in logs or events, and in a URL only as fragment | Until sent, replaced or expired |
 | | Encryption and HMAC keys, database and SMTP credentials | Host secret store, never in the identity tables | Rotation rules of SP-005 |
 | Personal | Email address, original and normalized | Identity schema only. Never in logs or event metadata | Until deletion. If never verified: 24 h, and up to 24 h more in the expired proof |
-| | IP address and email as limit identifiers | HMAC only | Until the window ends |
+| | IP address and email as limit identifiers, also for unknown addresses | HMAC only | Until the window ends |
 | Internal | Account ID, status, roles, permission codes, configuration, security events | Role rights. No personal data in event metadata | Events 90 days |
 | Public | OpenAPI file, source code | None | |
 
