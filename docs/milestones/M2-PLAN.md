@@ -10,7 +10,7 @@ Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creat
 | M2.1 | SP-008 | – |
 | M2.2 | `identity-core`: account, email, password policy, proofs, use cases, ports, configuration | A1, A3, A6, A7 |
 | M2.3 | `identity-prisma`: migration, rights, unit of work, repositories, error mapping | A5, B, ports of M2.2 |
-| M2.4 | `identity-node`: Argon2id, blocklist, keys, ciphers, outbox worker, SMTP | A3, B, ports of M2.2 |
+| M2.4 | `identity-node`: Argon2id, blocklist, keys, ciphers, outbox worker, SMTP | A3, B with the SMTP dependency, ports of M2.2 |
 | M2.5 | `identity-nestjs` and `examples/nestjs-api` | A6, M2.2 to M2.4 |
 | M2.6 | Cross-package tests, CI jobs, security matrix, final review, report | All |
 
@@ -47,12 +47,20 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Password length | Open | 2.2, OpenAPI in 2.5 |
 | Node.js minimum 24.7.0 | Open. Root still says 24.0.0, packages say nothing | 2.4, with a new check of `crypto.argon2` |
 | Blocklist file | Open | 2.4 |
-| Prisma engine binary | Open | 2.3 |
+| Prisma engine binary | Open | 2.3, installation guide in 2.6 |
 | Email proof in the fragment | Open | 2.4 |
 | Maintenance role | Shown for the outbox in SP-008, others open | 2.3 |
 | Resend interval and email code limit | Open | A7, 2.3 |
 | Remediation period | Open | A4 |
 | Host configuration | Open | A3, 2.2 |
+
+### Other work assigned to M2
+| Work | Source | Phase |
+|---|---|---|
+| Lint rule against raw string SQL | ASVS V1.2.4 | 2.3 |
+| Lint rule against partial unique indexes as Prisma selectors | SP-002, finding 7 | 2.3 |
+| Mail header injection tests | ASVS V1.3.11 | 2.4 |
+| Role script that takes the gate and refuses `identity.*` on the default role | A2 | 2.3 |
 
 ## Risks
 | Risk | Response |
@@ -60,6 +68,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | A stranger's password is activated (pre-hijacking) | Confirmation needs the original password or a new one. Own test group, own reviewer |
 | Responses or timing reveal accounts | Hash on every registration, same answer, measured and reported, not claimed equal |
 | Hashing used to exhaust the server | Limits first, then a bounded queue |
+| Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)) |
 | Duplicate emails | Accepted and documented |
 | Prisma CLI and engine binary outside the lockfile | Overrides, pinned hash, tests |
 | New runtime dependency for SMTP | Needs approval at Checkpoint B |
