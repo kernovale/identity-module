@@ -48,6 +48,7 @@ jobs:
       - name: Install the pinned pnpm
         run: npm install --global "$(node -p "require('./package.json').packageManager")"
       - run: node spikes/sp-001/scripts/verify.mjs
+      - run: pnpm --dir spikes/sp-001 audit
 
   spikes:
     # SP-002 to SP-005: candidates against real PostgreSQL and real cryptography.

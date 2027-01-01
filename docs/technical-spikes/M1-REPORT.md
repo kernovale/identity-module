@@ -28,7 +28,7 @@ CI [run 53116512884](https://github.com/kernovale/identity-module/actions/runs/5
 | SP-004 | 28 | Argon2id, password limits, hashing gate |
 | SP-005 | 76 | Tokens, encryption, digests, rotation |
 
-`pnpm audit` reports no known vulnerabilities at the root and in the SP-002 to SP-005 workspace. The SP-001 workspace still pins the older Prisma CLI tree with the two advisories recorded there.
+`pnpm audit` reports no known vulnerabilities in all three workspaces: root, SP-001, and SP-002 to SP-005. CI runs all three. This relies on two overrides in the spike workspaces and does not cover the Prisma engine binary. Packages do not pass overrides on, so a Host that installs the Prisma CLI must set them itself.
 
 ## Maintainer decisions
 The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are in the specifications and ADRs. Interface changes enter the OpenAPI draft with the slice that implements them.
@@ -56,20 +56,30 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 19 | Grant for TOTP setup | One grant, at setup. The pending setup authorizes its own confirmation | Before M4 |
 
 ### Work that follows from the decisions
-Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate with its tests (16), and the three-segment permission pattern in the OpenAPI draft and the candidate SQL (15). Still open:
+Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate with its tests (16), and the three-segment permission pattern in the OpenAPI draft and the candidate SQL (15). Still open, each with the gate that closes it. A milestone is not complete while one of its gates is open.
 
-| Work | From | Due |
-|---|---|---|
-| Build and test the rules for the [default role](M1-CONTRACT-GATES.md#default-role-and-the-gate): account lock only, no `identity.*` permission | 16 | M2 |
-| Raise the raw password limit in the OpenAPI draft, and the root `engines` minimum to Node.js 24.7.0 | 3 | M2 |
-| Build and test the maintenance role and its job, starting with the M2 tables | 14 | M2 |
-| Build the 60-second resend interval, and the sliding limit for email codes if M2 includes them | 18 | M2 |
-| Build the blocklist file, and test the pinned engine binary | 4, 5 | M2 |
-| [SP-008](README.md), the outbox worker | Roadmap | Before M2 outbox work |
-| Repeat the SP-005 signature, key and attack tests with ES256 | 7 | Before M3 |
-| Design and test familiar devices, the password failure window and the level reset | 9, 13, 17 | M3 |
-| Write the HTTP table into the OpenAPI draft | 12 | M3 to M5 |
-| Require an explicit MFA mode at startup. Remove the grant from TOTP confirmation in the OpenAPI draft, and add the pending setup columns | 10, 19 | M4 |
+| Gate | Work | From | Accepted when |
+|---|---|---|---|
+| Before M2 outbox code | [SP-008](README.md), the outbox worker | Roadmap | Its acceptance row in the spike index passes and the maintainer accepts the report |
+| M2 | [Default role](M1-CONTRACT-GATES.md#default-role-and-the-gate) at activation | 16 | Tests show that activation does not wait for the gate, that startup fails on an `identity.*` permission, that a runtime change cannot add one, and that a retired role grants nothing |
+| M2 | Read committed in every product transaction | 2, 16 | The repeatable read test runs against `identity-prisma`, and a static rule or test rejects transactions without the setting |
+| M2 | Password length | 3 | The OpenAPI raw limit is 2048, and Core tests cover 14, 15, 128 and 129 characters after NFC |
+| M2 | Node.js minimum | 3 | Root and package `engines` say 24.7.0 or later, and the stability of `crypto.argon2` is checked again |
+| M2 | Blocklist file | 4 | The file carries source, version, hash and notice; tests reject a listed password, a product word and the user's email; a Host can replace the list |
+| M2 | Prisma engine binary | 5 | A deploy with the pinned binary passes, and one with a wrong hash fails. The installation guide tells Hosts to set the overrides, because packages do not pass them on |
+| M2 | Email proof in the fragment | 6 | Tests find no proof in the path or query of a generated link |
+| M2 | Maintenance role | 14 | Rights tests pass for the M2 tables: it deletes only expired rows through the job, and runtime still cannot |
+| M2 | Resend interval and email code limit | 18 | Tests cover 59 and 60 seconds after the last send. If M2 includes email codes, no 15-minute span admits more than 10 attempts |
+| M2 | Remediation period | 13 | The maintainer decides when the 7, 30 and 90 days start |
+| M2 | Host configuration | Gates | The maintainer accepts the configuration table, and startup tests cover each refusal |
+| Before M3 | ES256 | 7 | The SP-005 signature, key, rotation and attack tests pass with ES256, RS256 tokens are refused, and the maintainer accepts the result |
+| M3 | Password failure window and level reset | 9, 17 | Tests cover the window edge, simultaneous failures, and each reset rule of PWD-002 |
+| M3 | Familiar devices | 13 | The maintainer accepts the design; a test shows that failures elsewhere do not lock a familiar device |
+| M3 to M5 | HTTP table | 12 | Each row is in the OpenAPI draft with contract tests, in the milestone the row names. CSRF and cookies are tested in a real browser in M3 |
+| M4 | MFA mode | 10 | Startup fails without an explicit mode |
+| M4 | TOTP confirmation | 19 | SP-007 passes. Tests cover another session, a changed security version, 10 minutes, too many attempts and reuse |
+| M5 | Email change expiry | Gates | The maintainer accepts the proposal, and behaviour tests cover each deadline |
+| M7 | Global rate limit, load and failover | Gates | The limit is set from a measured load test |
 
 Pwdb was last updated in July 2020, so recent breaches are missing and ASVS V6.2.12 stays a gap for the built-in list. The MIT licence is what its author states, not a legal review. Check it before public distribution.
 
