@@ -120,7 +120,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V6.2.9 | 2 | Module | PWD-001 | 128 characters; SP-004 | Pending |
 | V6.2.10 | 2 | Module | PWD-001 | No periodic expiry | Pending |
 | V6.2.11 | 2 | Module | PWD-001 | G6 decided, not implemented | Pending |
-| V6.2.12 | 2 | Module | PWD-001 | GAP G6: needs a breached-password source | Gap |
+| V6.2.12 | 2 | Module | PWD-001 | GAP G6: needs a breached-password source. Gate R3 before release, see the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions) | Gap |
 | V6.3.1 | 1 | Module | PWD-002 | Lockout, budgets and KDF gate; SP-003 (fixed windows only), SP-004 | Pending |
 | V6.3.2 | 1 | Module | ADMIN-001 | No default accounts; trusted bootstrap | Pending |
 | V6.3.3 | 2 | Shared | MFA-001 | G1 decided, not implemented. Met only when the Host sets `REQUIRED` | Pending |

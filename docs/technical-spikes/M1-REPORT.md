@@ -17,14 +17,14 @@ The [roadmap](../ROADMAP.md) asks for the following.
 | Missing M0 lint, test and CI | Done | Root scripts, CI job `quality` |
 
 ## Verification
-CI [run 53116512884](https://github.com/kernovale/identity-module/actions/runs/53116512884) on commit `ac814e5` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. It covers NestJS 12 and the locked row. The next commit adds the isolation level and one SP-003 test; its CI result is on the pull request. All suites pass on macOS arm64. Earlier versions of the concurrency suite were repeated locally without a flaky result.
+CI [run 53118737511](https://github.com/kernovale/identity-module/actions/runs/53118737511) on commit `e8d34f6` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. It covers NestJS 12, the locked row and the patched SP-001 workspace, with 61 SP-003 tests. One more test and the corrections of the closeout review followed. The CI result of the final commit is on the pull request. All suites pass on macOS arm64. Earlier versions of the concurrency suite were repeated locally without a flaky result.
 
 | Suite | Tests | What it covers |
 |---|---:|---|
 | Root | 33 | Every boundary rule and Core lint restriction reports a violation |
 | SP-001 | 48 checks | Clean install, builds, packages, isolated pnpm and npm consumers |
 | SP-002 | 58 | Migrations, recovery, drift, rights, permission codes |
-| SP-003 | 61 | Races, lock order, constraints, error mapping |
+| SP-003 | 62 | Races, lock order, constraints, error mapping |
 | SP-004 | 28 | Argon2id, password limits, hashing gate |
 | SP-005 | 76 | Tokens, encryption, digests, rotation |
 
@@ -56,13 +56,16 @@ The maintainer decided all 19 items one by one on 2027-01-01. Policy changes are
 | 19 | Grant for TOTP setup | One grant, at setup. The pending setup authorizes its own confirmation | Before M4 |
 
 ### Work that follows from the decisions
-Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate with its tests (16), and the three-segment permission pattern in the OpenAPI draft and the candidate SQL (15). Still open, each with the gate that closes it. A milestone is not complete while one of its gates is open.
+Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate with its tests (16), and the three-segment permission pattern in the OpenAPI draft and the candidate SQL (15). Still open are the items below, each with the gate that closes it. A milestone is not complete while one of its gates is open. These gates add to the acceptance in the [roadmap](../ROADMAP.md) and the specifications and do not replace it. Accepted limits that need no work stay in the "Limitations" of each spike.
 
 | Gate | Work | From | Accepted when |
 |---|---|---|---|
 | Before M2 outbox code | [SP-008](README.md), the outbox worker | Roadmap | Its acceptance row in the spike index passes and the maintainer accepts the report |
-| M2 | [Default role](M1-CONTRACT-GATES.md#default-role-and-the-gate) at activation | 16 | Tests show that activation does not wait for the gate, that startup fails on an `identity.*` permission, that a runtime change cannot add one, and that a retired role grants nothing |
-| M2 | Read committed in every product transaction | 2, 16 | The repeatable read test runs against `identity-prisma`, and a static rule or test rejects transactions without the setting |
+| M2 | [Default role](M1-CONTRACT-GATES.md#default-role-and-the-gate) at activation | 16 | Tests show that activation does not wait for the gate, that startup fails on an `identity.*` permission, and that a retired role grants nothing. The maintainer has confirmed or rejected the two proposed additions |
+| M2 | Candidate SQL | 1 | The columns, names and types of the M2 tables are reviewed and frozen. Each later milestone does the same for its own tables |
+| M2 | Key provider port | SP-005 | The port is reviewed, and tests show that a missing or failing key refuses the operation |
+| M2 | Data classification | ASVS V14.1.1 | The table exists and the maintainer has reviewed it |
+| M2 | Read committed for every product write | 2, 16 | The repeatable read tests run against `identity-prisma`, and a static rule or test rejects transactions, and writes outside one, without the setting |
 | M2 | Password length | 3 | The OpenAPI raw limit is 2048, and Core tests cover 14, 15, 128 and 129 characters after NFC |
 | M2 | Node.js minimum | 3 | Root and package `engines` say 24.7.0 or later, and the stability of `crypto.argon2` is checked again |
 | M2 | Blocklist file | 4 | The file carries source, version, hash and notice; tests reject a listed password, a product word and the user's email; a Host can replace the list |
@@ -74,17 +77,27 @@ Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate
 | M2 | Host configuration | Gates | The maintainer accepts the configuration table, and startup tests cover each refusal |
 | Before M3 | ES256 | 7 | The SP-005 signature, key, rotation and attack tests pass with ES256, RS256 tokens are refused, and the maintainer accepts the result |
 | M3 | Password failure window and level reset | 9, 17 | Tests cover the window edge, simultaneous failures, and each reset rule of PWD-002 |
+| M3 | Late password failure | SP-003 | A failure that finishes after a password reset or change does not count (PWD-002) |
+| M3 | Parallel sessions | ASVS G7 | The documentation states that there is no limit; tests show that a user can list and revoke every own session |
+| M3, M4 and M6 | Rejection events | ASVS G9 | Rate limit and CSRF events exist in M3, grant mismatch in M4, denied authorization in M6, each with tests for content and bounded volume |
 | M3 | Familiar devices | 13 | The maintainer accepts the design; a test shows that failures elsewhere do not lock a familiar device |
 | M3 to M5 | HTTP table | 12 | Each row is in the OpenAPI draft with contract tests, in the milestone the row names. CSRF and cookies are tested in a real browser in M3 |
 | M4 | MFA mode | 10 | Startup fails without an explicit mode |
 | M4 | TOTP confirmation | 19 | SP-007 passes. Tests cover another session, a changed security version, 10 minutes, too many attempts and reuse |
+| M4 | Grants | 12 | Tests cover every M4 row of the grant target table: each bound value changed, wrong actor, session or purpose, expiry and parallel use. The keyed digest has its own key purpose and survives a rotation |
+| Before M5 | [SP-006](README.md), Google sign-in | Roadmap | Its acceptance row in the spike index passes and the maintainer accepts the report, including the OIDC continuation column |
+| M5 | Email change | SP-003 | Concurrency tests cover completion, cancellation and expiry against each other. Core checks that the claim matches the request's target |
 | M5 | Email change expiry | Gates | The maintainer accepts the proposal, and behaviour tests cover each deadline |
-| M7 | Global rate limit, load and failover | Gates | The limit is set from a measured load test |
+| M6 | Role administration | SP-002, SP-003 | Tests show that creating, updating and retiring roles and changing permissions take the gate, and that delegation rules and admin MFA hold. The M6 rows of the grant target table are tested |
+| M6 | Protected roles | SP-002 | Core refuses to change, assign or retire a protected role, because the database rights do not. Deployment changes to protected roles and the permission catalog are tested against running administration |
+| M7 | Global rate limit, load and failover | Gates | The limit is set from a measured load test. Connection poolers and failover are tested or listed as unsupported |
+| Release (R3) | Breached passwords | ASVS V6.2.12 | A larger source is added, or the maintainer accepts the gap in the release review |
+| Release (R7) | SBOM | ASVS G8 | The release workflow produces it for every package |
 
 Pwdb was last updated in July 2020, so recent breaches are missing and ASVS V6.2.12 stays a gap for the built-in list. The MIT licence is what its author states, not a legal review. Check it before public distribution.
 
 ## Independent review
-Five separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
+Six separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
 
 | Round | Commit | Scope | Outcome |
 |---|---|---|---|
@@ -96,6 +109,7 @@ Five separate Claude sub-agents reviewed in review-only mode. None took part in 
 | Final, repeated | `22329fe` | The fixes, by the same third reviewer | Earlier findings fixed. No P0 or P1, two P2 and four P3 |
 | Decisions | `28bbe9e` | The recorded decisions, by a fourth reviewer. Documents only | No P0 or P1, six P2 and eight P3 |
 | Retests | `ac814e5` | NestJS 12, the locked row and the corrected documents, by a fifth reviewer | No P0 or P1, two P2 and three P3 |
+| Closeout | `e8d34f6` | Everything since `ac814e5`, by a sixth reviewer | No P0 or P1, three P2 and five P3 |
 
 The P1 was a wrong error class: an exhausted connection pool and a connection lost at `COMMIT` were reported as 500 instead of 503. It is fixed and tested, and a lost `COMMIT` is now reported as an unknown outcome.
 
@@ -107,7 +121,9 @@ Its two new P2 were also proposals: a grant for setting up TOTP could be used to
 
 The review of the decisions found documents that did not follow them yet, missing follow-up work and unclear reset rules. All findings are corrected, and the fifth reviewer checked that commit.
 
-The fifth reviewer found that the gate fails silently when the database defaults to repeatable read. A test reproduced it, and every transaction now sets read committed. All findings are corrected, and the maintainer decided the open question about the [default role at activation](M1-CONTRACT-GATES.md#default-role-and-the-gate). No reviewer has seen these corrections.
+The fifth reviewer found that the gate fails silently when the database defaults to repeatable read. A test reproduced it, and every transaction now sets read committed. All findings are corrected, and the maintainer decided the open question about the [default role at activation](M1-CONTRACT-GATES.md#default-role-and-the-gate). The closeout review covers them.
+
+The closeout review confirmed the isolation fix, its test and the dependency change. Its three P2 concerned documents: missing gates, a default role gate that M2 could not close, and a rule of ours recorded as a maintainer decision. It also found that the rate-limit statement ran outside the isolation fix. All eight findings are corrected.
 
 Other changes caused by the review: narrower database rights, a clock read after the lock, key and policy checks at startup, separate retirement rules for data keys, boundary tests that identify the rule, and corrected performance claims.
 

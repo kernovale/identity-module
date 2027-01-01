@@ -4,8 +4,8 @@
     "pnpm": "12.31.0",
     "platform": "darwin",
     "arch": "arm64",
-    "date": "2027-01-01T09:21:42.036Z",
-    "revision": "bdeaa4bd8ac4456eb1416c8a6f99759845a637ad",
+    "date": "2027-01-01T09:27:20.511Z",
+    "revision": "34a1f4b35cc1499009acba6e7f7ebcd232efa87e",
     "githubActions": false
   },
   "failed": false,
@@ -72,31 +72,25 @@
     },
     {
       "name": "spike: pack identity-core",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-spike\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-spike\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "spike: pack identity-node",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-spike\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-spike\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "spike: pack identity-prisma",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-spike\"",
-      "exitCode": 0,
-      "passed": true
-    },
-    {
-      "name": "root: typecheck from clean checkout",
-      "command": "pnpm typecheck",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-spike\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "spike: pack identity-nestjs",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-spike\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-spike\"",
       "exitCode": 0,
       "passed": true
     },
@@ -143,6 +137,12 @@
       "passed": true
     },
     {
+      "name": "root: typecheck from clean checkout",
+      "command": "pnpm typecheck",
+      "exitCode": 0,
+      "passed": true
+    },
+    {
       "name": "spike: no workspace: protocol in spike-identity-prisma-0.0.0.tgz",
       "command": "tar -xzOf spike-identity-prisma-0.0.0.tgz package/package.json",
       "exitCode": 0,
@@ -162,25 +162,25 @@
     },
     {
       "name": "root: pack identity-core",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-root\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-root\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "root: pack identity-node",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-root\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-root\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "root: pack identity-prisma",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-root\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-root\"",
       "exitCode": 0,
       "passed": true
     },
     {
       "name": "root: pack identity-nestjs",
-      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-tcVYG5/tarballs-root\"",
+      "command": "pnpm pack --pack-destination \"/var/folders/g2/19l9w2n91hq9zwr7gf7sdfr80000gn/T/sp-001-xJ9YeZ/tarballs-root\"",
       "exitCode": 0,
       "passed": true
     },

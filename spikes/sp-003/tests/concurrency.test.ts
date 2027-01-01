@@ -37,6 +37,20 @@ afterAll(async () => {
   }
 });
 
+/** Runs against a Host whose database defaults to repeatable read. New connections only, so the other clients are unaffected. */
+async function withRepeatableReadHost(work: (host: PrismaClient) => Promise<void>): Promise<void> {
+  await db.query("admin", `ALTER ROLE ${db.roles.runtime} SET default_transaction_isolation = 'repeatable read'`);
+  const host = new PrismaClient({
+    adapter: new PrismaPg({ connectionString: db.url("runtime"), max: 20 }), transactionOptions: { maxWait: 20_000, timeout: 20_000 } });
+  try {
+    expect((await db.query("runtime", "SHOW default_transaction_isolation")).rows[0].default_transaction_isolation).toBe("repeatable read");
+    await work(host);
+  } finally {
+    await db.query("admin", `ALTER ROLE ${db.roles.runtime} RESET default_transaction_isolation`);
+    await host.$disconnect();
+  }
+}
+
 /** Holds an account row lock on a raw connection until released. */
 async function holdAccount(accountId: string) {
   const client = new pg.Client({ connectionString: db.url("runtime") });
@@ -335,6 +349,15 @@ describe("counters", () => {
     expect(results.filter(Boolean)).toHaveLength(30);
     expect(await admit(replicaA, "LOGIN_IP", identifier, 30, 60, later(60_000))).toBe(true); // next window
   });
+
+  it("admits exactly the budget when the database defaults to repeatable read", async () => {
+    await withRepeatableReadHost(async (host) => {
+      const identifier = new Uint8Array(randomBytes(32));
+      const results = await times(60, () => admit(host, "LOGIN_IP", identifier, 30, 60, NOW).catch(classify));
+      expect(results.filter((r) => r === true)).toHaveLength(30);
+      expect(results.filter((r) => r === false)).toHaveLength(30);
+    });
+  });
 });
 
 describe("lock order", () => {
@@ -469,25 +492,20 @@ describe("lock order", () => {
       return { account, role };
     };
     const [a, b] = [await admin(), await admin()];
-    await db.query("admin", `ALTER ROLE ${db.roles.runtime} SET default_transaction_isolation = 'repeatable read'`);
-    const host = new PrismaClient({ adapter: new PrismaPg({ connectionString: db.url("runtime"), max: 4 }) });
-    const gate = new pg.Client({ connectionString: db.url("runtime") });
-    try {
-      expect((await db.query("runtime", "SHOW default_transaction_isolation")).rows[0].default_transaction_isolation).toBe("repeatable read");
+    await withRepeatableReadHost(async (host) => {
+      const gate = new pg.Client({ connectionString: db.url("runtime") });
       await gate.connect();
-      await gate.query("BEGIN");
-      await gate.query("SELECT singleton FROM identity.authorization_gate FOR UPDATE");
-      const pending = Promise.all([removeRolePermission(host, a.account, b.role, permission, NOW), removeRolePermission(host, b.account, a.role, permission, NOW)]);
+      let pending;
       try {
+        await gate.query("BEGIN");
+        await gate.query("SELECT singleton FROM identity.authorization_gate FOR UPDATE");
+        pending = Promise.all([removeRolePermission(host, a.account, b.role, permission, NOW), removeRolePermission(host, b.account, a.role, permission, NOW)]);
         await waitForWaiters(2);
       } finally {
         await gate.end();
       }
       expect((await pending).sort()).toEqual(["DENIED", "DONE"]);
-    } finally {
-      await db.query("admin", `ALTER ROLE ${db.roles.runtime} RESET default_transaction_isolation`);
-      await host.$disconnect();
-    }
+    });
   });
 
   it("keeps the gate out of reach of the product role, also by the old advisory lock", async () => {

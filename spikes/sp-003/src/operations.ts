@@ -184,15 +184,15 @@ export async function recordPasswordFailure(db: PrismaClient, accountId: string,
   });
 }
 
-/** One atomic statement: no row is returned once the budget is used up. */
+/** One atomic statement: no row is returned once the budget is used up. Its own transaction only sets the isolation level. */
 export async function admit(db: PrismaClient, scope: string, identifier: Uint8Array<ArrayBuffer>, limit: number, windowSeconds: number, now: Date): Promise<boolean> {
   const start = new Date(Math.floor(+now / (windowSeconds * 1000)) * windowSeconds * 1000);
   const end = new Date(+start + windowSeconds * 1000);
-  const rows = await db.$queryRaw<unknown[]>`
+  const rows = await inTransaction(db, (tx) => tx.$queryRaw<unknown[]>`
     INSERT INTO identity.rate_limit_buckets AS b (scope, identifier_digest, window_start, window_end, count)
     VALUES (${scope}, ${identifier}, ${start}, ${end}, 1)
     ON CONFLICT (scope, identifier_digest, window_start) DO UPDATE SET count = b.count + 1 WHERE b.count < ${limit}
-    RETURNING b.count`;
+    RETURNING b.count`);
   return rows.length === 1;
 }
 

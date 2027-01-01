@@ -16,12 +16,15 @@
 | Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12.8.0 replaces 11 | SP-001, SP-004 | Before M2 |
 
 ### Default role and the gate
-**Decided 2027-01-01:** assigning the default role at activation (AUTHZ-002) takes only the account lock, not the gate, so activations do not wait for each other. Conditions:
-- The role comes from deployment, never from the caller.
-- It holds no `identity.*` permission. Startup fails otherwise, and a role change at runtime may not add one.
-- If it was retired meanwhile, it grants nothing, because only active roles count.
+**Decided 2027-01-01:** assigning the default role at activation (AUTHZ-002) takes only the account lock, not the gate, so activations do not wait for each other. The default role must hold no administration permission, which means no `identity.*` permission. Startup checks it and fails otherwise.
 
-Not tested yet; the M2 activation slice tests it.
+The role comes from deployment, never from the caller. If it was retired meanwhile, it grants nothing, because only active roles count.
+
+**Proposed by the implementer, not yet confirmed by the maintainer.** The startup check alone misses later changes: an administrator or a deployment can edit the role while replicas run, and during a rollout replicas can disagree about which role is the default. Two additions would close this:
+1. Activation reads the role's permissions again and refuses to assign a role with an `identity.*` permission (M2).
+2. A runtime permission change may not add an `identity.*` permission to the default role (M6).
+
+Nothing here is tested yet.
 
 ## Configuration
 | Topic | Proposal |

@@ -1,7 +1,7 @@
-date: 2027-01-01T09:06:56Z
+date: 2027-01-01T09:27:20Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
-sources: 706e47b426a11462 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: 331c81f1458ea1ac (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
  ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
  ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
@@ -42,6 +42,7 @@ sources: 706e47b426a11462 (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > counters > reads the lockout clock after waiting for the lock
  ✓ tests/concurrency.test.ts > counters > escalates 1, 2, 4, 8, 15 minutes and caps there
  ✓ tests/concurrency.test.ts > counters > admits exactly the budget across replicas
+ ✓ tests/concurrency.test.ts > counters > admits exactly the budget when the database defaults to repeatable read
  ✓ tests/concurrency.test.ts > lock order > CONTROL: opposite account order deadlocks
  ✓ tests/concurrency.test.ts > lock order > always waits on the lowest account id first and holds nothing else meanwhile
  ✓ tests/concurrency.test.ts > lock order > two administrators suspending each other: one wins, the other is re-checked and denied
@@ -63,4 +64,4 @@ sources: 706e47b426a11462 (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials, a missing database and refused TLS to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
-      Tests  61 passed (61)
+      Tests  62 passed (62)
