@@ -1,0 +1,36 @@
+import type { PasswordRejection } from "../domain/credential/password-policy.js";
+
+/** Depends only on the caller's own input, or on a proof the caller holds. */
+export interface ValidationIssue {
+  readonly field: "email" | "password" | "newPassword" | "proof";
+  readonly reason: "MALFORMED" | "WRONG_MODE" | PasswordRejection;
+}
+
+/** Expected refusals. None of them says whether an address has an account. */
+export type RegistrationError =
+  | { readonly code: "VALIDATION_FAILED"; readonly issues: readonly ValidationIssue[] }
+  | { readonly code: "RATE_LIMIT_EXCEEDED"; readonly retryAfterSeconds: number };
+export type ConfirmationError =
+  | RegistrationError
+  /** The proof is wrong, expired, used, replaced or has no attempts left. Never says which. */
+  | { readonly code: "INVALID_CHALLENGE" }
+  /** The proof is valid, the original password is not. */
+  | { readonly code: "AUTHENTICATION_FAILED" };
+
+export type UnavailableReason =
+  | "DATABASE_UNAVAILABLE"
+  /** The answer to COMMIT was lost. The change may or may not exist, so never retry automatically. */
+  | "OUTCOME_UNKNOWN"
+  | "HASHING_BUSY"
+  | "KEY_UNAVAILABLE"
+  | "BLOCKLIST_UNAVAILABLE"
+  | "DEFAULT_ROLE_UNSAFE"
+  | "CONTENTION";
+
+/** Infrastructure cannot answer safely. Adapters throw it, HTTP maps it to 503. */
+export class IdentityUnavailableError extends Error {
+  override readonly name = "IdentityUnavailableError";
+  constructor(readonly reason: UnavailableReason, options?: { readonly cause?: unknown }) {
+    super(`identity is unavailable: ${reason}`, options);
+  }
+}
