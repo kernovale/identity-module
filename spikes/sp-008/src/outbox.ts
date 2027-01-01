@@ -172,7 +172,7 @@ export interface DeliveryRequest extends Mail {
 }
 export type Deliver = (request: DeliveryRequest, signal: AbortSignal) => Promise<void>;
 export type Outcome = "DELIVERED" | "RETRY" | "FAILED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "PAYLOAD_UNREADABLE" | "UNRECORDED" | "INTERNAL_ERROR";
-/** For metrics and alerts. Fixed codes, message IDs and counts only. `waiting`: messages this worker skips because it lacks their key. */
+/** For metrics and alerts. Fixed codes, message IDs and counts only. `waiting`: messages this worker skips because their key is missing or in doubt. */
 export interface WorkerEvent { readonly code: Outcome | "OUTBOX_UNAVAILABLE"; readonly messageId?: string; readonly waiting?: number }
 /** The payload is authentic but says something else than its row. Only this is final at once. */
 class EnvelopeMismatchError extends Error { override readonly name = "EnvelopeMismatchError"; }
@@ -195,22 +195,26 @@ export class OutboxWorker {
   /** One sweep and one batch. Rejects when the database is down. */
   async runOnce(): Promise<Outcome[]> {
     await sweep(this.db, this.policy);
-    await this.#countUnavailable();
+    await this.#countSkipped();
     // A worker with a bad key fails at once and would win most claims from healthy ones, so it leaves that key alone.
     const skipped = [...this.#keys].filter(([, state]) => state !== "PROVEN");
-    const retry = skipped.find(([, state]) => typeof state === "number" && state <= performance.now());
-    let batch = retry ? await claim(this.db, this.policy, 1, [retry[0]], true) : [];
+    // All doubted keys that are due together: one without messages must not hold up the others.
+    const retry = skipped.filter(([, state]) => typeof state === "number" && state <= performance.now()).map(([id]) => id);
+    let batch = retry.length > 0 ? await claim(this.db, this.policy, 1, retry, true) : [];
     if (batch.length === 0) batch = await claim(this.db, this.policy, this.policy.concurrency, skipped.map(([id]) => id));
     return Promise.all(batch.map((message) => this.#process(message)));
   }
 
   /** Skipped messages cause no outcome, so their number is reported instead. */
-  async #countUnavailable(): Promise<void> {
-    const ids = [...this.#keys].filter(([, state]) => state === "UNAVAILABLE").map(([id]) => id);
-    if (ids.length === 0 || performance.now() < this.#countAt) return;
+  async #countSkipped(): Promise<void> {
+    const skipped = [...this.#keys].filter(([, state]) => state !== "PROVEN");
+    if (skipped.length === 0 || performance.now() < this.#countAt) return;
     this.#countAt = performance.now() + this.policy.backoffBaseMs;
-    const waiting = await countWaiting(this.db, ids);
-    if (waiting > 0) this.#report({ code: "KEY_UNAVAILABLE", waiting });
+    for (const code of ["KEY_UNAVAILABLE", "PAYLOAD_UNREADABLE"] as const) {
+      const ids = skipped.filter(([, state]) => (state === "UNAVAILABLE") === (code === "KEY_UNAVAILABLE")).map(([id]) => id);
+      const waiting = ids.length > 0 ? await countWaiting(this.db, ids) : 0;
+      if (waiting > 0) this.#report({ code, waiting });
+    }
   }
 
   async #process(message: Claimed): Promise<Outcome> {

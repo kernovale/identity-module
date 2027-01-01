@@ -205,6 +205,24 @@ describe("encrypted payload", () => {
     expect(claimed).toEqual([policy.concurrency, 0, 1, 0]);
   });
 
+  it("tries every doubted key again, also when another one has no messages left", async () => {
+    const second = new SecretCipher("outbox-payload", [key("k2", "ab".repeat(32))]);
+    const both = new SecretCipher("outbox-payload", [key("k2", "ab".repeat(32)), key("k1", undefined, "VERIFICATION_ONLY")]);
+    const events: { code: string; waiting?: number }[] = [];
+    const worker = new OutboxWorker(f.db, both, () => Promise.resolve(), { ...policy, backoffBaseMs: 200 }, (event) => { events.push(event); });
+    for (const [i, sender] of [cipher, second].entries()) {
+      await registerPending(f.db, sender, `doubt${String(i)}@example.test`);
+      await f.test.query("admin", "UPDATE identity.outbox_messages SET payload_tag = decode(repeat('00', 16), 'hex')");
+      expect(await worker.runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+      await drain();
+    }
+    await registerPending(f.db, second, "good@example.test");
+    await sleep(250);
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    await until(() => events.some((e) => e.code === "DELIVERED"));
+    expect(events).toContainEqual({ code: "PAYLOAD_UNREADABLE", waiting: 1 });
+  });
+
   it("leaves an unknown envelope version for a newer worker", async () => {
     const issued = await registerPending(f.db, cipher, "version@example.test");
     const sealed = cipher.seal(Buffer.from(JSON.stringify({ v: 2 })), issued.messageId);
