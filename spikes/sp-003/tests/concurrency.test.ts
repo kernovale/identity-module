@@ -459,6 +459,37 @@ describe("lock order", () => {
     expect(await Promise.all(pending)).toEqual(["DENIED", "DENIED"]);
   });
 
+  it("still serializes when the database defaults to repeatable read", async () => {
+    // A snapshot taken before the wait would hide the other administrator's change, without any error.
+    const permission = await permissionId("identity.role.manage");
+    const admin = async () => {
+      const [account, role] = [await register(replicaA, email(), NOW), await adminId(`INSERT INTO identity.roles VALUES (gen_random_uuid(), 'RR${randomBytes(6).toString("hex").toUpperCase()}', 'CUSTOM', false, 'ACTIVE', 'x', null, now(), now()) RETURNING role_id AS id`)];
+      await db.query("admin", "INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [role, permission]);
+      await db.query("admin", "INSERT INTO identity.account_roles VALUES ($1, $2, now(), null)", [account, role]);
+      return { account, role };
+    };
+    const [a, b] = [await admin(), await admin()];
+    await db.query("admin", `ALTER ROLE ${db.roles.runtime} SET default_transaction_isolation = 'repeatable read'`);
+    const host = new PrismaClient({ adapter: new PrismaPg({ connectionString: db.url("runtime"), max: 4 }) });
+    const gate = new pg.Client({ connectionString: db.url("runtime") });
+    try {
+      expect((await db.query("runtime", "SHOW default_transaction_isolation")).rows[0].default_transaction_isolation).toBe("repeatable read");
+      await gate.connect();
+      await gate.query("BEGIN");
+      await gate.query("SELECT singleton FROM identity.authorization_gate FOR UPDATE");
+      const pending = Promise.all([removeRolePermission(host, a.account, b.role, permission, NOW), removeRolePermission(host, b.account, a.role, permission, NOW)]);
+      try {
+        await waitForWaiters(2);
+      } finally {
+        await gate.end();
+      }
+      expect((await pending).sort()).toEqual(["DENIED", "DONE"]);
+    } finally {
+      await db.query("admin", `ALTER ROLE ${db.roles.runtime} RESET default_transaction_isolation`);
+      await host.$disconnect();
+    }
+  });
+
   it("keeps the gate out of reach of the product role, also by the old advisory lock", async () => {
     await expect(db.query("product", "SELECT singleton FROM identity.authorization_gate FOR UPDATE")).rejects.toMatchObject({ code: "42501" });
     await expect(db.query("product", "BEGIN; LOCK TABLE identity.authorization_gate IN ACCESS SHARE MODE")).rejects.toMatchObject({ code: "42501" });
@@ -605,7 +636,10 @@ describe("error mapping", () => {
       const server = connect(upstream);
       let cut = false;
       const close = () => { client.destroy(); server.destroy(); };
-      client.on("data", (d) => { if (d.includes("COMMIT")) { cut = true; setTimeout(close, 200); } server.write(d); });
+      client.on("data", (d) => {
+        if (/COMMIT(?!TED)/.test(d.toString("latin1"))) { cut = true; setTimeout(close, 200); } // COMMIT, not READ COMMITTED
+        server.write(d);
+      });
       server.on("data", (d) => { if (!cut) client.write(d); });
       for (const socket of [client, server]) socket.on("error", close).on("close", close);
     });

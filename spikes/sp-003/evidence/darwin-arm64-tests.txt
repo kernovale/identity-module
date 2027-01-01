@@ -1,7 +1,7 @@
-date: 2027-01-01T09:00:51Z
+date: 2027-01-01T09:06:56Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
-sources: a99ae72c4ea738b2 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+sources: 706e47b426a11462 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
  ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
  ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
@@ -50,6 +50,7 @@ sources: a99ae72c4ea738b2 (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > with the gate exactly one succeeds
  ✓ tests/concurrency.test.ts > lock order > refuses protected and retired roles and suspended targets, and records each change
  ✓ tests/concurrency.test.ts > lock order > takes the gate before any account, in every role operation
+ ✓ tests/concurrency.test.ts > lock order > still serializes when the database defaults to repeatable read
  ✓ tests/concurrency.test.ts > lock order > keeps the gate out of reach of the product role, also by the old advisory lock
  ✓ tests/concurrency.test.ts > lock order > refuses role changes when the gate row is missing, and changes nothing
  ✓ tests/concurrency.test.ts > lock order > mixed administration with overlapping actors and targets never deadlocks
@@ -62,4 +63,4 @@ sources: a99ae72c4ea738b2 (run in the spike directory: git ls-files -co --exclud
  ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials, a missing database and refused TLS to unavailable
  ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
-      Tests  60 passed (60)
+      Tests  61 passed (61)

@@ -17,14 +17,14 @@ The [roadmap](../ROADMAP.md) asks for the following.
 | Missing M0 lint, test and CI | Done | Root scripts, CI job `quality` |
 
 ## Verification
-[CI run 53035618675](https://github.com/kernovale/identity-module/actions/runs/53035618675) on commit `d8ad6b7` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. The same suites pass on macOS arm64. Later commits change documents only. Earlier versions of the concurrency suite were repeated locally without a flaky result.
+CI [run 53116512884](https://github.com/kernovale/identity-module/actions/runs/53116512884) on commit `ac814e5` passes in all three jobs: `quality`, `compatibility` and `spikes`, on `ubuntu-24.04` x64 with Node.js 24.24.0 and PostgreSQL 18.7. It covers NestJS 12 and the locked row. The next commit adds the isolation level and one SP-003 test; its CI result is on the pull request. All suites pass on macOS arm64. Earlier versions of the concurrency suite were repeated locally without a flaky result.
 
 | Suite | Tests | What it covers |
 |---|---:|---|
 | Root | 33 | Every boundary rule and Core lint restriction reports a violation |
 | SP-001 | 48 checks | Clean install, builds, packages, isolated pnpm and npm consumers |
 | SP-002 | 58 | Migrations, recovery, drift, rights, permission codes |
-| SP-003 | 60 | Races, lock order, constraints, error mapping |
+| SP-003 | 61 | Races, lock order, constraints, error mapping |
 | SP-004 | 28 | Argon2id, password limits, hashing gate |
 | SP-005 | 76 | Tokens, encryption, digests, rotation |
 
@@ -60,6 +60,7 @@ Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate
 
 | Work | From | Due |
 |---|---|---|
+| Decide whether assigning the default role takes the gate | 16 | Before M2 |
 | Raise the raw password limit in the OpenAPI draft, and the root `engines` minimum to Node.js 24.7.0 | 3 | M2 |
 | Build and test the maintenance role and its job, starting with the M2 tables | 14 | M2 |
 | Build the 60-second resend interval, and the sliding limit for email codes if M2 includes them | 18 | M2 |
@@ -73,7 +74,7 @@ Done on 2027-01-01: the SP-001 checks with NestJS 12 (8), the locked row as gate
 Pwdb was last updated in July 2020, so recent breaches are missing and ASVS V6.2.12 stays a gap for the built-in list. The MIT licence is what its author states, not a legal review. Check it before public distribution.
 
 ## Independent review
-Four separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
+Five separate Claude sub-agents reviewed in review-only mode. None took part in the implementation.
 
 | Round | Commit | Scope | Outcome |
 |---|---|---|---|
@@ -84,6 +85,7 @@ Four separate Claude sub-agents reviewed in review-only mode. None took part in 
 | Final | `bafbb3f` | All of M1, by a third reviewer | No P0 or P1, five P2 and six P3 |
 | Final, repeated | `22329fe` | The fixes, by the same third reviewer | Earlier findings fixed. No P0 or P1, two P2 and four P3 |
 | Decisions | `28bbe9e` | The recorded decisions, by a fourth reviewer. Documents only | No P0 or P1, six P2 and eight P3 |
+| Retests | `ac814e5` | NestJS 12, the locked row and the corrected documents, by a fifth reviewer | No P0 or P1, two P2 and three P3 |
 
 The P1 was a wrong error class: an exhausted connection pool and a connection lost at `COMMIT` were reported as 500 instead of 503. It is fixed and tested, and a lost `COMMIT` is now reported as an unknown outcome.
 
@@ -93,7 +95,9 @@ The final review found that the outbox accepted an encrypted payload without non
 
 Its two new P2 were also proposals: a grant for setting up TOTP could be used to disable it, and the effect of fixed rate windows was understated. These and the four P3 are corrected. **No reviewer has seen these last corrections.** They change two CHECK constraints, one test and proposal text.
 
-The review of the decisions found documents that did not follow them yet, missing follow-up work and unclear reset rules. All findings are corrected in the next commit, which no reviewer has seen.
+The review of the decisions found documents that did not follow them yet, missing follow-up work and unclear reset rules. All findings are corrected, and the fifth reviewer checked that commit.
+
+The fifth reviewer found that the gate fails silently when the database defaults to repeatable read. A test reproduced it, and every transaction now sets read committed. All findings are corrected except one question for the maintainer, the [default role at activation](M1-CONTRACT-GATES.md#default-role-and-the-gate). No reviewer has seen these corrections.
 
 Other changes caused by the review: narrower database rights, a clock read after the lock, key and policy checks at startup, separate retirement rules for data keys, boundary tests that identify the rule, and corrected performance claims.
 

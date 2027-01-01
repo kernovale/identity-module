@@ -151,7 +151,7 @@ Security events and outbox links in diagram are logical, not required cascading 
 
 Lock ordering and exact isolation verified with real concurrent connections, including same account operations and cross-actor admin changes. Lock candidate account(s) before dependent rows; do not let workers acquire locks in reverse order. Constraints map conflicts to safe results (no raw SQL error). No global admin transactions that hold locks across external calls.
 
-**Authorization gate:** `authorization_gate` is an addition to the 22 tables above. It holds one fixed row, created by the migration, which role and permission changes lock first. Runtime can lock but not add, change or delete it; the product role has no access. A missing row refuses the change. Tested in SP-003.
+**Authorization gate:** `authorization_gate` is an addition to the 22 tables above. It holds one fixed row, created by the migration, which role and permission changes lock first, always in a read committed transaction. Runtime can lock but not add, change or delete it; the product role has no access. A missing row refuses the change. Tested in SP-003.
 
 ## Indexes and retention
 - Lookup indices: accounts status/creation, claim PK and owner/type, OIDC state and expiry, challenge/grant digest + expiry, session account/status/deadlines, refresh token digest and family chain, role assignments both directions, events time/type/subject, outbox status/next attempt/lease, expired security rows. Partial unique predicates only on stable persisted flags.

@@ -28,7 +28,7 @@ export async function inTransaction<T>(db: PrismaClient, work: (tx: Tx) => Promi
       const result = await work(tx);
       finished = true;
       return result;
-    });
+    }, { isolationLevel: "ReadCommitted" }); // Never the Host default: a snapshot older than the lock hides changes.
   } catch (error) {
     if (finished && ["UNAVAILABLE", "BUG"].includes(classify(error))) throw new OutcomeUnknownError("commit outcome unknown", { cause: error });
     throw error;

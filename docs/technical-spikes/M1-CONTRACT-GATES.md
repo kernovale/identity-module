@@ -15,6 +15,9 @@
 | Global rate limit | Not measured. Use the SEC-001 budgets plus the KDF limit; set a global number after the M7 load test | None | M7 |
 | Versions | The [SP-001 table](SP-001.md#exact-versions), with Node.js 24.7.0 as the minimum. NestJS 12.8.0 replaces 11 | SP-001, SP-004 | Before M2 |
 
+### Default role and the gate
+**Open before M2.** Activation can assign a deployment-defined, low-privilege role (AUTHZ-002). Taking the gate there would make all activations wait for each other. Recommendation: no gate, only the account lock. The role comes from deployment, never from the caller, and must hold no administration permission, which startup checks. If the role was retired meanwhile, it grants nothing, because only active roles count.
+
 ## Configuration
 | Topic | Proposal |
 |---|---|
