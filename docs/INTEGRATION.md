@@ -1,5 +1,22 @@
 # Host Integration Reference
-**Design only.** Do not treat sample names as compiled APIs until contracts frozen.
+Registration and activation exist (M2). Everything else here is design; do not treat those names as compiled APIs.
+
+## Installation (M2)
+The packages are not published. `tests/packed/host.test.ts` runs these steps with packed files.
+
+1. Install all four packages in the same version. `identity-core` is a peer dependency of the others.
+2. In the deployment pipeline also install `prisma` 7.10.1, with **these overrides in your own `package.json` or `pnpm-workspace.yaml`**. Packages cannot pass overrides on, and without them the Prisma CLI brings two packages with known vulnerabilities:
+
+   ```json
+   { "overrides": { "effect": "3.22.6", "mysql2": "3.27.0" } }
+   ```
+3. Prepare the database roles and run `identity-migrate`, as in the [identity-prisma README](../packages/identity-prisma/README.md). It accepts only a Prisma engine whose hash it knows.
+4. Create keys, settings, API and worker as in the [example](../examples/nestjs-api/README.md). Details are in the READMEs of [identity-node](../packages/identity-node/README.md) and [identity-nestjs](../packages/identity-nestjs/README.md).
+5. Schedule `cleanUp` daily. Never migrate at application start.
+
+The Host owns HTTPS, the confirmation page, CORS, secrets, backups, logs and alerts.
+
+## Composition
 Host chooses typed config + deployment identifier, keys, PostgreSQL identity schema, explicit security/clock/provider ports; compose via createIdentity; inject facade into product modules and optionally IdentityNestModule.register/registerAsync. Direct Core calls use same rules as HTTP. Do not accept principal from request body; verify current server credentials and authority.
 
 ```mermaid

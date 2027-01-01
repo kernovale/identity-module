@@ -40,14 +40,14 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 |---|---|---|
 | SP-008 | **Closed** | Accepted 2027-01-01 |
 | Default role | Done for M2 (A1, A2): `deployRoles`. Activation also refuses a role that lost its mark and judges the role after assigning it. This goes beyond A1; the maintainer accepted it on 2027-01-01 | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
-| Candidate SQL | Written in 2.3 as decided (A5) | Migration review in 2.3 |
+| Candidate SQL | Written in 2.3 as decided (A5) | **Closed:** reviewed in 2.3. Changes need a new migration |
 | Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 (done) |
-| Data classification | Decided (A8) | Leak search in 2.6 |
+| Data classification | Decided (A8) | **Closed:** `tests/database/leaks.test.ts` |
 | Read committed for every write | Done in 2.3 | Repeatable read tests, lint rule |
 | Password length | Done: Core tests, OpenAPI raw limit, HTTP tests | 2.5 |
 | Node.js minimum 24.7.0 | Done: root and packages. The Node.js 24 documentation now lists `crypto.argon2` without a warning in a module of stability 2 (stable), checked 2027-01-01 | 2.4 |
 | Blocklist file | Done: 122,276 entries, pinned by hash. Email addresses in the source are left out | Tests in 2.4 |
-| Prisma engine binary | Pinned by hash in 2.3, a changed one is refused | Installation guide in 2.6 |
+| Prisma engine binary | Pinned by hash in 2.3, a changed one is refused | **Closed:** [installation guide](../INTEGRATION.md#installation-m2), packed Host test |
 | Email proof in the fragment | Done | Test from registration to received mail in 2.4 |
 | Maintenance role | Done in 2.3: rights and `cleanUp` | Tests in 2.3 |
 | Resend interval and email code limit | Decided (A7) | Tests in 2.3 |
