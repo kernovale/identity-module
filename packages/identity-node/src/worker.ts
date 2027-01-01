@@ -54,8 +54,8 @@ export interface MailWorker {
   readonly fingerprint: string;
 }
 
-/** Writing a result is tried three times, far inside every lease. */
-const RESULT_PAUSE_MILLISECONDS = 250;
+/** A result is written up to three times. The pauses outlast a short outage, take a tenth of the lease and hardly delay a stop. */
+const resultPauseMs = ({ leaseMs }: WorkerPolicy): number => Math.min(leaseMs / 20, 3000);
 
 /** Checks keys, mail settings and database first. Throws IdentityConfigurationError. */
 export async function createMailWorker(configuration: IdentityConfiguration, options: MailWorkerOptions): Promise<MailWorker> {
@@ -215,7 +215,7 @@ class OutboxWorker implements MailWorker {
         return attempt === 1 ? "LOST" : "UNRECORDED";
       } catch (error) {
         if (attempt >= 3) throw error;
-        await new Promise((done) => { setTimeout(done, RESULT_PAUSE_MILLISECONDS); });
+        await new Promise((done) => { setTimeout(done, resultPauseMs(this.#policy)); });
       }
     }
   }

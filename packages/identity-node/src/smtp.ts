@@ -51,13 +51,16 @@ function problemsOf(options: unknown): readonly ConfigurationProblem[] {
 }
 
 interface SmtpFailure { readonly command?: string | undefined; readonly response?: string | undefined }
-/** RFC 3463: no such mailbox, system or syntax, mailbox moved, no mail accepted there, or a mailbox that is disabled or full. */
-const ABOUT_RECIPIENT = /^5\d\d[ -]5\.(?:1\.(?:1|2|3|6|10)|2\.\d{1,3})(?!\d)/;
+/** RFC 3463: no such mailbox, system or syntax, mailbox moved, or no mail accepted there. */
+const NO_SUCH_RECIPIENT = /^5\d\d[ -]5\.1\.(?:1|2|3|6|10)(?!\d)/;
+/** Mailbox disabled or full. After the content, Exchange Online uses 5.2.x for faults of the sending mailbox. */
+const MAILBOX_CLOSED = /^5\d\d[ -]5\.2\.[12](?!\d)/;
 /**
  * Only an answer that names the recipient as the reason is final. Everything else can be our own fault, such as a refused
  * sender, which many servers report at RCPT, or a used up quota. It must not cost the user the mail.
  */
-const isRefusal = ({ command, response = "" }: SmtpFailure): boolean => (command === "RCPT TO" || command === "DATA") && ABOUT_RECIPIENT.test(response);
+const isRefusal = ({ command, response = "" }: SmtpFailure): boolean => 
+  ((command === "RCPT TO" || command === "DATA") && NO_SUCH_RECIPIENT.test(response)) || (command === "RCPT TO" && MAILBOX_CLOSED.test(response));
 
 /** How long a server may take to answer QUIT, and then to close its side. */
 const GOODBYE_MILLISECONDS = 1000;

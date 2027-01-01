@@ -5,8 +5,10 @@ Node.js adapters for the Identity Module: password hashing, blocklist, keys, mes
 `createNodeSecurity` gives Core everything except persistence. Call it inside the port factory:
 
 ```ts
+let workerFingerprint; // for health checks
 const identity = await createIdentity(settings, (configuration) => {
   const security = createNodeSecurity(configuration, { keys: { outbox, rateLimit } }); // and emailCode in OTP mode
+  workerFingerprint = security.workerFingerprint;
   return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, checks: [...security.checks, persistence.check], observe };
 });
 ```
@@ -39,7 +41,7 @@ keyCheckValue(key); // next to the ID in the configuration, not secret
 To rotate, first add the new key as `VERIFICATION_ONLY` everywhere, then make it `ACTIVE` and the old one `VERIFICATION_ONLY`. Remove the old one when nothing uses it any more: `outbox` after 24 hours, `emailCode` after one hour, `rateLimit` at once, where every limit then starts from zero. Keys have no end date, so a wrong clock cannot switch one off. Use `REVOKED` for a key that leaked: its waiting mails and codes stop working.
 
 ## Mail
-`createSmtpSender` needs TLS with a valid certificate (`IMPLICIT` or `STARTTLS`) and credentials. `NONE` works only for localhost. Only an answer that names the recipient as the reason ends the message: 5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10 or 5.2.x. Everything else is tried again, also a refusal without such a code, because the sender or the account can be the cause. `template` replaces the English default texts, and any object with `send` and `check` replaces SMTP.
+`createSmtpSender` needs TLS with a valid certificate (`IMPLICIT` or `STARTTLS`) and credentials. `NONE` works only for localhost. Only an answer that names the recipient as the reason ends the message: 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10, and 5.2.1 or 5.2.2 as the answer to the address. Everything else is tried again, also a refusal without such a code, because the sender or the account can be the cause. `template` replaces the English default texts, and any object with `send` and `check` replaces SMTP.
 
 ## Blocklist
 [`data/blocklist.txt`](data/blocklist.txt) holds common passwords of 15 or more characters. Its header names source, version, hash and license. To update it, change the source in [`scripts/build-blocklist.mjs`](scripts/build-blocklist.mjs), run it, and put the printed hash into `src/blocklist.ts`. A Host replaces the list with the `blocklist` option.

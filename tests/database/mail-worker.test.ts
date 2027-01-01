@@ -221,6 +221,14 @@ describe("failures of the database", () => {
     expect(await worker.runOnce()).toEqual(["DELIVERED"]);
     expect([calls, sender.sent.length, (await row(db, id)).status]).toEqual([3, 1, "DELIVERED"]);
   });
+  it("outlasts an outage of two seconds with the default limits", async () => {
+    await enqueue(api, keys);
+    let end = Infinity;
+    const { worker, sender } = await startWorker(queueWith({ finish: (...args) => (performance.now() < end ? outage() : api.outbox.finish(...args)) }), keys, { outbox: { leaseMs: 60_000, deliveryTimeoutMs: 20_000, backoffBaseMs: 30_000, backoffCapMs: 900_000 } });
+    sender.answer = () => { end = performance.now() + 2000; return Promise.resolve(); };
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    expect(sender.sent).toHaveLength(1);
+  });
   it("says so when the first try did commit but got no answer", async () => {
     const id = await enqueue(api, keys);
     let calls = 0;

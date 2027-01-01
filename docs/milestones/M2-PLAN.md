@@ -81,7 +81,7 @@ One of them changes an accepted rule and **needs the maintainer's confirmation**
 | The worker checks the mail settings, the API does not. A3 lists missing ones as a startup refusal | The API sends no mail and then needs no SMTP password |
 | The API shows a second fingerprint for comparison with workers | A worker holds only the `outbox` keys, so the full one of A3 cannot match |
 | SMTP credentials are required except on localhost | A3 lists them as required |
-| Only a refusal that names the recipient is final (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.x) | Others can be our own fault and must not cost a user the mail. An unknown mailbox without such a code is tried until the message ends |
+| Only a refusal that names the recipient is final (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10; 5.2.1 and 5.2.2 only at RCPT) | Others can be our own fault and must not cost a user the mail. An unknown mailbox without such a code is tried until the message ends |
 | The confirmation page may have at most 1,400 bytes | Every encrypted message has one size, 2,048 bytes |
 | Default mail texts are English, and a Host can replace them | No requirement names texts or languages |
 | `nodemailer` brings its own types, so `@types/nodemailer` is not used | Version 8.0.2 describes an older major version |

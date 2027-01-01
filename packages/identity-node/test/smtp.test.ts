@@ -103,7 +103,8 @@ describe("answers of the server", () => {
     ["RCPT", "450 5.1.1 odd", "retry"], ["RCPT", "552 5.2.2 mailbox full", "refused"],
     ["RCPT", "550 5.7.1 relaying denied", "retry"], ["RCPT", "554 5.7.1 blocked", "retry"], ["RCPT", "450 4.2.1 greylisted", "retry"], ["RCPT", "452 too many", "retry"], ["RCPT", "421 closing", "retry"],
     ["RCPT", "530 authentication required", "retry"], ["RCPT", "503 bad sequence", "retry"], ["RCPT", "CLOSE", "retry"],
-    ["CONTENT", "550 5.1.1 no such user", "refused"], ["CONTENT", "554 Email address is not verified", "retry"], ["CONTENT", "550 5.4.5 quota exceeded", "retry"], ["CONTENT", "554 5.7.1 spam", "retry"], ["CONTENT", "451 later", "retry"], ["CONTENT", "CLOSE", "retry"],
+    ["CONTENT", "550 5.1.1 no such user", "refused"], ["CONTENT", "554 5.2.252 SendAsDenied", "retry"], ["CONTENT", "554 5.2.0 SubmissionQuotaExceededException", "retry"], ["CONTENT", "554 5.2.2 quota", "retry"], ["CONTENT", "552 5.2.3 too long", "retry"],
+    ["RCPT", "550 5.2.1 disabled", "refused"], ["RCPT", "550 5.2.252 throttled", "retry"], ["RCPT", "550 5.2.0 other", "retry"], ["CONTENT", "554 Email address is not verified", "retry"], ["CONTENT", "550 5.4.5 quota exceeded", "retry"], ["CONTENT", "554 5.7.1 spam", "retry"], ["CONTENT", "451 later", "retry"], ["CONTENT", "CLOSE", "retry"],
     ["DATA", "554 no", "retry"], ["DATA", "451 later", "retry"],
     ["MAIL", "550 sender unknown", "retry"], ["MAIL", "553 5.1.8 bad sender", "retry"], ["GREETING", "554 go away", "retry"], ["GREETING", "CLOSE", "retry"], ["EHLO", "550 no", "retry"],
   ] as const)("%s %s: %s", async (command, reply, expected) => {
