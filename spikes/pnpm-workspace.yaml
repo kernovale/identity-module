@@ -4,6 +4,7 @@ packages:
   - "sp-003"
   - "sp-004"
   - "sp-005"
+  - "sp-008"
 
 sharedWorkspaceLockfile: true
 linkWorkspacePackages: false

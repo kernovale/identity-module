@@ -1,0 +1,8 @@
+{
+  "name": "@spike/sp-008",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "typecheck": "tsc -p tsconfig.json", "test": "vitest run" },
+  "dependencies": { "@prisma/adapter-pg": "7.10.1", "@prisma/client": "7.10.1", "@types/pg": "8.23.1", "pg": "8.23.1" }
+}

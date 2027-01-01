@@ -51,7 +51,7 @@ jobs:
       - run: pnpm --dir spikes/sp-001 audit
 
   spikes:
-    # SP-002 to SP-005: candidates against real PostgreSQL and real cryptography.
+    # SP-002 to SP-005 and SP-008: candidates against real PostgreSQL and real cryptography.
     # Product contract, security and E2E jobs arrive with the M2 slices.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
