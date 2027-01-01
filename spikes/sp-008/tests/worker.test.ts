@@ -81,6 +81,11 @@ describe("selection", () => {
 });
 
 describe("a session that stalls inside a transaction", () => {
+  it("is limited by the proposed connection settings", async () => {
+    const show = async (name: string) => (await f.db.$queryRaw<{ value: string }[]>`SELECT current_setting(${name}) AS value`)[0]?.value;
+    expect([await show("idle_in_transaction_session_timeout"), await show("lock_timeout"), await show("tcp_keepalives_idle")]).toEqual(["5s", "3s", "30"]);
+  });
+
   /** Claims without committing and then does nothing, like a paused host. */
   const stall = async (id: string, idleMs: number) => {
     const session = new pg.Client({ connectionString: f.test.url("runtime"), options: connectionOptions(idleMs) });
@@ -286,7 +291,12 @@ describe("no transaction around the network", () => {
 describe("observer", () => {
   it("hears every outcome, and its own failure stops nothing", async () => {
     const seen: string[] = [];
-    const observe = (event: { code: string }) => { seen.push(event.code); throw new Error("observer"); };
+    // Fails once with an exception and once with a rejected promise. Vitest reports an unhandled one.
+    const observe = (event: { code: string }) => {
+      seen.push(event.code);
+      if (seen.length === 1) throw new Error("observer");
+      return Promise.reject(new Error("observer"));
+    };
     const worker = new OutboxWorker(f.db, cipher, ok, policy, observe);
     worker.start();
     await add();

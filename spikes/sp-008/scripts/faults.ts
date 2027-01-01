@@ -27,14 +27,17 @@ const faults: readonly (readonly [name: string, file: string, from: string, to: 
   ["check ignores the expiry", O, "::uuid\n       AND expires_at > statement_timestamp()", "::uuid"],
   ["check ignores the remaining lease", O, "${policy.deliveryTimeoutMs}::integer * interval '1 millisecond'`);", "${policy.deliveryTimeoutMs}::integer * interval '0 millisecond'`);"],
   ["missing key uses up an attempt", O, "code, true))", "code, false))"],
-  ["missing key retries at once", O, "message, this.policy.backoffCapMs, code", "message, 1, code"],
+  ["missing key retries at once", O, "message, backoffMs(this.policy, 1), code", "message, 1, code"],
   ["unreadable payload is final", O, "if (error instanceof EnvelopeMismatchError)", "if (!(error instanceof KeyUnavailableError))"],
   ["envelope is not compared", O, "if (envelope.type !== message.type ||", "if (envelope.v !== 1 &&"],
   ["result write is not repeated", O, "if (attempt >= 3) throw error;", "throw error;"],
   ["timeout depends on the adapter", O, 'reject(new Error("delivery timeout"));', ""],
   ["adapter gets no signal", O, "this.deliver(request, signal)", "this.deliver(request, new AbortController().signal)"],
   ["network inside a transaction", O, "await this.#send({ ...mail, messageId: message.message_id, type: message.type });", "await this.db.$transaction(async (tx) => { await tx.$queryRaw`SELECT 1`; await this.#send({ ...mail, messageId: message.message_id, type: message.type }); });"],
-  ["observer can stop the worker", O, "try { this.observe(event); } catch { /* Nothing safe is left to do here. */ }", "this.observe(event);"],
+  ["observer can stop the worker", O, "void Promise.resolve().then(() => this.observe(event)).catch(() => undefined);", "void this.observe(event);"],
+  ["observer promise is not handled", O, "this.observe(event)).catch(() => undefined);", "this.observe(event));"],
+  ["worker with a bad key does not pause", O, "this.#suspectUntil = performance.now() + this.policy.backoffBaseMs;", "this.#suspectUntil = undefined;"],
+  ["no lock timeout", O, " -c lock_timeout=${String(lockMs)}", ""],
   ["no idle timeout in transactions", O, "-c idle_in_transaction_session_timeout=${String(idleInTransactionMs)} ", ""],
   ["stop does not wait", O, "await running.done;", ""],
   ["purge ignores the age", O, "AND completed_at < statement_timestamp() - ${retentionDays}::integer * interval '1 day'", "AND ${retentionDays}::integer > 0"],
@@ -59,9 +62,10 @@ for (const [index, [name, file, from, to]] of faults.entries()) {
     const output = run.stdout + run.stderr;
     const failed = [...new Set([...output.matchAll(/FAIL\s+\S+ > (.*)/g)].map((m) => m[1]))];
     const total = /Tests\s+(.*)/.exec(output)?.[1] ?? "no result";
-    const expected = name.startsWith("CONTROL") ? run.status === 0 : failed.length > 0;
+    const unhandled = output.includes("Unhandled Rejection");
+    const expected = name.startsWith("CONTROL") ? run.status === 0 : failed.length > 0 || unhandled;
     if (!expected) bad++;
-    console.log(`${expected ? "ok " : "BAD"} ${name}: ${total}${failed[0] ? ` | ${failed[0]}` : ""}`);
+    console.log(`${expected ? "ok " : "BAD"} ${name}: ${total}${failed[0] ? ` | ${failed[0]}` : ""}${unhandled ? " | unhandled rejection" : ""}`);
   } finally {
     rmSync(copy, { recursive: true, force: true });
   }

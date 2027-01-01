@@ -1,34 +1,37 @@
-date: 2027-01-01T11:14:06Z
+date: 2027-01-01T11:21:04Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
-sources: 775602c2e5c02b7a (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
-ok  CONTROL: no change: 74 passed (74)
-ok  claim waits for locks: 2 failed | 72 passed (74) | claims > does not wait for a message another transaction has locked
-ok  claim does not lock: 5 failed | 69 passed (74) | claims > gives each message to one of four concurrent workers
-ok  claim has no order: 1 failed | 73 passed (74) | selection > takes the message that has waited longest first
-ok  claim ignores the expiry: 1 failed | 73 passed (74) | selection > never claims an expired or exhausted message, even when the sweep missed it
-ok  claim ignores the attempt limit: 1 failed | 73 passed (74) | selection > never claims an expired or exhausted message, even when the sweep missed it
-ok  claim does not count the attempt: 18 failed | 56 passed (74) | a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
-ok  expired leases are not reclaimed: 5 failed | 69 passed (74) | a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
-ok  sweep waits for locks: 1 failed | 73 passed (74) | selection > sweeps in limited batches and skips locked rows
-ok  sweep has no limit: 1 failed | 73 passed (74) | selection > sweeps in limited batches and skips locked rows
-ok  finish ignores the token: 2 failed | 72 passed (74) | fencing > rejects every write of a stale worker after another one took over
-ok  release ignores the token: 1 failed | 73 passed (74) | fencing > rejects every write of a stale worker after another one took over
-ok  no check before sending: 1 failed | 73 passed (74) | a newer proof > is noticed by a worker between its claim and its delivery
-ok  check ignores the expiry: 1 failed | 73 passed (74) | expiry > does not send a message that expires between claim and delivery
-ok  check ignores the remaining lease: 1 failed | 73 passed (74) | fencing > does not send when too little of the lease is left
-ok  missing key uses up an attempt: 3 failed | 71 passed (74) | encrypted payload > binds the payload to its message, type and expiry
-ok  missing key retries at once: 1 failed | 73 passed (74) | encrypted payload > does not lose messages when one worker has wrong bytes under the right key ID
-ok  unreadable payload is final: 3 failed | 71 passed (74) | encrypted payload > binds the payload to its message, type and expiry
-ok  envelope is not compared: 1 failed | 73 passed (74) | encrypted payload > binds the payload to its message, type and expiry
-ok  result write is not repeated: 1 failed | 73 passed (74) | retries > repeats a failed result write instead of sending again
-ok  timeout depends on the adapter: 3 failed | 71 passed (74) | retries > ends a delivery that hangs, even when the adapter ignores the signal
-ok  adapter gets no signal: 1 failed | 73 passed (74) | retries > tells the adapter to abort
-ok  network inside a transaction: 2 failed | 72 passed (74) | retries > repeats a failed result write instead of sending again
-ok  observer can stop the worker: 1 failed | 73 passed (74) | observer > hears every outcome, and its own failure stops nothing
-ok  no idle timeout in transactions: 1 failed | 73 passed (74) | a session that stalls inside a transaction > loses its locks to the idle timeout, and the message is delivered
-ok  stop does not wait: 1 failed | 73 passed (74) | lifecycle > does nothing before start, and stop waits for the delivery in progress
-ok  purge ignores the age: 1 failed | 73 passed (74) | retention > deletes only finished messages older than seven days, in batches
-ok  resend does not cancel: 5 failed | 69 passed (74) | a newer proof > cancels the waiting message of the older one
-ok  message written after the transaction: 1 failed | 73 passed (74) | one transaction for state, audit and message > writes them in the same database transaction, so a crash cannot separate them
-ok  CONTROL: no change: 74 passed (74)
+sources: 9d3596d1308e48d5 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+ok  CONTROL: no change: 76 passed (76)
+ok  claim waits for locks: 2 failed | 74 passed (76) | claims > does not wait for a message another transaction has locked
+ok  claim does not lock: 5 failed | 71 passed (76) | claims > gives each message to one of four concurrent workers
+ok  claim has no order: 1 failed | 75 passed (76) | selection > takes the message that has waited longest first
+ok  claim ignores the expiry: 1 failed | 75 passed (76) | selection > never claims an expired or exhausted message, even when the sweep missed it
+ok  claim ignores the attempt limit: 1 failed | 75 passed (76) | selection > never claims an expired or exhausted message, even when the sweep missed it
+ok  claim does not count the attempt: 18 failed | 58 passed (76) | a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
+ok  expired leases are not reclaimed: 5 failed | 71 passed (76) | a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
+ok  sweep waits for locks: 1 failed | 75 passed (76) | selection > sweeps in limited batches and skips locked rows
+ok  sweep has no limit: 1 failed | 75 passed (76) | selection > sweeps in limited batches and skips locked rows
+ok  finish ignores the token: 1 failed | 75 passed (76) | fencing > rejects every write of a stale worker after another one took over
+ok  release ignores the token: 1 failed | 75 passed (76) | fencing > rejects every write of a stale worker after another one took over
+ok  no check before sending: 1 failed | 75 passed (76) | a newer proof > is noticed by a worker between its claim and its delivery
+ok  check ignores the expiry: 1 failed | 75 passed (76) | expiry > does not send a message that expires between claim and delivery
+ok  check ignores the remaining lease: 1 failed | 75 passed (76) | fencing > does not send when too little of the lease is left
+ok  missing key uses up an attempt: 3 failed | 73 passed (76) | encrypted payload > binds the payload to its message, type and expiry
+ok  missing key retries at once: 1 failed | 75 passed (76) | encrypted payload > does not lose messages when one worker has wrong bytes under the right key ID
+ok  unreadable payload is final: 4 failed | 72 passed (76) | encrypted payload > binds the payload to its message, type and expiry
+ok  envelope is not compared: 1 failed | 75 passed (76) | encrypted payload > binds the payload to its message, type and expiry
+ok  result write is not repeated: 1 failed | 75 passed (76) | retries > repeats a failed result write instead of sending again
+ok  timeout depends on the adapter: 3 failed | 73 passed (76) | retries > ends a delivery that hangs, even when the adapter ignores the signal
+ok  adapter gets no signal: 1 failed | 75 passed (76) | retries > tells the adapter to abort
+ok  network inside a transaction: 2 failed | 74 passed (76) | retries > repeats a failed result write instead of sending again
+ok  observer can stop the worker: 2 failed | 74 passed (76) | observer > hears every outcome, and its own failure stops nothing | unhandled rejection
+ok  observer promise is not handled: 76 passed (76) | unhandled rejection
+ok  worker with a bad key does not pause: 3 failed | 73 passed (76) | encrypted payload > does not let a worker with a wrong key take the queue from a healthy one
+ok  no lock timeout: 1 failed | 75 passed (76) | a session that stalls inside a transaction > is limited by the proposed connection settings
+ok  no idle timeout in transactions: 2 failed | 74 passed (76) | a session that stalls inside a transaction > is limited by the proposed connection settings
+ok  stop does not wait: 1 failed | 75 passed (76) | lifecycle > does nothing before start, and stop waits for the delivery in progress
+ok  purge ignores the age: 1 failed | 75 passed (76) | retention > deletes only finished messages older than seven days, in batches
+ok  resend does not cancel: 5 failed | 71 passed (76) | a newer proof > cancels the waiting message of the older one
+ok  message written after the transaction: 1 failed | 75 passed (76) | one transaction for state, audit and message > writes them in the same database transaction, so a crash cannot separate them
+ok  CONTROL: no change: 76 passed (76)

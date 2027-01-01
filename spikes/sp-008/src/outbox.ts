@@ -164,18 +164,26 @@ export interface WorkerEvent { readonly code: Outcome | "OUTBOX_UNAVAILABLE"; re
 class EnvelopeMismatchError extends Error { override readonly name = "EnvelopeMismatchError"; }
 
 export class OutboxWorker {
+  /** Set while this worker cannot read what it claims. Time of the monotonic clock. */
+  #suspectUntil: number | undefined;
   #running: { readonly stop: AbortController; readonly done: Promise<void> } | undefined;
 
   constructor(readonly db: PrismaClient, readonly cipher: SecretCipher, readonly deliver: Deliver, readonly policy: WorkerPolicy,
-    readonly observe: (event: WorkerEvent) => void = () => undefined) {
+    readonly observe: (event: WorkerEvent) => void | Promise<void> = () => undefined) {
     assertPolicy(policy);
   }
 
   /** One sweep and one batch. Rejects when the database is down. */
   async runOnce(): Promise<Outcome[]> {
     await sweep(this.db, this.policy);
-    const batch = await claim(this.db, this.policy);
-    return Promise.all(batch.map((message) => this.#process(message)));
+    if (this.#suspectUntil !== undefined && performance.now() < this.#suspectUntil) return [];
+    // A worker with a bad key fails at once and would win most claims from healthy ones. It pauses, then tries one message.
+    const batch = await claim(this.db, this.policy, this.#suspectUntil === undefined ? this.policy.concurrency : 1);
+    const outcomes = await Promise.all(batch.map((message) => this.#process(message)));
+    const unreadable = outcomes.filter((code) => code === "KEY_UNAVAILABLE" || code === "PAYLOAD_UNREADABLE").length;
+    if (unreadable > 0 && unreadable === outcomes.length) this.#suspectUntil = performance.now() + this.policy.backoffBaseMs;
+    else if (outcomes.length > 0) this.#suspectUntil = undefined;
+    return outcomes;
   }
 
   async #process(message: Claimed): Promise<Outcome> {
@@ -192,7 +200,8 @@ export class OutboxWorker {
 
   /** A faulty observer must not stop deliveries. */
   #report(event: WorkerEvent): void {
-    try { this.observe(event); } catch { /* Nothing safe is left to do here. */ }
+    // Covers an exception and a rejected promise. Nothing safe is left to do with either.
+    void Promise.resolve().then(() => this.observe(event)).catch(() => undefined);
   }
 
   /** The mail is out, so a failed write would mean a duplicate. Repeating it is safe because of the claim token. */
@@ -218,7 +227,7 @@ export class OutboxWorker {
       // An outage of ours, not a failed delivery: it costs no attempt and is bounded by the expiry. GCM cannot tell a
       // wrong key from a changed payload, and deleting the payload would let one bad replica empty the queue.
       const code = error instanceof KeyUnavailableError ? "KEY_UNAVAILABLE" : "PAYLOAD_UNREADABLE";
-      return (await release(this.db, message, this.policy.backoffCapMs, code, true)) ? code : "LOST";
+      return (await release(this.db, message, backoffMs(this.policy, 1), code, true)) ? code : "LOST";
     }
     if (!(await maySend(this.db, this.policy, message))) return "NOT_SENT";
     try {

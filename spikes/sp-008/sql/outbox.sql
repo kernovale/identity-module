@@ -16,7 +16,7 @@ CREATE INDEX outbox_messages_correlation_idx ON identity.outbox_messages (correl
 -- Lets the sweep skip finished messages.
 CREATE INDEX outbox_messages_open_expiry_idx ON identity.outbox_messages (expires_at) WHERE status IN ('PENDING', 'LEASED');
 
--- The retention job sees no payload columns and cannot write.
+-- The retention job sees no payload columns and cannot insert or update.
 GRANT USAGE ON SCHEMA identity TO :"maintenance";
 GRANT SELECT (message_id, status, completed_at), DELETE ON identity.outbox_messages TO :"maintenance";
 COMMIT;

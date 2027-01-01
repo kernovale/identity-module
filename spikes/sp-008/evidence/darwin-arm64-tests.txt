@@ -1,57 +1,59 @@
-date: 2027-01-01T11:14:06Z
+date: 2027-01-01T11:21:04Z
 node: v24.24.0, platform: Darwin arm64
 postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
-sources: 775602c2e5c02b7a (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
- ✓ tests/maintenance.test.ts > retention > deletes only finished messages older than seven days, in batches
+sources: 9d3596d1308e48d5 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
  ✓ tests/transaction.test.ts > one transaction for state, audit and message > stores all of them together
- ✓ tests/transaction.test.ts > one transaction for state, audit and message > writes them in the same database transaction, so a crash cannot separate them
+ ✓ tests/maintenance.test.ts > retention > deletes only finished messages older than seven days, in batches
  ✓ tests/maintenance.test.ts > retention > can run twice at the same time
+ ✓ tests/transaction.test.ts > one transaction for state, audit and message > writes them in the same database transaction, so a crash cannot separate them
+ ✓ tests/transaction.test.ts > one transaction for state, audit and message > stores none of them when the work fails after the message was written
+ ✓ tests/transaction.test.ts > one transaction for state, audit and message > stores none of them when the connection dies before COMMIT
  ✓ tests/maintenance.test.ts > retention > refuses a retention of 0 days
  ✓ tests/maintenance.test.ts > retention > refuses a retention of -1 days
  ✓ tests/maintenance.test.ts > retention > refuses a retention of 1.5 days
  ✓ tests/maintenance.test.ts > retention > refuses a retention of NaN days
  ✓ tests/maintenance.test.ts > rights > lets the maintenance role neither read payloads nor write
- ✓ tests/transaction.test.ts > one transaction for state, audit and message > stores none of them when the work fails after the message was written
  ✓ tests/maintenance.test.ts > rights > does not let the runtime role delete messages
  ✓ tests/maintenance.test.ts > rights > refuses a finished message that keeps its payload
- ✓ tests/transaction.test.ts > one transaction for state, audit and message > stores none of them when the connection dies before COMMIT
- ✓ tests/transaction.test.ts > one transaction for state, audit and message > does not show a worker an uncommitted message
  ✓ tests/worker.test.ts > claims > gives each message to one of four concurrent workers
+ ✓ tests/transaction.test.ts > one transaction for state, audit and message > does not show a worker an uncommitted message
  ✓ tests/transaction.test.ts > one transaction for state, audit and message > writes nothing when the encryption key is missing
  ✓ tests/transaction.test.ts > encrypted payload > keeps address and proof out of the message row
+ ✓ tests/transaction.test.ts > encrypted payload > binds the payload to its message, type and expiry
  ✓ tests/worker.test.ts > claims > never overlaps when many claims run at the same moment
  ✓ tests/worker.test.ts > claims > works when the database defaults to repeatable read
  ✓ tests/worker.test.ts > claims > does not wait for a message another transaction has locked
  ✓ tests/worker.test.ts > selection > never claims an expired or exhausted message, even when the sweep missed it
- ✓ tests/transaction.test.ts > encrypted payload > binds the payload to its message, type and expiry
  ✓ tests/transaction.test.ts > encrypted payload > delivers a message sealed with the previous key after a rotation
  ✓ tests/transaction.test.ts > encrypted payload > keeps a message while its key is missing, without using up attempts, and sends it afterwards
  ✓ tests/transaction.test.ts > encrypted payload > does not lose messages when one worker has wrong bytes under the right key ID
- ✓ tests/transaction.test.ts > encrypted payload > leaves an unknown envelope version for a newer worker
- ✓ tests/transaction.test.ts > encrypted payload > refuses a revoked key like a missing one
- ✓ tests/transaction.test.ts > a newer proof > cancels the waiting message of the older one
- ✓ tests/transaction.test.ts > a newer proof > takes a claimed message away from its worker before it is sent
- ✓ tests/transaction.test.ts > a newer proof > is noticed by a worker between its claim and its delivery
  ✓ tests/worker.test.ts > selection > takes the message that has waited longest first
  ✓ tests/worker.test.ts > selection > sweeps in limited batches and skips locked rows
- ✓ tests/transaction.test.ts > a newer proof > leaves a mail that was already on its way with a worthless proof
- ✓ tests/transaction.test.ts > repeats type and expiry inside the sealed envelope
+ ✓ tests/worker.test.ts > a session that stalls inside a transaction > is limited by the proposed connection settings
  ✓ tests/worker.test.ts > a session that stalls inside a transaction > loses its locks to the idle timeout, and the message is delivered
  ✓ tests/worker.test.ts > a session that stalls inside a transaction > does not block an account operation for longer than the lock timeout
  ✓ tests/worker.test.ts > fencing > rejects every write of a stale worker after another one took over
  ✓ tests/worker.test.ts > fencing > does not touch a finished message again
  ✓ tests/worker.test.ts > fencing > accepts a late success while nobody else has claimed the message, which avoids a duplicate
  ✓ tests/worker.test.ts > fencing > does not send when too little of the lease is left
- ✓ tests/crash.test.ts > a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
+ ✓ tests/transaction.test.ts > encrypted payload > does not let a worker with a wrong key take the queue from a healthy one
  ✓ tests/worker.test.ts > retries > backs off, then gives up after the allowed attempts
+ ✓ tests/transaction.test.ts > encrypted payload > leaves an unknown envelope version for a newer worker
+ ✓ tests/transaction.test.ts > encrypted payload > refuses a revoked key like a missing one
+ ✓ tests/transaction.test.ts > a newer proof > cancels the waiting message of the older one
+ ✓ tests/transaction.test.ts > a newer proof > takes a claimed message away from its worker before it is sent
+ ✓ tests/transaction.test.ts > a newer proof > is noticed by a worker between its claim and its delivery
+ ✓ tests/transaction.test.ts > a newer proof > leaves a mail that was already on its way with a worthless proof
+ ✓ tests/transaction.test.ts > repeats type and expiry inside the sealed envelope
+ ✓ tests/crash.test.ts > a worker process killed with SIGKILL > before delivery: another worker sends the message once the lease ends, not earlier
  ✓ tests/worker.test.ts > retries > recovers by itself when the provider does
  ✓ tests/worker.test.ts > retries > does not repeat a permanent refusal
  ✓ tests/worker.test.ts > retries > ends a delivery that hangs, even when the adapter ignores the signal
  ✓ tests/worker.test.ts > retries > tells the adapter to abort
  ✓ tests/crash.test.ts > a worker process killed with SIGKILL > after the provider accepted, before the result was stored: sent twice with the same message ID
  ✓ tests/crash.test.ts > a worker process killed with SIGKILL > every time: the message ends as failed instead of crashing workers for ever
- ✓ tests/crash.test.ts > a worker process killed with SIGKILL > but SIGTERM finishes the delivery and exits
  ✓ tests/worker.test.ts > retries > can send as many copies as there are attempts when a provider accepts but answers too late
+ ✓ tests/crash.test.ts > a worker process killed with SIGKILL > but SIGTERM finishes the delivery and exits
  ✓ tests/worker.test.ts > retries > repeats a failed result write instead of sending again
  ✓ tests/worker.test.ts > retries > stores only fixed error codes
  ✓ tests/worker.test.ts > retries > keeps the delay within its limits
@@ -77,4 +79,4 @@ sources: 775602c2e5c02b7a (run in the spike directory: git ls-files -co --exclud
  ✓ tests/crash.test.ts > outages > a running worker reports a database outage and continues afterwards
  ✓ tests/crash.test.ts > outages > maps provider answers to retry or refusal over a real connection
  Test Files  4 passed (4)
-      Tests  74 passed (74)
+      Tests  76 passed (76)

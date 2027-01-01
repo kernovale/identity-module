@@ -3,7 +3,7 @@ import { KeyUnavailableError } from "../../sp-005/src/keyring.ts";
 import { SecretCipher } from "../../sp-005/src/secrets.ts";
 import { claim, finish, OutboxWorker, sealMessage } from "../src/outbox.ts";
 import { proofIsLive, registerPending, resend } from "../src/registration.ts";
-import { cipher, createFixture, key, policy, type Fixture } from "./support.ts";
+import { cipher, createFixture, key, policy, sleep, until, type Fixture } from "./support.ts";
 
 let f: Fixture;
 beforeAll(async () => { f = await createFixture(); });
@@ -95,9 +95,8 @@ describe("encrypted payload", () => {
     const other = new SecretCipher("outbox-payload", [key("k9", "cd".repeat(32))]);
     const sent: string[] = [];
     const deliver = (m: { messageId: string }) => { sent.push(m.messageId); return Promise.resolve(); };
-    const blind = new OutboxWorker(f.db, other, deliver, policy);
     for (let i = 0; i < policy.maxAttempts + 2; i++) {
-      expect(await blind.runOnce()).toEqual(["KEY_UNAVAILABLE"]);
+      expect(await new OutboxWorker(f.db, other, deliver, policy).runOnce()).toEqual(["KEY_UNAVAILABLE"]);
       await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now() WHERE message_id = $1", [issued.messageId]);
     }
     expect(sent).toEqual([]);
@@ -108,12 +107,29 @@ describe("encrypted payload", () => {
   it("does not lose messages when one worker has wrong bytes under the right key ID", async () => {
     const issued = await registerPending(f.db, cipher, "wrongbytes@example.test");
     const wrong = new SecretCipher("outbox-payload", [key("k1", "ef".repeat(32))]);
-    expect(await new OutboxWorker(f.db, wrong, () => Promise.reject(new Error("must not send")), policy).runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+    expect(await new OutboxWorker(f.db, wrong, () => Promise.reject(new Error("must not send")), { ...policy, backoffBaseMs: 10_000, backoffCapMs: 20_000 }).runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
     const row = await f.row(issued.messageId);
-    // Waits for the longest delay, so a broken worker does not spin.
-    expect((row["next_attempt_at"] as Date).getTime() - Date.now()).toBeGreaterThan(policy.backoffCapMs / 2);
+    expect((row["next_attempt_at"] as Date).getTime() - Date.now()).toBeGreaterThan(4000);
     await f.test.query("admin", "UPDATE identity.outbox_messages SET next_attempt_at = now()");
     expect(await new OutboxWorker(f.db, cipher, () => Promise.resolve(), policy).runOnce()).toEqual(["DELIVERED"]);
+  });
+
+  it("does not let a worker with a wrong key take the queue from a healthy one", async () => {
+    const slow = { ...policy, backoffBaseMs: 1000, backoffCapMs: 2000 };
+    await Promise.all(Array.from({ length: 40 }, (_, i) => registerPending(f.db, cipher, `shared${String(i)}@example.test`)));
+    const events: string[] = [];
+    const observe = (event: { code: string }) => { events.push(event.code); };
+    const count = (code: string) => events.filter((e) => e === code).length;
+    const wrong = new SecretCipher("outbox-payload", [key("k1", "ef".repeat(32))]);
+    const bad = new OutboxWorker(f.client(), wrong, () => Promise.resolve(), slow, observe);
+    const good = new OutboxWorker(f.db, cipher, () => sleep(50), slow, observe);
+    bad.start();
+    good.start();
+    await until(() => count("DELIVERED") === 40, 8000);
+    await Promise.all([bad.stop(), good.stop()]);
+    // One full batch, then one message per pause.
+    expect(count("PAYLOAD_UNREADABLE")).toBeGreaterThan(0);
+    expect(count("PAYLOAD_UNREADABLE")).toBeLessThanOrEqual(slow.concurrency + 8);
   });
 
   it("leaves an unknown envelope version for a newer worker", async () => {
