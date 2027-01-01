@@ -60,6 +60,8 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Lint rule against raw string SQL | ASVS V1.2.4 | 2.3 |
 | Lint rule against partial unique indexes as Prisma selectors | SP-002, finding 7 | 2.3 |
 | Mail header injection tests | ASVS V1.3.11 | 2.4 |
+| **Maintainer decision:** when a registration finds the email limit used up and no live account, nothing is created although the answer is 202. Proposal: create the pending account without an email, so that a later resend works | Core review, P2-1 | 2.2 |
+| `security_events` keeps its account columns nullable, for the rate limit events of M3 | Core review | 2.3 |
 | Startup check of `trustedProxies`: valid addresses or networks, no network that covers everyone | A3, core review | 2.5 |
 | Real races that the in-memory tests of Core cannot show: clock read after the lock, lookup with and without lock, two registrations of an expired address | Core review | 2.3 |
 | Timing of a wrong code and of a resend, for known and unknown addresses | Core review | 2.6 |

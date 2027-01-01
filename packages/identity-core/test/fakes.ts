@@ -44,6 +44,7 @@ export class World {
   transactions = 0;
   hashing: () => void = () => undefined;
   sealing: () => void = () => undefined;
+  recording: (event: SecurityEvent) => void = () => undefined;
   #last: Promise<void> = Promise.resolve();
   #entries = new Map<string, { readonly at: Date; readonly entry: string }[]>();
   #contents = new WeakMap<SealedMessage, MailContent>();
@@ -139,7 +140,7 @@ export class World {
         find: (code) => Promise.resolve(code === "MEMBER" ? s.role : undefined),
         assign: (id, role) => { s.assigned.set(id, role); return Promise.resolve(); },
       },
-      events: { append: (event) => { s.events.push(event); return Promise.resolve(); } },
+      events: { append: (event) => { this.recording(event); s.events.push(event); return Promise.resolve(); } },
     };
   }
 

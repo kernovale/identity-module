@@ -8,7 +8,7 @@ export class EmailClaimConflictError extends Error { override readonly name = "E
 export interface UnitOfWork {
   /**
    * One read committed transaction on the primary. Commits when the work returns, also when it returns a refusal,
-   * and rolls back when it throws. `work` can run again after a deadlock, so it changes nothing outside the transaction.
+   * and rolls back when it throws. `work` can run again after a deadlock or lock timeout, so it changes nothing outside the transaction.
    * Throws IdentityUnavailableError when the database cannot answer.
    */
   run<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;

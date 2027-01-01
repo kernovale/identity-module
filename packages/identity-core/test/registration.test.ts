@@ -480,15 +480,31 @@ describe("failures of ours cost no attempt", () => {
     expect(await confirmCode()).toEqual(DONE);
   });
 
-  it("but an unknown outcome does, because the code may have been judged", async () => {
-    await start(codeMode);
+  it.each([["an outage", new IdentityUnavailableError("DATABASE_UNAVAILABLE")], ["an unknown outcome", new IdentityUnavailableError("OUTCOME_UNKNOWN")], ["a bug", new Error("bug")]])(
+    "but a wrong code does, even when recording it fails with %s", async (_name, failure) => {
+      await start(codeMode);
+      await register();
+      const { code, wrongCode } = world;
+      world.recording = (event) => { if (event.reason === "WRONG_CODE") throw failure; };
+      for (let i = 0; i < 10; i++) await expect(restartCode(wrongCode, "owner@example.test")).rejects.toThrow(failure);
+      // The recipient limit has to hold, because the attempt on the proof was rolled back.
+      expect(await restartCode(code, "owner@example.test")).toEqual(INVALID);
+    });
+
+  it("but a bug of ours does", async () => {
     await register();
-    for (let i = 0; i < 10; i++) {
-      world.interrupt({ 1: () => { throw new IdentityUnavailableError("OUTCOME_UNKNOWN"); } });
-      await expect(confirmCode()).rejects.toThrow(unavailable("OUTCOME_UNKNOWN"));
-    }
-    world.interrupt({});
-    expect(await confirmCode()).toEqual(INVALID);
+    world.hashing = () => { throw new Error("bug"); };
+    await expect(confirm()).rejects.toThrow("bug");
+    expect(attempts()).toBe(1);
+  });
+
+  it.each(["a\u0000b", "x".repeat(65), "a b", "", "ä"])("and the trace ID %j never reaches the database", async (traceId) => {
+    await identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: "192.0.2.1", traceId });
+    expect(world.state.events.map((e) => e.traceId)).toEqual([null, null]);
+  });
+  it("and a normal trace ID does", async () => {
+    await register();
+    expect(world.state.events.map((e) => e.traceId)).toEqual(["trace", "trace"]);
   });
 
   it("but a wrong password does, even when recording it fails", async () => {

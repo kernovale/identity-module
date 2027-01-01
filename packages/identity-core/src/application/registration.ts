@@ -11,6 +11,7 @@ import type { MailContent } from "../ports/security.js";
 export interface RequestContext {
   /** Of the client, after trusted proxies were evaluated. */
   readonly ipAddress: string;
+  /** Up to 64 letters, digits, dots, hyphens or underscores. Anything else is dropped. */
   readonly traceId?: string;
 }
 export interface RegisterCommand { readonly email: string; readonly password: string }
@@ -26,6 +27,12 @@ const QUARTER_HOUR = 900;
 const after = (from: Date, seconds: number) => new Date(from.getTime() + seconds * 1000);
 const invalid = (...issues: ValidationIssue[]) => fail({ code: "VALIDATION_FAILED" as const, issues });
 const limited = (decision: LimitDecision) => fail({ code: "RATE_LIMIT_EXCEEDED" as const, retryAfterSeconds: decision.retryAfterSeconds });
+
+/** Only what we answer with 503 is refunded (A6). A programming error must not become a way to guess. */
+const isOutage = (error: unknown): boolean => error instanceof IdentityUnavailableError;
+/** Often comes from a request header. Anything the database could refuse would end the transaction it is written in. */
+const traceIdOf = (context: RequestContext): string | null =>
+  context.traceId !== undefined && /^[A-Za-z0-9._-]{1,64}$/.test(context.traceId) ? context.traceId : null;
 
 /** What the transaction that reserved an attempt found out. */
 interface Reserved { readonly accountId: string; readonly proofId: string; readonly passwordHash: string }
@@ -113,12 +120,13 @@ export class RegistrationService {
     if (codeBudget && !codeBudget.decision.allowed) return fail({ code: "INVALID_CHALLENGE" });
 
     const restart = command.action === "RESTART_REGISTRATION";
+    const verdict = { wrongCode: false };
     let reservation: Reservation;
     try {
-      reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context));
+      reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context, verdict));
     } catch (error) {
-      // After an unknown outcome the code may have been judged, so that try stays counted.
-      if (!(error instanceof IdentityUnavailableError && error.reason === "OUTCOME_UNKNOWN")) await Promise.allSettled([codeBudget?.giveBack()]);
+      // A code that was judged wrong stays counted, whatever failed afterwards: a refund would allow endless guesses.
+      if (!verdict.wrongCode && isOutage(error)) await Promise.allSettled([codeBudget?.giveBack()]);
       throw error;
     }
     if (reservation.kind === "INVALID") return fail({ code: "INVALID_CHALLENGE" });
@@ -136,7 +144,7 @@ export class RegistrationService {
         return activated ? ok(undefined) : fail({ code: "INVALID_CHALLENGE" });
       }
     } catch (error) {
-      await this.#giveBack(reserved.proofId, codeBudget);
+      if (isOutage(error)) await this.#giveBack(reserved.proofId, codeBudget);
       throw error;
     }
     // Outside the block above: a password known to be wrong is never given back.
@@ -268,7 +276,7 @@ export class RegistrationService {
 
   /** Checks the proof and counts the attempt before any password work, so parallel requests cannot exceed the limit. */
   async #reserve(tx: Transaction, given: { kind: "LINK"; digest: Uint8Array | undefined } | { kind: "CODE"; email: EmailAddress; code: string },
-    newPassword: NormalizedPassword | undefined, context: RequestContext): Promise<Reservation> {
+    newPassword: NormalizedPassword | undefined, context: RequestContext, verdict: { wrongCode: boolean }): Promise<Reservation> {
     let account: AccountState | undefined;
     if (given.kind === "CODE") account = await tx.accounts.lockByEmail(given.email.normalized);
     else if (given.digest) {
@@ -281,6 +289,7 @@ export class RegistrationService {
       // The lookup ran before the lock. A resend in between leaves another proof open.
       if (!given.digest || !sameBytes(given.digest, proof.digest)) return { kind: "INVALID" };
     } else if (!this.#ports.proofs.codeMatches(proof, proof.proofId, given.code)) {
+      verdict.wrongCode = true;
       await tx.proofs.addAttempt(proof.proofId);
       await this.#failure(tx, account.accountId, "WRONG_CODE", context);
       return { kind: "INVALID" };
@@ -325,7 +334,7 @@ export class RegistrationService {
 
   async #event(tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext,
     reason?: SecurityEvent["reason"], outcome: SecurityEvent["outcome"] = "SUCCESS"): Promise<void> {
-    await tx.events.append({ eventId: this.#ports.runtime.uuid(), type, outcome, accountId, occurredAt, traceId: context.traceId ?? null, ...(reason ? { reason } : {}) });
+    await tx.events.append({ eventId: this.#ports.runtime.uuid(), type, outcome, accountId, occurredAt, traceId: traceIdOf(context), ...(reason ? { reason } : {}) });
   }
 }
 
