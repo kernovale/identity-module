@@ -1,6 +1,6 @@
 export { createIdentity, type IdentityModule } from "./create-identity.js";
 export type { ConfirmEmailCommand, RegisterCommand, RequestContext, ResendCommand } from "./application/registration.js";
-export { checkConfiguration, IdentityConfigurationError, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
+export { canonicalText, checkConfiguration, IdentityConfigurationError, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
 export { IdentityUnavailableError, type ConfirmationError, type RegistrationError, type UnavailableReason, type ValidationIssue } from "./contracts/errors.js";
 export type { Result } from "./contracts/result.js";
 export type { AccountState, AccountStatus } from "./domain/account/account.js";
@@ -8,6 +8,6 @@ export type { EmailAddress } from "./domain/email/email-address.js";
 export { PASSWORD_RAW_MAX, type NormalizedPassword, type PasswordRejection } from "./domain/credential/password-policy.js";
 export { EmailClaimConflictError } from "./ports/persistence.js";
 export type { AccountStore, CredentialStore, DefaultRole, EventStore, LimitDecision, MessageStore, ProofStore, RateLimits, RoleStore, SecurityEvent, SlidingDecision, Transaction, UnitOfWork, VerificationProof } from "./ports/persistence.js";
-export type { ClaimedMessage, ClaimRule, OutboxQueue } from "./ports/outbox.js";
+export type { ClaimedMessage, ClaimRule, EndedMessage, OutboxQueue } from "./ports/outbox.js";
 export type { IdentityPorts, OperationalEvent, PortFactory, RuntimeTools, StartupCheck } from "./ports/runtime.js";
 export type { AddressStandards, IssuedProof, MailContent, MessageSealer, PasswordBlocklist, PasswordHasher, Pseudonyms, SealedMessage, StoredDigest, VerificationMode, VerificationProofs } from "./ports/security.js";

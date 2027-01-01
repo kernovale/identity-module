@@ -98,11 +98,13 @@ describe("answers of the server", () => {
     return plain(server, more).send(mail(), soon()).then(() => "sent", (error: unknown) => (error instanceof MailRefusedError ? "refused" : "retry"));
   };
   it.each([
-    ["RCPT", "550 5.1.1 unknown user", "refused"], ["RCPT", "550 no such user", "refused"], ["RCPT", "553 bad mailbox", "refused"], ["RCPT", "552 5.2.2 mailbox full", "refused"],
+    ["RCPT", "550 5.1.1 unknown user", "refused"], ["RCPT", "550-5.1.1 no such\r\n550 5.1.1 user", "refused"], ["RCPT", "550 5.1.10 null MX", "refused"],
+    ["RCPT", "550 no such user", "retry"], ["RCPT", "550 5.1.0 sender rejected", "retry"], ["RCPT", "550 5.1.7 bad sender syntax", "retry"], ["RCPT", "553 5.1.8 sender domain not found", "retry"], ["RCPT", "554 5.5.1 no valid sender", "retry"],
+    ["RCPT", "450 5.1.1 odd", "retry"], ["RCPT", "552 5.2.2 mailbox full", "refused"],
     ["RCPT", "550 5.7.1 relaying denied", "retry"], ["RCPT", "554 5.7.1 blocked", "retry"], ["RCPT", "450 4.2.1 greylisted", "retry"], ["RCPT", "452 too many", "retry"], ["RCPT", "421 closing", "retry"],
     ["RCPT", "530 authentication required", "retry"], ["RCPT", "503 bad sequence", "retry"], ["RCPT", "CLOSE", "retry"],
-    ["CONTENT", "554 refused", "refused"], ["CONTENT", "554 5.7.1 spam", "retry"], ["CONTENT", "451 later", "retry"], ["CONTENT", "CLOSE", "retry"],
-    ["DATA", "554 no", "refused"], ["DATA", "451 later", "retry"],
+    ["CONTENT", "550 5.1.1 no such user", "refused"], ["CONTENT", "554 Email address is not verified", "retry"], ["CONTENT", "550 5.4.5 quota exceeded", "retry"], ["CONTENT", "554 5.7.1 spam", "retry"], ["CONTENT", "451 later", "retry"], ["CONTENT", "CLOSE", "retry"],
+    ["DATA", "554 no", "retry"], ["DATA", "451 later", "retry"],
     ["MAIL", "550 sender unknown", "retry"], ["MAIL", "553 5.1.8 bad sender", "retry"], ["GREETING", "554 go away", "retry"], ["GREETING", "CLOSE", "retry"], ["EHLO", "550 no", "retry"],
   ] as const)("%s %s: %s", async (command, reply, expected) => {
     for (const pipelining of [false, true]) expect(await outcome({ pipelining, replies: { [command]: reply } })).toBe(expected);
@@ -115,6 +117,12 @@ describe("answers of the server", () => {
   });
   it("counts a mail as sent when only the goodbye fails", async () => {
     for (const QUIT of ["CLOSE", "500 no"]) expect(await outcome({ replies: { QUIT } })).toBe("sent");
+  });
+  it("lets go of a server that never answers the goodbye", async () => {
+    const server = await serve({ replies: { QUIT: "HANG" } });
+    await plain(server).send(mail(), soon());
+    expect(server.mails).toHaveLength(1);
+    await expect.poll(server.open, { timeout: 3000 }).toBe(0);
   });
   it.each(["GREETING", "EHLO", "RCPT", "CONTENT"] as const)("stops and closes the connection when %s hangs", async (command) => {
     const server = await serve({ replies: { [command]: "HANG" } });
@@ -167,6 +175,16 @@ describe("settings", () => {
   it("accepts complete ones", async () => {
     for (const options of [good, { ...good, security: "IMPLICIT", port: 465 }, { host: "127.0.0.1", port: 1025, security: "NONE", sender }] as const) expect(await createSmtpSender(options).check()).toEqual([]);
   });
+  it("ignores later changes of the options", async () => {
+    const server = await serve({ certificate, startTls: true });
+    const options = { host: "localhost", port: server.port, security: "STARTTLS" as SmtpOptions["security"], credentials: { ...credentials }, sender: { ...sender }, certificateAuthority: certificate.cert };
+    const smtp = createSmtpSender(options);
+    Object.assign(options, { security: "NONE", port: 1 });
+    options.credentials.user = "other";
+    options.sender.address = "other@example.test";
+    await smtp.send(mail(), soon());
+    expect(at(server.mails, 0)).toMatchObject({ encrypted: true, user: "mailer", from: "<no-reply@kernovale.test>" });
+  });
   it.each<[string, unknown, { path: string; reason: string }[]]>([
     ["nothing", undefined, ["host", "port", "security", "credentials.user", "credentials.password", "sender.name", "sender.address"].map((path) => ({ path: `mail.${path}`, reason: "MISSING" }))],
     ["no TLS to another host", { ...good, security: "NONE" }, [{ path: "mail.security", reason: "INVALID" }]],
@@ -176,6 +194,7 @@ describe("settings", () => {
     ["a port out of range", { ...good, port: 65_536 }, [{ path: "mail.port", reason: "INVALID" }]],
     ["a line break in the name", { ...good, sender: { ...sender, name: "A\r\nBcc: b@example.test" } }, [{ path: "mail.sender.name", reason: "INVALID" }]],
     ["a name inside the address", { ...good, sender: { ...sender, address: "A <a@example.test>" } }, [{ path: "mail.sender.address", reason: "INVALID" }]],
+    ["unknown fields", { ...good, tls: {}, credentials: { ...credentials, pass: "x" }, sender: { ...sender, replyTo: "x" } }, [{ path: "mail.tls", reason: "UNKNOWN_FIELD" }, { path: "mail.credentials.pass", reason: "UNKNOWN_FIELD" }, { path: "mail.sender.replyTo", reason: "UNKNOWN_FIELD" }]],
     ["a file name as authority", { ...good, certificateAuthority: "/etc/ca.pem" }, [{ path: "mail.certificateAuthority", reason: "INVALID" }]],
   ])("refuses %s and then sends nothing", async (_, options, problems) => {
     const refused = createSmtpSender(options as SmtpOptions);

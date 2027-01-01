@@ -19,6 +19,7 @@ export interface KeyDefinition {
 export type KeyPurpose = "outbox-payload" | "rate-limit-identifier" | "email-code";
 
 const STATES: readonly unknown[] = ["ACTIVE", "VERIFICATION_ONLY", "REVOKED"] satisfies KeyState[];
+const FIELDS: readonly string[] = ["id", "state", "key", "check"] satisfies (keyof KeyDefinition)[];
 const ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** 64 bits that identify a key and do not help to find it. */
@@ -43,9 +44,11 @@ export class Keyring {
     const list: readonly unknown[] = Array.isArray(definitions) ? definitions : [];
     if (list.length === 0) problems.push({ path, reason: definitions === undefined || Array.isArray(definitions) ? "MISSING" : "INVALID" });
     for (const [index, item] of list.entries()) {
-      const { id, state, key, check } = (typeof item === "object" && item !== null ? item : {}) as Partial<Record<keyof KeyDefinition, unknown>>;
+      const given = (typeof item === "object" && item !== null ? item : {}) as Partial<Record<keyof KeyDefinition, unknown>>;
+      const { id, state, key, check } = given;
       // By position, because a secret can end up in any field by mistake.
       const report = (field: string, reason: ConfigurationProblem["reason"]) => { problems.push({ path: `${path}[${String(index)}].${field}`, reason }); };
+      for (const field of Object.keys(given)) if (!FIELDS.includes(field)) report(field, "UNKNOWN_FIELD");
       const validId = typeof id === "string" && ID.test(id) && !this.#keys.has(id);
       if (!validId) report("id", typeof id === "string" && this.#keys.has(id) ? "DUPLICATE" : "INVALID");
       if (!STATES.includes(state)) report("state", "INVALID");

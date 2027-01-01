@@ -4,15 +4,16 @@ import {
 } from "@kernovale/identity-core";
 import { keyProblems, Keyring, type KeyDefinition } from "./keys.js";
 import { MailRefusedError, type MailSender, type OutgoingMail } from "./mail.js";
+import { workerFingerprint } from "./security.js";
 import { openMessage, PayloadKeyMissingError, PayloadMismatchError, PayloadUnreadableError } from "./sealer.js";
 
 export type WorkerPolicy = IdentityConfiguration["outbox"];
 /**
  * DELIVERED: the provider took it. DISCARDED: a message that is never sent. RETRY: failed, later again. FAILED: refused for good.
- * LOST: cancelled, or taken by another worker. NOT_SENT: no longer valid right before sending. UNRECORDED: the database did not
+ * EXPIRED: not sent in time. LOST: cancelled, or taken by another worker. NOT_SENT: no longer valid right before sending. UNRECORDED: the database did not
  * take the result, so the mail may be sent again.
  */
-export type DeliveryOutcome = "DELIVERED" | "DISCARDED" | "RETRY" | "FAILED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "PAYLOAD_UNREADABLE" | "UNRECORDED" | "INTERNAL_ERROR";
+export type DeliveryOutcome = "DELIVERED" | "DISCARDED" | "RETRY" | "FAILED" | "EXPIRED" | "LOST" | "NOT_SENT" | "KEY_UNAVAILABLE" | "PAYLOAD_UNREADABLE" | "UNRECORDED" | "INTERNAL_ERROR";
 /** For metrics and alerts: fixed codes, message IDs and counts. `waiting` counts messages this worker skips because of their key. */
 export interface WorkerEvent { readonly code: DeliveryOutcome | "OUTBOX_UNAVAILABLE"; readonly messageId?: string; readonly waiting?: number }
 
@@ -22,6 +23,8 @@ export interface MailWorkerOptions {
   /** The same `outbox` keys as the API. */
   readonly keys: readonly KeyDefinition[];
   readonly mail: MailSender & StartupCheck;
+  /** The check of the persistence adapter. */
+  readonly checks: readonly StartupCheck[];
   /** Must not wait. Its errors are ignored. */
   readonly observe?: (event: WorkerEvent) => void | Promise<void>;
 }
@@ -41,19 +44,32 @@ const pause = (ms: number, signal: AbortSignal): Promise<void> => new Promise((r
   signal.addEventListener("abort", end, { once: true });
 });
 
-/** Checks keys and mail settings first. Throws IdentityConfigurationError. */
+export interface MailWorker {
+  /** Cleans up, then handles one batch and returns its outcomes. Rejects when the database cannot answer. */
+  runOnce(): Promise<readonly DeliveryOutcome[]>;
+  start(): void;
+  /** Claims nothing more, then waits for the deliveries in progress. Each ends with its timeout. */
+  stop(): Promise<void>;
+  /** Equal on workers with the same policy and keys, and to `workerFingerprint` of the API. */
+  readonly fingerprint: string;
+}
+
+/** Writing a result is tried three times, far inside every lease. */
+const RESULT_PAUSE_MILLISECONDS = 250;
+
+/** Checks keys, mail settings and database first. Throws IdentityConfigurationError. */
 export async function createMailWorker(configuration: IdentityConfiguration, options: MailWorkerOptions): Promise<MailWorker> {
   const ring = new Keyring("outbox-payload", "keys.outbox", options.keys);
-  const problems = [...keyProblems([ring]), ...await options.mail.check()];
+  const problems = [...keyProblems([ring]), ...(await Promise.all([options.mail, ...options.checks].map((check) => check.check()))).flat()];
   if (problems.length > 0) throw new IdentityConfigurationError(problems);
-  return new MailWorker(configuration.outbox, ring, options);
+  return new OutboxWorker(configuration.outbox, ring, workerFingerprint(configuration, ring), options);
 }
 
 /**
  * Delivers waiting mail at least once: a crash between sending and recording sends again. No transaction is open
  * while it sends. Any number of workers can run at once (SP-008).
  */
-export class MailWorker {
+class OutboxWorker implements MailWorker {
   readonly #policy: WorkerPolicy;
   readonly #ring: Keyring;
   readonly #queue: OutboxQueue;
@@ -68,8 +84,7 @@ export class MailWorker {
   #countAt = 0;
   #running: { readonly stop: AbortController; readonly done: Promise<void> } | undefined;
 
-  /** @internal Use createMailWorker, which checks the keys. */
-  constructor(policy: WorkerPolicy, ring: Keyring, { queue, mail, observe = () => undefined }: Pick<MailWorkerOptions, "queue" | "observe"> & { readonly mail: MailSender }) {
+  constructor(policy: WorkerPolicy, ring: Keyring, readonly fingerprint: string, { queue, mail, observe = () => undefined }: Pick<MailWorkerOptions, "queue" | "observe"> & { readonly mail: MailSender }) {
     this.#policy = policy;
     this.#ring = ring;
     this.#queue = queue;
@@ -77,9 +92,8 @@ export class MailWorker {
     this.#observe = observe;
   }
 
-  /** Cleans up, then handles one batch. Rejects when the database cannot answer. */
   async runOnce(): Promise<readonly DeliveryOutcome[]> {
-    await this.#queue.sweep(this.#policy.maxAttempts);
+    for (const { messageId, status } of await this.#queue.sweep(this.#policy.maxAttempts)) this.#report({ code: status, messageId });
     await this.#countSkipped();
     // A worker with a bad key fails at once and would win most claims from healthy ones, so it leaves that key alone.
     const skipped = [...this.#keys].filter(([, state]) => state !== "PROVEN");
@@ -96,7 +110,6 @@ export class MailWorker {
     this.#running = { stop, done: this.#loop(stop.signal) };
   }
 
-  /** Claims nothing more, then waits for the deliveries in progress. Each ends with its timeout. */
   async stop(): Promise<void> {
     const running = this.#running;
     if (!running) return;
@@ -202,7 +215,7 @@ export class MailWorker {
         return attempt === 1 ? "LOST" : "UNRECORDED";
       } catch (error) {
         if (attempt >= 3) throw error;
-        await new Promise((done) => { setTimeout(done, this.#policy.backoffBaseMs / 10); });
+        await new Promise((done) => { setTimeout(done, RESULT_PAUSE_MILLISECONDS); });
       }
     }
   }

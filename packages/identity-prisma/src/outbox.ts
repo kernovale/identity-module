@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ClaimedMessage, ClaimRule, OutboxQueue } from "@kernovale/identity-core";
+import type { ClaimedMessage, ClaimRule, EndedMessage, OutboxQueue } from "@kernovale/identity-core";
 import { Prisma, type PrismaClient } from "./generated/client.js";
 import { inTransaction } from "./transaction.js";
 
@@ -43,7 +43,7 @@ export function createOutboxQueue(db: PrismaClient): OutboxQueue {
 
   return {
     async sweep(maxAttempts) {
-      await inTransaction(db, (tx) => tx.$executeRaw`
+      const rows = await inTransaction(db, (tx) => tx.$queryRaw<{ message_id: string; status: EndedMessage["status"] }[]>`
         WITH dead AS MATERIALIZED (
           SELECT message_id FROM identity.outbox_messages
            WHERE (status = 'PENDING' OR (status = 'LEASED' AND lease_until <= statement_timestamp()))
@@ -54,7 +54,9 @@ export function createOutboxQueue(db: PrismaClient): OutboxQueue {
                last_error = CASE WHEN m.expires_at <= statement_timestamp() THEN m.last_error ELSE 'ATTEMPTS_EXHAUSTED' END,
                completed_at = statement_timestamp(), lease_until = NULL, claim_token = NULL,
                payload_ciphertext = NULL, payload_key_id = NULL, payload_nonce = NULL, payload_tag = NULL
-          FROM dead WHERE m.message_id = dead.message_id`);
+          FROM dead WHERE m.message_id = dead.message_id
+        RETURNING m.message_id, m.status`);
+      return rows.map(({ message_id: messageId, status }) => ({ messageId, status }));
     },
     claim: (rule, skippedKeys) => take(rule, Prisma.sql`payload_key_id <> ALL (${[...skippedKeys]}::text[])`, Prisma.sql`next_attempt_at`),
     claimInDoubt: (rule, keys) => take(rule, Prisma.sql`payload_key_id = ANY (${[...keys]}::text[])`, Prisma.sql`

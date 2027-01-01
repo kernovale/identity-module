@@ -25,7 +25,7 @@ export const fail = () => Promise.reject(new Error("550 owner@example.test is no
 export async function startWorker(queue: OutboxQueue, keys: readonly KeyDefinition[], options: { outbox?: Partial<typeof FAST>; sender?: MailSender & { check(): Promise<never[]> } } = {}) {
   const sender = new TestSender();
   const events: WorkerEvent[] = [];
-  const worker = await createMailWorker(settings(options.outbox), { queue, keys, mail: options.sender ?? sender, observe: (event) => { events.push(event); } });
+  const worker = await createMailWorker(settings(options.outbox), { queue, keys, checks: [], mail: options.sender ?? sender, observe: (event) => { events.push(event); } });
   return { worker, sender, events };
 }
 

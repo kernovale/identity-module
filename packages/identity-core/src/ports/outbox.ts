@@ -7,6 +7,8 @@ export interface ClaimedMessage extends SealedMessage {
   /** Counts this claim. */
   readonly attempt: number;
 }
+/** A message that ended without a worker holding it. */
+export interface EndedMessage { readonly messageId: string; readonly status: "EXPIRED" | "FAILED" }
 export interface ClaimRule { readonly limit: number; readonly leaseMs: number; readonly maxAttempts: number }
 
 /**
@@ -14,8 +16,8 @@ export interface ClaimRule { readonly limit: number; readonly leaseMs: number; r
  * clock of the database, and throws IdentityUnavailableError when it cannot answer.
  */
 export interface OutboxQueue {
-  /** Ends messages that expired or have no attempts left, and removes their payload. */
-  sweep(maxAttempts: number): Promise<void>;
+  /** Ends messages that expired or have no attempts left, removes their payload and says which. Never one that a worker holds. */
+  sweep(maxAttempts: number): Promise<readonly EndedMessage[]>;
   /** Takes the messages that have waited longest, except those sealed with `skippedKeys`. */
   claim(rule: ClaimRule, skippedKeys: readonly string[]): Promise<readonly ClaimedMessage[]>;
   /**

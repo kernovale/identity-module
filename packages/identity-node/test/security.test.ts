@@ -24,6 +24,8 @@ describe("startup", () => {
     ["no keys", linkMode, () => undefined, [{ path: "keys.outbox", reason: "MISSING" }, { path: "keys.rateLimit", reason: "MISSING" }]],
     ["no key for codes in OTP mode", codeMode, () => ({ ...keys(), emailCode: undefined }), [{ path: "keys.emailCode", reason: "MISSING" }]],
     ["a key for two purposes", linkMode, () => { const shared = newKey("same"); return { outbox: [shared], rateLimit: [shared] }; }, [{ path: "keys.rateLimit", reason: "DUPLICATE" }]],
+    ["an unknown purpose", linkMode, () => ({ ...keys(), emailCodes: [] }), [{ path: "keys.emailCodes", reason: "UNKNOWN_FIELD" }]],
+    ["a page that is too long once stored", { ...linkMode, verification: { confirmationPage: `https://app.example.test/${"\"".repeat(1300)}` } }, keys, [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" }]],
     ["a wrong key", linkMode, () => ({ ...keys(), outbox: [{ ...newKey("o1"), check: "0000000000000000" }] }), [{ path: "keys.outbox[0].check", reason: "INVALID" }]],
     ["a page that leaves no room in the message", { ...linkMode, verification: { confirmationPage: `https://app.example.test/${"a".repeat(1400)}` } }, keys, [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" }]],
   ])("refuses %s", async (_, input, given, problems) => {

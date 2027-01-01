@@ -22,6 +22,7 @@ describe("key rings", () => {
     ["a key as text", [{ ...good, key: "x".repeat(32) }], [{ path: "keys.test[0].key", reason: "INVALID" }, { path: "keys.test", reason: "INVALID" }]],
     ["other key bytes than expected", [{ ...good, key: randomBytes(32) }], [{ path: "keys.test[0].check", reason: "INVALID" }]],
     ["no check value", [{ id: "k1", state: "ACTIVE", key: good.key }], [{ path: "keys.test[0].check", reason: "INVALID" }]],
+    ["an unknown field", [{ ...good, usableUntil: 1 }], [{ path: "keys.test[0].usableUntil", reason: "UNKNOWN_FIELD" }]],
     ["an invalid ID", [newKey("k 1")], [{ path: "keys.test[0].id", reason: "INVALID" }, { path: "keys.test", reason: "INVALID" }]],
     ["an unknown state", [{ ...good, state: "active" }], [{ path: "keys.test[0].state", reason: "INVALID" }, { path: "keys.test", reason: "INVALID" }]],
     ["no active key", [newKey("k1", "VERIFICATION_ONLY")], [{ path: "keys.test", reason: "INVALID" }]],

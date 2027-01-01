@@ -1,11 +1,11 @@
 import { hash, randomUUID } from "node:crypto";
-import type { ConfigurationProblem, IdentityConfiguration, IdentityPorts, PasswordBlocklist, StartupCheck } from "@kernovale/identity-core";
+import { canonicalText, type ConfigurationProblem, type IdentityConfiguration, type IdentityPorts, type PasswordBlocklist, type StartupCheck } from "@kernovale/identity-core";
 import { addresses } from "./addresses.js";
 import { createPasswordBlocklist } from "./blocklist.js";
 import { createPasswordHasher } from "./hashing.js";
 import { keyProblems, Keyring, type KeyDefinition } from "./keys.js";
 import { createPseudonyms, createVerificationProofs } from "./proofs.js";
-import { createMessageSealer, LONGEST_CONFIRMATION_PAGE } from "./sealer.js";
+import { createMessageSealer, fitsInMessage } from "./sealer.js";
 
 export interface IdentityKeys {
   /** Encrypts waiting emails. The worker needs the same keys. */
@@ -20,7 +20,14 @@ export interface NodeSecurityOptions {
   /** Replaces the built-in list. */
   readonly blocklist?: PasswordBlocklist & StartupCheck;
 }
-export type NodeSecurity = Pick<IdentityPorts, "runtime" | "addresses" | "hasher" | "blocklist" | "proofs" | "pseudonyms" | "sealer" | "checks" | "keyIds">;
+export type NodeSecurity = Pick<IdentityPorts, "runtime" | "addresses" | "hasher" | "blocklist" | "proofs" | "pseudonyms" | "sealer" | "checks" | "keyIds"> & {
+  /** Equal to `fingerprint` of a worker with the same policy and `outbox` keys. */
+  readonly workerFingerprint: string;
+};
+
+const PURPOSES: readonly string[] = ["outbox", "rateLimit", "emailCode"] satisfies (keyof IdentityKeys)[];
+const sha256 = (text: string) => hash("sha256", text, "hex");
+export const workerFingerprint = (configuration: IdentityConfiguration, outbox: Keyring): string => sha256(canonicalText(configuration, outbox.names));
 
 /** Everything that identity-core needs from Node.js. Call it inside the port factory of `createIdentity`. */
 export function createNodeSecurity(configuration: IdentityConfiguration, { keys, blocklist = createPasswordBlocklist() }: NodeSecurityOptions): NodeSecurity {
@@ -31,11 +38,12 @@ export function createNodeSecurity(configuration: IdentityConfiguration, { keys,
   const emailCode = mode === "OTP" || given?.emailCode !== undefined ? new Keyring("email-code", "keys.emailCode", given?.emailCode) : undefined;
   const rings = [outbox, rateLimit, ...(emailCode ? [emailCode] : [])];
   const problems: readonly ConfigurationProblem[] = [
+    ...Object.keys(given ?? {}).filter((name) => !PURPOSES.includes(name)).map((name) => ({ path: `keys.${name}`, reason: "UNKNOWN_FIELD" }) as const),
     ...keyProblems(rings),
-    ...(confirmationPage !== null && Buffer.byteLength(confirmationPage) > LONGEST_CONFIRMATION_PAGE ? [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" } as const] : []),
+    ...(confirmationPage !== null && !fitsInMessage(confirmationPage) ? [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" } as const] : []),
   ];
   return {
-    runtime: { uuid: () => randomUUID(), sha256: (text) => hash("sha256", text, "hex") },
+    runtime: { uuid: () => randomUUID(), sha256 },
     addresses,
     hasher: createPasswordHasher(configuration.hashing),
     blocklist,
@@ -44,5 +52,6 @@ export function createNodeSecurity(configuration: IdentityConfiguration, { keys,
     sealer: createMessageSealer(outbox),
     checks: [{ check: () => Promise.resolve(problems) }, blocklist],
     keyIds: rings.flatMap((ring) => ring.names),
+    workerFingerprint: workerFingerprint(configuration, outbox),
   };
 }

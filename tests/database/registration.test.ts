@@ -2,14 +2,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
+import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMailWorker, createNodeSecurity, createSmtpSender, type WorkerEvent } from "../../packages/identity-node/src/index.js";
 import { createSmtpServer, readMail, type TestSmtpServer } from "../../packages/identity-node/test/smtp-server.js";
 import { at, newKey } from "../../packages/identity-node/test/support.js";
 import type { IdentityPersistence } from "../../packages/identity-prisma/src/index.js";
 import { clear, CONTEXT, createDatabase, DONE, INVALID, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
-import { endLeases, enqueue, FAST, row, rows, settings } from "./support.js";
+import { endLeases, enqueue, FAST, row, rows } from "./support.js";
 
 let db: TestDatabase;
 let persistence: IdentityPersistence;
@@ -27,11 +27,17 @@ const PASSWORD = "violet harbour lantern";
 async function start(verification: NonNullable<IdentityConfigurationInput["verification"]>) {
   smtp = await createSmtpServer();
   const input: IdentityConfigurationInput = { verification, productWords: ["Kernovale"], trustedProxies: "none" };
-  const identity = await createIdentity(input, (configuration) => ({ ...createNodeSecurity(configuration, { keys }), unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits,
-    observe: () => undefined, checks: [...createNodeSecurity(configuration, { keys }).checks, persistence.check] }));
+  let workerFingerprint = "";
+  const identity = await createIdentity({ ...input, outbox: FAST }, (configuration) => {
+    const security = createNodeSecurity(configuration, { keys });
+    workerFingerprint = security.workerFingerprint;
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+  });
   const events: WorkerEvent[] = [];
-  const worker = await createMailWorker(settings(), { queue: persistence.outbox, keys: keys.outbox, observe: (event) => { events.push(event); },
+  const worker = await createMailWorker(checkConfiguration({ ...input, outbox: FAST }), { queue: persistence.outbox, checks: [persistence.check], keys: keys.outbox, observe: (event) => { events.push(event); },
     mail: createSmtpSender({ host: "127.0.0.1", port: smtp.port, security: "NONE", sender: { name: "Kernovale", address: "no-reply@kernovale.test" } }) });
+  // API and worker can be compared.
+  expect(worker.fingerprint).toBe(workerFingerprint);
   return { identity, worker, events, text: () => readMail(at(smtp.mails, smtp.mails.length - 1).data).text };
 }
 const statuses = async () => (await db.query<{ status: string }>("SELECT status FROM identity.accounts")).map(({ status }) => status);

@@ -23,9 +23,13 @@ const text = (value: unknown): value is string => typeof value === "string" && v
 
 /** Values come from the configuration of a Host, so their types prove nothing. */
 function problemsOf(options: unknown): readonly ConfigurationProblem[] {
-  const record = (value: unknown) => (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
-  const { host, port, security, credentials, certificateAuthority, sender, template } = record(options);
   const problems: ConfigurationProblem[] = [];
+  const record = (value: unknown, fields: readonly string[], prefix = "mail.") => {
+    const found = (typeof value === "object" && value !== null ? value : {}) as Record<string, unknown>;
+    for (const field of Object.keys(found)) if (!fields.includes(field)) problems.push({ path: prefix + field, reason: "UNKNOWN_FIELD" });
+    return found;
+  };
+  const { host, port, security, credentials, certificateAuthority, sender, template } = record(options, ["host", "port", "security", "credentials", "certificateAuthority", "sender", "template"]);
   const need = (path: string, value: unknown, valid: boolean) => {
     if (!valid) problems.push({ path: `mail.${path}`, reason: value === undefined ? "MISSING" : "INVALID" });
   };
@@ -33,29 +37,35 @@ function problemsOf(options: unknown): readonly ConfigurationProblem[] {
   need("port", port, Number.isInteger(port) && Number(port) >= 1 && Number(port) <= 65_535);
   // Without TLS, anyone on the way could read proofs and the SMTP password.
   need("security", security, security === "IMPLICIT" || security === "STARTTLS" || (security === "NONE" && LOCAL.includes(host)));
-  const { user, password } = record(credentials);
+  const { user, password } = record(credentials, ["user", "password"], "mail.credentials.");
   if (security !== "NONE" || credentials !== undefined) {
     need("credentials.user", user, text(user));
     need("credentials.password", password, typeof password === "string" && password !== "");
   }
   if (certificateAuthority !== undefined) need("certificateAuthority", certificateAuthority, typeof certificateAuthority === "string" && certificateAuthority.includes("-----BEGIN CERTIFICATE-----"));
-  const { name, address } = record(sender);
+  const { name, address } = record(sender, ["name", "address"], "mail.sender.");
   need("sender.name", name, text(name));
   need("sender.address", address, typeof address === "string" && ADDRESS.test(address));
   if (template !== undefined) need("template", template, typeof template === "function");
   return problems;
 }
 
-interface SmtpFailure { readonly command?: string | undefined; readonly response?: string | undefined; readonly responseCode?: number | undefined }
+interface SmtpFailure { readonly command?: string | undefined; readonly response?: string | undefined }
+/** RFC 3463: no such mailbox, system or syntax, mailbox moved, no mail accepted there, or a mailbox that is disabled or full. */
+const ABOUT_RECIPIENT = /^5\d\d[ -]5\.(?:1\.(?:1|2|3|6|10)|2\.\d{1,3})(?!\d)/;
 /**
- * Only an answer about this recipient or this mail is final. Everything else can be our own fault, such as a wrong password,
- * a refused sender or a blocked server (5.7.x), and must not cost the user the mail.
+ * Only an answer that names the recipient as the reason is final. Everything else can be our own fault, such as a refused
+ * sender, which many servers report at RCPT, or a used up quota. It must not cost the user the mail.
  */
-const isRefusal = ({ command, response = "", responseCode = 0 }: SmtpFailure): boolean =>
-  (command === "RCPT TO" || command === "DATA") && responseCode >= 550 && responseCode <= 559 && !/^\d{3}[ -]5\.7\./.test(response);
+const isRefusal = ({ command, response = "" }: SmtpFailure): boolean => (command === "RCPT TO" || command === "DATA") && ABOUT_RECIPIENT.test(response);
 
-/** One connection for each mail. */
-export function createSmtpSender(options: SmtpOptions): MailSender & StartupCheck {
+/** How long a server may take to answer QUIT, and then to close its side. */
+const GOODBYE_MILLISECONDS = 1000;
+
+/** One connection for each mail. Later changes of the options have no effect. */
+export function createSmtpSender(given: SmtpOptions): MailSender & StartupCheck {
+  const source = given as SmtpOptions | undefined;
+  const options = { ...given, ...(source?.credentials && { credentials: { ...source.credentials } }), ...(source?.sender && { sender: { ...source.sender } }) };
   const problems = problemsOf(options);
   return {
     check: () => Promise.resolve(problems),
@@ -80,12 +90,17 @@ export function createSmtpSender(options: SmtpOptions): MailSender & StartupChec
         host, port, secure: security === "IMPLICIT", requireTLS: security === "STARTTLS", ignoreTLS: security === "NONE",
         // Explicit, so that NODE_TLS_REJECT_UNAUTHORIZED cannot switch the check off.
         tls: { rejectUnauthorized: true, minVersion: "TLSv1.2", ...(certificateAuthority === undefined ? {} : { ca: certificateAuthority }) },
-        logger: false,
+        socketCloseTimeout: GOODBYE_MILLISECONDS, logger: false,
       });
       await new Promise<void>((resolve, reject) => {
         const end = (error?: Error | null) => {
           signal.removeEventListener("abort", abort);
-          if (error) { connection.close(); reject(isRefusal(error as SmtpFailure) ? new MailRefusedError("refused by the server") : error); } else { connection.quit(); resolve(); }
+          if (error) { connection.close(); reject(isRefusal(error as SmtpFailure) ? new MailRefusedError("refused by the server") : error); } else {
+            connection.quit();
+            // The mail is out. A server that ignores QUIT must not keep the process alive.
+            setTimeout(() => { connection.close(); }, GOODBYE_MILLISECONDS).unref();
+            resolve();
+          }
         };
         const abort = () => { end(new Error("aborted")); };
         signal.addEventListener("abort", abort, { once: true });

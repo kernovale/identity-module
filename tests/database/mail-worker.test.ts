@@ -1,8 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { createCipheriv, randomBytes, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { IdentityUnavailableError, type OutboxQueue } from "../../packages/identity-core/dist/index.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMailWorker } from "../../packages/identity-node/src/index.js";
+import { CONTEXT, encode } from "../../packages/identity-node/src/encoding.js";
 import { backoffMs } from "../../packages/identity-node/src/worker.js";
 import { newKey } from "../../packages/identity-node/test/support.js";
 import type { IdentityPersistence } from "../../packages/identity-prisma/src/index.js";
@@ -83,6 +84,7 @@ describe("failures of the provider", () => {
     await worker.runOnce();
     expect(await row(db, id)).toMatchObject({ status: "FAILED", last_error: "ATTEMPTS_EXHAUSTED", ...ENDED });
     expect(sender.sent).toHaveLength(3);
+    expect(events.map(({ code }) => code)).toEqual(["RETRY", "RETRY", "RETRY", "FAILED"]);
     // The text of the error had the address.
     expect(JSON.stringify(events) + JSON.stringify(await rows(db))).not.toContain("owner@");
   });
@@ -119,10 +121,25 @@ describe("the end of a message", () => {
     const [waiting, held] = [await enqueue(api, keys), await enqueue(api, keys)];
     await db.query("UPDATE identity.outbox_messages SET status = 'LEASED', claim_token = $2, lease_until = statement_timestamp() - interval '1 second' WHERE message_id = $1", [held, randomUUID()]);
     await db.query("UPDATE identity.outbox_messages SET created_at = created_at - interval '2 hours', expires_at = statement_timestamp()");
-    const { worker, sender } = await startWorker(api.outbox, keys);
+    const { worker, sender, events } = await startWorker(api.outbox, keys);
     expect(await worker.runOnce()).toEqual([]);
+    expect(new Set(events)).toEqual(new Set([waiting, held].map((messageId) => ({ code: "EXPIRED", messageId }))));
     for (const id of [waiting, held]) expect(await row(db, id)).toMatchObject({ status: "EXPIRED", ...ENDED });
     expect(sender.sent).toEqual([]);
+  });
+  it("leaves the last attempt of a working worker alone", async () => {
+    const id = await enqueue(api, keys);
+    const { worker, sender } = await startWorker(api.outbox, keys, { outbox: { maxAttempts: 1 } });
+    sender.answer = async () => { expect(await api.outbox.sweep(1)).toEqual([]); };
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    expect((await row(db, id)).status).toBe("DELIVERED");
+  });
+  it("takes the messages that have waited longest first", async () => {
+    const ids = [await enqueue(api, keys), await enqueue(api, keys), await enqueue(api, keys)];
+    await db.query("UPDATE identity.outbox_messages SET next_attempt_at = next_attempt_at - interval '1 hour' WHERE message_id = $1", [ids[1]]);
+    const order: (string | undefined)[] = [];
+    for (let i = 0; i < 3; i++) order.push((await api.outbox.claim(RULE, []))[0]?.messageId);
+    expect(order).toEqual([ids[1], ids[0], ids[2]]);
   });
   it("cleans up at most 100 at a time", async () => {
     await enqueue(api, keys);
@@ -211,6 +228,14 @@ describe("failures of the database", () => {
     expect(await worker.runOnce()).toEqual(["UNRECORDED"]);
     expect((await row(db, id)).status).toBe("DELIVERED");
   });
+  it("repeats a result well inside the lease, whatever the pause between attempts", async () => {
+    await enqueue(api, keys);
+    let calls = 0;
+    const { worker } = await startWorker(queueWith({ finish: (...args) => (++calls < 3 ? outage() : api.outbox.finish(...args)) }), keys, { outbox: { backoffBaseMs: 86_400_000, backoffCapMs: 86_400_000 } });
+    const started = performance.now();
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
   it("leaves the message to the lease when no result can be written", async () => {
     const id = await enqueue(api, keys);
     for (const [answer, changes, code] of [[() => Promise.resolve(), { finish: outage }, "UNRECORDED"], [fail, { release: outage }, "UNRECORDED"], [refuse, { finish: () => Promise.reject(new TypeError("bug")) }, "INTERNAL_ERROR"]] as const) {
@@ -242,8 +267,8 @@ describe("failures of the database", () => {
 describe("keys", () => {
   it("checks keys and mail settings before the first claim", async () => {
     const mail = Object.assign(new TestSender(), { check: () => Promise.resolve([{ path: "mail.host", reason: "MISSING" } as const]) });
-    await expect(createMailWorker(settings(), { queue: api.outbox, keys: [{ ...key, check: "0".repeat(16) }], mail })).rejects.toMatchObject({
-      name: "IdentityConfigurationError", problems: [{ path: "keys.outbox[0].check", reason: "INVALID" }, { path: "mail.host", reason: "MISSING" }] });
+    await expect(createMailWorker(settings(), { queue: api.outbox, keys: [{ ...key, check: "0".repeat(16) }], mail, checks: [{ check: () => Promise.resolve([{ path: "database", reason: "NOT_READY" } as const]) }] })).rejects.toMatchObject({
+      name: "IdentityConfigurationError", problems: [{ path: "keys.outbox[0].check", reason: "INVALID" }, { path: "mail.host", reason: "MISSING" }, { path: "database", reason: "NOT_READY" }] });
   });
   it("reads messages of the previous key", async () => {
     await enqueue(api, keys);
@@ -287,6 +312,30 @@ describe("keys", () => {
     await damage(await enqueue(api, keys));
     expect(await worker.runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
     await enqueue(api, keys);
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+  });
+  it("pauses the key for a newer message format, also a proven key", async () => {
+    const { worker } = await startWorker(api.outbox, keys);
+    await enqueue(api, keys);
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    const id = await enqueue(api, keys);
+    const nonce = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", key.key, nonce).setAAD(encode(...CONTEXT, "outbox-payload", key.id, id));
+    const payload = Buffer.concat([cipher.update(JSON.stringify({ v: 2 })), cipher.final()]);
+    await db.query("UPDATE identity.outbox_messages SET payload_ciphertext = $2, payload_nonce = $3, payload_tag = $4 WHERE message_id = $1", [id, payload, nonce, cipher.getAuthTag()]);
+    expect(await worker.runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+    await enqueue(api, keys);
+    expect(await worker.runOnce()).toEqual([]);
+    expect(await row(db, id)).toMatchObject({ status: "PENDING", attempt_count: 0 });
+  });
+  it("sends other mail while a key in doubt has nothing due", async () => {
+    const newer = [newKey("o2"), { ...key, state: "VERIFICATION_ONLY" as const }];
+    await damage(await enqueue(api, keys));
+    const { worker } = await startWorker(api.outbox, newer);
+    expect(await worker.runOnce()).toEqual(["PAYLOAD_UNREADABLE"]);
+    await db.query("UPDATE identity.outbox_messages SET next_attempt_at = statement_timestamp() + interval '1 hour'");
+    await sleep(1050);
+    await enqueue(api, newer);
     expect(await worker.runOnce()).toEqual(["DELIVERED"]);
   });
   it("reaches a good message behind damaged ones while the key is in doubt (SP-008, H1)", async () => {
@@ -349,7 +398,7 @@ describe("start and stop", () => {
   it("ignores an observer that fails", async () => {
     for (const observe of [() => { throw new Error("broken"); }, () => Promise.reject(new Error("broken"))]) {
       const id = await enqueue(api, keys);
-      const worker = await createMailWorker(settings(), { queue: api.outbox, keys, mail: new TestSender(), observe });
+      const worker = await createMailWorker(settings(), { queue: api.outbox, keys, checks: [], mail: new TestSender(), observe });
       expect(await worker.runOnce()).toEqual(["DELIVERED"]);
       expect((await row(db, id)).status).toBe("DELIVERED");
     }

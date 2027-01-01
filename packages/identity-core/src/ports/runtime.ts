@@ -25,7 +25,7 @@ export interface IdentityPorts {
   readonly sealer: MessageSealer;
   readonly unitOfWork: UnitOfWork;
   readonly rateLimits: RateLimits;
-  /** One per adapter that can be misconfigured: key rings, blocklist, mail. */
+  /** One per adapter that can be misconfigured: key rings, blocklist, database. */
   readonly checks: readonly StartupCheck[];
   /** Names every key for the fingerprint: purpose, ID and a check value. Never key material. */
   readonly keyIds: readonly string[];

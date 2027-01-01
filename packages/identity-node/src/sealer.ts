@@ -5,8 +5,9 @@ import type { Keyring } from "./keys.js";
 
 /** Every payload has this size, so that its length says nothing about the type or the address. */
 export const PAYLOAD_BYTES = 2048;
-/** Leaves room for the proof, the longest address and the rest of the envelope. */
-export const LONGEST_CONFIRMATION_PAGE = 1400;
+/** As it is stored, in JSON. Leaves room for the proof, the longest address and the rest of the envelope. */
+const LONGEST_CONFIRMATION_PAGE = 1400;
+export const fitsInMessage = (confirmationPage: string): boolean => Buffer.byteLength(JSON.stringify(confirmationPage)) - 2 <= LONGEST_CONFIRMATION_PAGE;
 
 /** The key is unknown or revoked here. */
 export class PayloadKeyMissingError extends Error { override readonly name = "PayloadKeyMissingError"; }

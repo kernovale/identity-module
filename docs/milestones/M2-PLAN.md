@@ -71,16 +71,17 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 Events for exceeded rate limits are not part of M2. The [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions) assigns them to M3.
 
 ### Choices made in M2.4
-None of them changes an accepted rule. The review checks them.
+One of them changes an accepted rule and **needs the maintainer's confirmation**: the API starts without mail settings.
 
 | Choice | Reason |
 |---|---|
 | The worker reaches the database through a new port, `OutboxQueue`, defined in Core and implemented in `identity-prisma` | `identity-node` must not import Prisma |
 | Keys have no end date | SP-005, finding 5: data keys stay until nothing refers to them. It also removes the clock problem that SP-008 left to M2.4 |
 | Each key comes with a check value | SP-008 asked for a check against a known value at startup |
-| The worker checks the mail settings, the API does not | The API sends no mail |
+| The worker checks the mail settings, the API does not. A3 lists missing ones as a startup refusal | The API sends no mail and then needs no SMTP password |
+| The API shows a second fingerprint for comparison with workers | A worker holds only the `outbox` keys, so the full one of A3 cannot match |
 | SMTP credentials are required except on localhost | A3 lists them as required |
-| A policy refusal (5.7.x) and a refused sender are tried again | They can be our own fault and must not cost a user the mail |
+| Only a refusal that names the recipient is final (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10, 5.2.x) | Others can be our own fault and must not cost a user the mail. An unknown mailbox without such a code is tried until the message ends |
 | The confirmation page may have at most 1,400 bytes | Every encrypted message has one size, 2,048 bytes |
 | Default mail texts are English, and a Host can replace them | No requirement names texts or languages |
 | `nodemailer` brings its own types, so `@types/nodemailer` is not used | Version 8.0.2 describes an older major version |
