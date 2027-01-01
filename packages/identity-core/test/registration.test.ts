@@ -569,15 +569,15 @@ describe("A1 default role at activation", () => {
     expect(world.state.assigned).toEqual(new Map([[world.only().accountId, "role-1"]]));
   });
 
-  it("refuses while the role has an identity permission, then works with the same proof", async () => {
+  it("refuses while the role has an identity permission, no mark or is missing, then works with the same proof", async () => {
     const role = world.state.role;
     if (!role) throw new Error("no role");
-    for (const bad of [{ ...role, hasIdentityPermission: true }, undefined]) {
+    for (const bad of [{ ...role, hasIdentityPermission: true }, { ...role, markedAsDefault: false }, undefined]) {
       world.state.role = bad;
       await expect(confirm()).rejects.toThrow(unavailable("DEFAULT_ROLE_UNSAFE"));
       expect([world.only().status, attempts(), world.state.assigned.size]).toEqual(["PENDING_VERIFICATION", 0, 0]);
     }
-    expect(world.observed).toEqual([{ code: "DEFAULT_ROLE_UNSAFE" }, { code: "DEFAULT_ROLE_UNSAFE" }]);
+    expect(world.observed).toEqual(Array(3).fill({ code: "DEFAULT_ROLE_UNSAFE" }));
     world.state.role = role;
     expect(await confirm()).toEqual(DONE);
   });

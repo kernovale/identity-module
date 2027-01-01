@@ -1,4 +1,4 @@
-import { isUnsafeDefaultRole, RegistrationService, type ConfirmEmailCommand, type RegisterCommand, type RequestContext, type ResendCommand } from "./application/registration.js";
+import { RegistrationService, type ConfirmEmailCommand, type RegisterCommand, type RequestContext, type ResendCommand } from "./application/registration.js";
 import { canonicalText, IdentityConfigurationError, readConfiguration, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
 import type { ConfirmationError, RegistrationError } from "./contracts/errors.js";
 import type { Result } from "./contracts/result.js";
@@ -50,6 +50,6 @@ async function defaultRoleProblems(ports: IdentityPorts, code: string | null): P
   return [
     ...(role.markedAsDefault ? [] : [{ path, reason: "NOT_MARKED_AS_DEFAULT" } as const]),
     ...(role.retired ? [{ path, reason: "RETIRED" } as const] : []),
-    ...(isUnsafeDefaultRole(role) ? [{ path, reason: "HAS_IDENTITY_PERMISSION" } as const] : []),
+    ...(role.hasIdentityPermission ? [{ path, reason: "HAS_IDENTITY_PERMISSION" } as const] : []),
   ];
 }

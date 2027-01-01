@@ -25,13 +25,13 @@ export function createPersistence(options: DatabaseOptions): IdentityPersistence
 }
 
 /**
- * NOT_READY: not migrated, or the grants are missing. INVALID: the role may do more than the runtime role.
+ * NOT_READY: not migrated, or the grants are missing. INVALID: the role may do more than the runtime role, or can give itself more.
  * Nobody would notice that otherwise, and the rule that runtime cannot change roles depends on it.
  */
 async function checkDatabase(db: PrismaClient): Promise<readonly ConfigurationProblem[]> {
   const [row] = await inTransaction(db, (tx) => tx.$queryRaw<{ ready: boolean; excessive: boolean }[]>`
     SELECT count(*) FILTER (WHERE c.relname = 'outbox_messages' AND has_schema_privilege(n.oid, 'USAGE') AND has_table_privilege(c.oid, 'INSERT')) = 1 AS ready,
-           coalesce(bool_or((c.relname IN ('accounts', 'security_events') AND has_table_privilege(c.oid, 'DELETE'))
+           coalesce(bool_or(pg_has_role(c.relowner, 'MEMBER') OR (c.relname IN ('accounts', 'security_events') AND has_table_privilege(c.oid, 'DELETE'))
              OR (c.relname IN ('roles', 'role_permissions') AND has_any_column_privilege(c.oid, 'INSERT, UPDATE'))), false) AS excessive
       FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
      WHERE n.nspname = 'identity' AND c.relkind = 'r'`);

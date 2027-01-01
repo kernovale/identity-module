@@ -38,8 +38,8 @@ const traceIdOf = (context: RequestContext): string | null =>
 interface Reserved { readonly accountId: string; readonly proofId: string; readonly passwordHash: string }
 type Reservation = { readonly kind: "RESERVED"; readonly reserved: Reserved } | { readonly kind: "INVALID" } | { readonly kind: "PREDICTABLE" };
 
-/** True for a role that must not be given to everyone. */
-export const isUnsafeDefaultRole = (role: DefaultRole | undefined): boolean => role === undefined || role.hasIdentityPermission;
+/** True for a role that must not be given to everyone. Without the mark, a deployment could add `identity.*` to it (A2). */
+const isUnsafeDefaultRole = (role: DefaultRole | undefined): boolean => role === undefined || !role.markedAsDefault || role.hasIdentityPermission;
 
 /** AUTH-001, ACC-001, ACC-002, EMAIL-001 and EMAIL-002. */
 export class RegistrationService {
@@ -318,12 +318,13 @@ export class RegistrationService {
 
     if (this.#config.defaultRole !== null) {
       const role = await tx.roles.find(this.#config.defaultRole);
-      if (role === undefined || isUnsafeDefaultRole(role)) {
+      // A retired role is assigned as well: it grants nothing.
+      if (role !== undefined) await tx.roles.assign(accountId, role.roleId, now);
+      // Judged after the assignment, which holds back changes of the role until this transaction ends.
+      if (role === undefined || isUnsafeDefaultRole(await tx.roles.find(this.#config.defaultRole))) {
         this.#ports.observe({ code: "DEFAULT_ROLE_UNSAFE" });
         throw new IdentityUnavailableError("DEFAULT_ROLE_UNSAFE");
       }
-      // A retired role is assigned as well: it grants nothing.
-      await tx.roles.assign(accountId, role.roleId, now);
     }
     await tx.proofs.consume(proofId, now);
     await tx.messages.cancel(proofId);

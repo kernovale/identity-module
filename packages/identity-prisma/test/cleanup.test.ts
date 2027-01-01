@@ -62,6 +62,40 @@ it("removes proofs, finished messages, limits and events after their period, in 
   expect(await run()).toEqual(NOTHING);
 });
 
+/** Holds the row, starts the cleanup, lets `change` happen under the lock. */
+async function duringCleanUp(table: string, change: string) {
+  const session = await db.session();
+  await session.query(`SELECT 1 FROM identity.${table} FOR UPDATE`);
+  const report = run();
+  await db.waiting(1);
+  await session.query(change);
+  await session.query("COMMIT");
+  return report;
+}
+it("keeps an account that is activated while the cleanup waits for it", async () => {
+  const id = await account("PENDING_VERIFICATION", "25 hours", false);
+  expect(await duringCleanUp("accounts", "UPDATE identity.accounts SET status = 'ACTIVE', activated_at = now()")).toEqual(NOTHING);
+  expect(await ids("accounts", "account_id")).toEqual([id]);
+});
+it("keeps a limit that gets a new attempt while the cleanup waits for it", async () => {
+  await db.query("INSERT INTO identity.rate_limit_attempts VALUES ('A', $1, '{}', now() - interval '1 minute')", [randomBytes(32)]);
+  expect(await duringCleanUp("rate_limit_attempts", "UPDATE identity.rate_limit_attempts SET expires_at = now() + interval '1 minute'")).toEqual(NOTHING);
+  expect(await db.query("SELECT 1 FROM identity.rate_limit_attempts")).toHaveLength(1);
+});
+it("never disturbs somebody who looks up the address at the same moment", async () => {
+  const { unitOfWork } = db.replica();
+  for (let round = 0; round < 15; round++) {
+    await unitOfWork.run(async (tx) => {
+      const now = await tx.now();
+      await tx.accounts.createPending({ accountId: randomUUID(), email: { original: "a@b", normalized: "A@B" } as never, passwordHash: "$argon2id$x$x", now, pendingUntil: now });
+    });
+    await db.query("UPDATE identity.accounts SET created_at = now() - interval '25 hours'");
+    const look = async () => { for (let i = 0; i < 15; i++) await unitOfWork.run((tx) => (i % 2 ? tx.accounts.findByEmail("A@B") : tx.accounts.lockByEmail("A@B"))); };
+    const [report] = await Promise.all([run(), look(), look(), look(), look()]);
+    expect(report.registrations).toBe(1);
+  }
+});
+
 it.each([0, -1, 1.5, 10_001])("refuses a batch of %s", async (batch) => { await expect(run(batch)).rejects.toThrow(RangeError); });
 it("fails with any other role", async () => {
   await account("PENDING_VERIFICATION", "25 hours", false);

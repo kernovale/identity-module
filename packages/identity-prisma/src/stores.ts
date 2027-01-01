@@ -1,7 +1,9 @@
 import { EmailClaimConflictError, IdentityUnavailableError, type AccountState, type AccountStatus, type Transaction, type VerificationMode } from "@kernovale/identity-core";
 import { isEmailClaimConflict } from "./errors.js";
+import { Prisma } from "./generated/client.js";
 import type { Tx } from "./transaction.js";
 
+type NormalizedEmail = AccountState["email"]["normalized"];
 const PURPOSE = "EMAIL_VERIFICATION";
 /** Prisma wants its own buffer type. */
 export const bytes = (value: Uint8Array): Uint8Array<ArrayBuffer> => new Uint8Array(value);
@@ -12,18 +14,32 @@ async function one(change: Promise<{ count: number }>, what: string): Promise<vo
   if (count !== 1) throw new Error(`${what} changed ${String(count)} rows`);
 }
 
+interface HolderRow {
+  readonly account_id: string;
+  readonly status: AccountStatus;
+  readonly security_version: number;
+  readonly original_email: string;
+  readonly normalized_email: NormalizedEmail;
+  readonly expires_at: Date | null;
+}
+
 /** The stores of one transaction. */
 export function createStores(tx: Tx): Transaction {
-  const holder = async (where: { normalized_email: string } | { account_id: string }): Promise<AccountState | undefined> => {
-    const claim = await tx.account_email_claims.findFirst({ where: { ...where, claim_type: "CURRENT" }, include: { accounts: true } });
-    return claim ? {
-      accountId: claim.account_id,
-      status: claim.accounts.status as AccountStatus,
-      securityVersion: claim.accounts.security_version,
-      email: { original: claim.original_email, normalized: claim.normalized_email },
-      pendingUntil: claim.expires_at,
-    } : undefined;
+  // One statement: Prisma would read a relation with a second one, and the account can change or disappear in between.
+  const holder = async (where: Prisma.Sql): Promise<AccountState | undefined> => {
+    const [row] = await tx.$queryRaw<HolderRow[]>`
+      SELECT a.account_id, a.status, a.security_version, c.original_email, c.normalized_email, c.expires_at
+        FROM identity.account_email_claims c JOIN identity.accounts a USING (account_id)
+       WHERE c.claim_type = 'CURRENT' AND ${where}`;
+    return row && {
+      accountId: row.account_id,
+      status: row.status,
+      securityVersion: row.security_version,
+      email: { original: row.original_email, normalized: row.normalized_email },
+      pendingUntil: row.expires_at,
+    };
   };
+  const byEmail = (email: NormalizedEmail) => holder(Prisma.sql`c.normalized_email = ${email}`);
   const lockRow = async (accountId: string): Promise<void> => {
     await tx.$queryRaw`SELECT 1 FROM identity.accounts WHERE account_id = ${accountId}::uuid FOR UPDATE`;
   };
@@ -37,16 +53,16 @@ export function createStores(tx: Tx): Transaction {
     },
 
     accounts: {
-      findByEmail: (email) => holder({ normalized_email: email }),
+      findByEmail: byEmail,
       /*
        * Lock and read are separate statements. One statement that joins and locks would return the new
        * account row after a wait, but the old claim. The address can move to another account during the wait.
        */
       async lockByEmail(email) {
-        let found = await holder({ normalized_email: email });
+        let found = await byEmail(email);
         for (let round = 1; found && round <= 5; round++) {
           await lockRow(found.accountId);
-          const current = await holder({ normalized_email: email });
+          const current = await byEmail(email);
           if (!current || current.accountId === found.accountId) return current;
           found = current;
         }
@@ -55,7 +71,7 @@ export function createStores(tx: Tx): Transaction {
       },
       async lock(accountId) {
         await lockRow(accountId);
-        return holder({ account_id: accountId });
+        return holder(Prisma.sql`c.account_id = ${accountId}::uuid`);
       },
       async createPending({ accountId, email, passwordHash, now, pendingUntil }) {
         await tx.accounts.createMany({ data: { account_id: accountId, status: "PENDING_VERIFICATION", created_at: now, updated_at: now } });

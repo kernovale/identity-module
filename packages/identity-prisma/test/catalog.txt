@@ -204,10 +204,10 @@ right outbox_messages runtime INSERT, SELECT, UPDATE
 right password_credentials runtime DELETE, INSERT, SELECT, UPDATE
 right permissions runtime SELECT
 right rate_limit_attempts maintenance DELETE
-right rate_limit_attempts maintenance SELECT (expires_at, identifier_digest, scope)
+right rate_limit_attempts maintenance SELECT (ctid, expires_at)
 right rate_limit_attempts runtime INSERT, SELECT, UPDATE
 right rate_limit_buckets maintenance DELETE
-right rate_limit_buckets maintenance SELECT (identifier_digest, scope, window_end, window_start)
+right rate_limit_buckets maintenance SELECT (ctid, window_end)
 right rate_limit_buckets runtime INSERT, SELECT, UPDATE
 right role_permissions runtime SELECT
 right roles runtime SELECT

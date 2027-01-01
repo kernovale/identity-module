@@ -39,17 +39,14 @@ export async function cleanUp(options: DatabaseOptions, batch = 500): Promise<Cl
                                    WHERE status IN ('DELIVERED', 'FAILED', 'EXPIRED', 'CANCELLED') AND completed_at < statement_timestamp() - interval '7 days'
                                    ORDER BY message_id LIMIT ${batch})
         DELETE FROM identity.outbox_messages m USING old WHERE m.message_id = old.message_id`),
+      // By position, because this role may not read the digests.
       rateLimits: await all((tx) => tx.$executeRaw`
-        WITH old AS MATERIALIZED (SELECT scope, identifier_digest, window_start FROM identity.rate_limit_buckets WHERE window_end < statement_timestamp()
-                                   ORDER BY scope, identifier_digest, window_start LIMIT ${batch})
-        DELETE FROM identity.rate_limit_buckets b USING old
-         WHERE b.scope = old.scope AND b.identifier_digest = old.identifier_digest AND b.window_start = old.window_start`)
+        DELETE FROM identity.rate_limit_buckets WHERE window_end < statement_timestamp()
+           AND ctid = ANY (ARRAY(SELECT ctid FROM identity.rate_limit_buckets WHERE window_end < statement_timestamp() ORDER BY ctid LIMIT ${batch}))`)
         // The time is checked again: an attempt can arrive while the row is being chosen.
         + await all((tx) => tx.$executeRaw`
-        WITH old AS MATERIALIZED (SELECT scope, identifier_digest FROM identity.rate_limit_attempts WHERE expires_at < statement_timestamp()
-                                   ORDER BY scope, identifier_digest LIMIT ${batch})
-        DELETE FROM identity.rate_limit_attempts a USING old
-         WHERE a.scope = old.scope AND a.identifier_digest = old.identifier_digest AND a.expires_at < statement_timestamp()`),
+        DELETE FROM identity.rate_limit_attempts WHERE expires_at < statement_timestamp()
+           AND ctid = ANY (ARRAY(SELECT ctid FROM identity.rate_limit_attempts WHERE expires_at < statement_timestamp() ORDER BY ctid LIMIT ${batch}))`),
       securityEvents: await all((tx) => tx.$executeRaw`
         WITH old AS MATERIALIZED (SELECT event_id FROM identity.security_events WHERE occurred_at < statement_timestamp() - interval '90 days' ORDER BY event_id LIMIT ${batch})
         DELETE FROM identity.security_events e USING old WHERE e.event_id = old.event_id`),

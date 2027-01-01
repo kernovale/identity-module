@@ -22,8 +22,8 @@ GRANT DELETE ON
   identity.security_events, identity.outbox_messages TO :"maintenance";
 GRANT SELECT (account_id, created_at, activated_at) ON identity.accounts TO :"maintenance";
 GRANT SELECT (token_id, expires_at) ON identity.security_action_tokens TO :"maintenance";
-GRANT SELECT (scope, identifier_digest, window_start, window_end) ON identity.rate_limit_buckets TO :"maintenance";
-GRANT SELECT (scope, identifier_digest, expires_at) ON identity.rate_limit_attempts TO :"maintenance";
+GRANT SELECT (ctid, window_end) ON identity.rate_limit_buckets TO :"maintenance";
+GRANT SELECT (ctid, expires_at) ON identity.rate_limit_attempts TO :"maintenance";
 GRANT SELECT (event_id, occurred_at) ON identity.security_events TO :"maintenance";
 GRANT SELECT (message_id, status, completed_at) ON identity.outbox_messages TO :"maintenance";
 COMMIT;

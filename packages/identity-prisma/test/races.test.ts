@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Transaction } from "@kernovale/identity-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { connect } from "../src/client.js";
+import { inTransaction } from "../src/transaction.js";
 import { clear, clearLimits, codeMode, createApi, createDatabase, DONE, EMAIL, FAILED, HASH, INVALID, KEY, linkMode, PASSWORD, type Api, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
@@ -221,6 +223,9 @@ describe("isolation", () => {
     await clearLimits(db);
     await db.query(`ALTER DATABASE ${db.name} SET default_transaction_isolation = 'repeatable read'`);
     try {
+      const client = connect({ connectionString: db.url("runtime") });
+      expect(await inTransaction(client, (tx) => tx.$queryRaw`SHOW transaction_isolation`)).toEqual([{ transaction_isolation: "read committed" }]);
+      await client.$disconnect();
       const strict = await createApi(db.replica(), { ...linkMode, ...many });
       expect(await db.query("SHOW default_transaction_isolation", [], "runtime")).toEqual([{ default_transaction_isolation: "repeatable read" }]);
       expect(await whileLocked(() => times(5, () => strict.register()), () => Promise.resolve(), 5)).toEqual(Array(5).fill(DONE));

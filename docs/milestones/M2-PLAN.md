@@ -39,7 +39,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Gate | State | Closed by |
 |---|---|---|
 | SP-008 | **Closed** | Accepted 2027-01-01 |
-| Default role | Done for M2 (A1, A2): `deployRoles` | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
+| Default role | Done for M2 (A1, A2): `deployRoles`. Activation also refuses a role that lost its mark and judges the role after assigning it. This goes beyond A1 and **needs the maintainer's confirmation** | Tests in 2.2 and 2.3. Runtime refusal is an M6 gate |
 | Candidate SQL | Written in 2.3 as decided (A5) | Migration review in 2.3 |
 | Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 |
 | Data classification | Decided (A8) | Leak search in 2.6 |
@@ -52,6 +52,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Maintenance role | Done in 2.3: rights and `cleanUp` | Tests in 2.3 |
 | Resend interval and email code limit | Decided (A7) | Tests in 2.3 |
 | Remediation period | **Closed** (A4). The daily scan starts once it is on `main` | `audit.yml` |
+| Startup check of the database role | Added in 2.3, not part of A3: startup refuses a role with more than the runtime rights. **Needs the maintainer's confirmation.** M6 must adapt it when runtime may change roles | Tests in 2.3 |
 | Host configuration | Decided (A3) | Startup tests in 2.2 to 2.4 |
 
 ### Other work assigned to M2

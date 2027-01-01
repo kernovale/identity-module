@@ -6,12 +6,18 @@ import tseslint from "typescript-eslint";
 const rawSql = [{
   selector: "MemberExpression[property.name=/^(\\$queryRawUnsafe|\\$executeRawUnsafe|raw)$/], MemberExpression[property.value=/^(\\$queryRawUnsafe|\\$executeRawUnsafe|raw)$/]",
   message: "Use $queryRaw or $executeRaw as a tagged template.",
+}, {
+  selector: "CallExpression[callee.property.name=/^(\\$queryRaw|\\$executeRaw|sql)$/], CallExpression[callee.property.value=/^(\\$queryRaw|\\$executeRaw|sql)$/], Property[key.name=/^\\$(query|execute)Raw/], ImportSpecifier[imported.name=/^(raw|sql)$/]",
+  message: "Only as a tagged template on the transaction. A plain call could pass text as SQL.",
+}, {
+  selector: "ImportExpression",
+  message: "Hides an import from the other rules.",
 }];
 // SP-002, finding 7: Prisma ignores the condition of a partial unique index, so a selector could return a used proof.
 // Calls that take no unique selector cannot do that.
 const selectors = [
-  { selector: "CallExpression[callee.property.name=/^(findUnique|findUniqueOrThrow|upsert)$/]", message: "Use findFirst with every condition." },
-  { selector: "CallExpression[callee.property.name=/^(update|delete)$/][callee.object.type='MemberExpression']", message: "Use updateMany or deleteMany with every condition, and check the count." },
+  { selector: "CallExpression[callee.property.name=/^(findUnique|findUniqueOrThrow|upsert)$/], CallExpression[callee.property.value=/^(findUnique|findUniqueOrThrow|upsert|update|delete)$/]", message: "Use findFirst with every condition." },
+  { selector: "CallExpression[callee.property.name=/^(update|delete)$/]", message: "Use updateMany or deleteMany with every condition, and check the count." },
   { selector: "Property[key.name=/^(connect|connectOrCreate|cursor)$/]", message: "Takes a unique selector. Use the ID columns." },
 ];
 
@@ -47,9 +53,9 @@ export default defineConfig(
     rules: { "no-restricted-syntax": ["error", ...rawSql, ...selectors] },
   },
   {
-    // The migration command runs the SQL files of the package. Everything else goes through Prisma.
+    // The migration command runs the SQL files of the package, and client.ts builds the pool. Everything else goes through Prisma.
     files: ["packages/identity-prisma/src/**/*.{ts,mts,cts}"],
-    ignores: ["packages/identity-prisma/src/migrate.ts"],
+    ignores: ["packages/identity-prisma/src/migrate.ts", "packages/identity-prisma/src/client.ts"],
     rules: { "no-restricted-imports": ["error", { paths: [{ name: "pg", message: "Use Prisma with tagged templates." }] }] },
   },
 );

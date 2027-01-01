@@ -127,6 +127,31 @@ describe("default role at activation (A1)", () => {
     await deploy({ roles: [member] });
     expect(await api.confirm()).toEqual(DONE);
   });
+  it("stops the activation once the role lost its mark, so that no later deployment can make the account an administrator", async () => {
+    await deploy({ permissions, roles: [member] });
+    const api = await createApi(db.replica(), withRole);
+    await api.register();
+    await deploy({ roles: [{ ...member, isDefault: false }] });
+    await expect(api.confirm()).rejects.toMatchObject({ reason: "DEFAULT_ROLE_UNSAFE" });
+    expect(await db.query("SELECT 1 FROM identity.account_roles")).toEqual([]);
+    await deploy({ roles: [member] });
+    expect(await api.confirm()).toEqual(DONE);
+  });
+  it.each(["is_default = false", "updated_at = now()"])("judges what the role is after waiting for a deployment (%s)", async (change) => {
+    await addIdentityPermission();
+    await deploy({ permissions, roles: [member] });
+    const api = await createApi(db.replica(), withRole);
+    await api.register();
+    const session = await db.session();
+    await session.query("SELECT 1 FROM identity.roles FOR UPDATE");
+    const confirmation = expect(api.confirm()).rejects.toMatchObject({ reason: "DEFAULT_ROLE_UNSAFE" });
+    await db.waiting(1);
+    await session.query(`UPDATE identity.roles SET ${change}`);
+    if (change.startsWith("updated")) await session.query("INSERT INTO identity.role_permissions SELECT role_id, permission_id, now() FROM identity.roles, identity.permissions WHERE permissions.code LIKE 'identity.%'");
+    await session.query("COMMIT");
+    await confirmation;
+    expect(await db.query("SELECT 1 FROM identity.account_roles")).toEqual([]);
+  });
   it("stops the start when it is missing, not marked, retired or has an identity permission, even a retired one", async () => {
     const problems = async () => createApi(db.replica(), withRole).then(() => [], (error: unknown) => (error as { problems: { reason: string }[] }).problems.map((p) => p.reason));
     expect(await problems()).toEqual(["NOT_FOUND"]);

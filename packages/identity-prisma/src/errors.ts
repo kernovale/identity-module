@@ -12,7 +12,7 @@ export class IdentityDatabaseError extends Error {
 }
 
 /** The adapter lets some pg and socket failures through as plain errors. */
-const PLAIN_CONNECTION_ERROR = /timeout exceeded when trying to connect|Connection terminated|connection error and is not queryable|Client has encountered a connection error|Client was closed|Cannot use a pool after calling end/i;
+const PLAIN_CONNECTION_ERROR = /timeout exceeded when trying to connect|Query read timeout|Connection terminated|connection error and is not queryable|Client has encountered a connection error|Client was closed|Cannot use a pool after calling end/i;
 const SOCKET_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "EPIPE", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
 const UNAVAILABLE_CODES = new Set(["P1000", "P1001", "P1002", "P1003", "P1008", "P1010", "P1011", "P1017", "P2024", "P2028", "P2037"]);
 /** Driver errors without a SQLSTATE. */

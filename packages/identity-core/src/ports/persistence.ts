@@ -110,7 +110,7 @@ export interface SlidingDecision extends LimitDecision {
   /** Names this one entry for giveBackSliding. Opaque, because a Date loses the microseconds of PostgreSQL. Empty when refused. */
   readonly entry: string;
 }
-/** Each call is one statement in its own transaction, across all replicas. A refusal changes nothing. */
+/** Each call is its own transaction and decides under a lock, across all replicas. A refusal changes nothing. */
 export interface RateLimits {
   takeFixed(scope: string, identifier: Uint8Array, rule: { readonly limit: number; readonly windowSeconds: number }): Promise<LimitDecision>;
   /** Admits when fewer than `limit` entries lie in the window and the last one is at least `intervalSeconds` old. */

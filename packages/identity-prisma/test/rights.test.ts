@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPersistence } from "../src/index.js";
 import type { Role } from "./server.js";
-import { admin, bootstrap, urlFor } from "./server.js";
+import { admin, bootstrap, roleName, urlFor } from "./server.js";
 import { createApi, createDatabase, server, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
@@ -47,6 +47,19 @@ describe("startup check", () => {
   it("accepts the runtime role", async () => { expect(await problems(db.url("runtime"))).toEqual([]); });
   it.each(["admin", "migrator"] as const)("refuses to run as %s", async (role) => {
     expect(await problems(db.url(role))).toEqual([{ path: "database.role", reason: "INVALID" }]);
+  });
+  it("refuses a role that can become the owner of the tables", async () => {
+    const name = `${server.id}_hidden`;
+    await admin(`CREATE ROLE ${name} LOGIN PASSWORD '${server.password}' IN ROLE ${roleName(server, "runtime")}`);
+    try {
+      const url = new URL(db.url("runtime"));
+      url.username = name;
+      expect(await problems(url.href)).toEqual([]);
+      await admin(`GRANT ${roleName(server, "migrator")} TO ${name} WITH INHERIT FALSE`);
+      expect(await problems(url.href)).toEqual([{ path: "database.role", reason: "INVALID" }]);
+    } finally {
+      await admin(`DROP ROLE ${name}`);
+    }
   });
   it("refuses a role without rights", async () => { expect(await problems(db.url("product"))).toEqual([{ path: "database", reason: "NOT_READY" }]); });
   it("refuses a database that is not migrated", async () => {

@@ -1,8 +1,8 @@
-import { connect as connectSocket, createServer, type AddressInfo, type Server } from "node:net";
+import { connect as connectSocket, createServer, type AddressInfo, type Server, type Socket } from "node:net";
 import { inspect } from "node:util";
-import { IdentityUnavailableError } from "@kernovale/identity-core";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect } from "../src/client.js";
+import { classify } from "../src/errors.js";
 import { createPersistence, IdentityDatabaseError } from "../src/index.js";
 import { clear, createApi, createDatabase, EMAIL, HASH, KEY, type TestDatabase } from "./support.js";
 
@@ -81,33 +81,78 @@ describe("the database is unavailable", () => {
     await expect(api.register()).resolves.toMatchObject({ ok: true });
   });
 
-  it("after close", async () => {
-    const persistence = createPersistence({ connectionString: db.url("runtime") });
-    await persistence.unitOfWork.run((tx) => tx.now());
-    await persistence.close();
-    await expect(persistence.rateLimits.takeFixed("A", Buffer.alloc(32), { limit: 1, windowSeconds: 60 }).then(() => "answered", (error: unknown) => error)).resolves.toSatisfy(
-      (result: unknown) => result === "answered" || result instanceof IdentityUnavailableError);
+  it.each(["08006", "28P01", "3D000", "25006", "25P03", "53100", "53200", "53300", "57014", "57P01"])("for SQLSTATE %s", (originalCode) => {
+    expect(classify(Object.assign(new Error("x"), { name: "DriverAdapterError", cause: { kind: "postgres", originalCode } }))).toBe("UNAVAILABLE");
+  });
+});
+
+it("closes every connection", async () => {
+  const persistence = createPersistence({ connectionString: db.url("runtime") });
+  const open = () => db.query("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND usename LIKE '%_runtime'");
+  const before = (await open()).length;
+  await persistence.unitOfWork.run((tx) => tx.now());
+  expect(await open()).toHaveLength(before + 1);
+  await persistence.close();
+  await expect.poll(async () => (await open()).length).toBeLessThanOrEqual(before);
+});
+
+describe("packets disappear without a reset", () => {
+  it("ends the wait, and the pool works again once the network does", async () => {
+    const target = new URL(db.url("runtime"));
+    const network = { silent: false };
+    const upstreams: Socket[] = [];
+    const server = createServer({ allowHalfOpen: true }, (client) => {
+      const upstream = connectSocket({ port: Number(target.port), host: target.hostname, allowHalfOpen: true });
+      upstreams.push(upstream);
+      // A connection that lost a packet stays dead, like after a failover. Nobody hears that the other side closes it.
+      const state = { dead: false };
+      for (const [from, to] of [[client, upstream], [upstream, client]] as const) {
+        from.on("data", (data) => { if (network.silent) state.dead = true; if (!state.dead) to.write(data); });
+        from.on("error", () => { if (!state.dead) to.destroy(); });
+        from.on("close", () => { if (!state.dead) to.destroy(); });
+      }
+    });
+    await new Promise<void>((done) => { server.listen(0, "127.0.0.1", done); });
+    try {
+      const { unitOfWork } = db.replica(changed((url) => { url.host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`; }), 2);
+      const started = Date.now();
+      const lost = [1, 2].map(() => unitOfWork.run(async (tx) => {
+        await tx.now();
+        await new Promise((done) => { setTimeout(done, 200); });
+        network.silent = true;
+        await tx.now();
+      }));
+      expect(await Promise.allSettled(lost)).toMatchObject([1, 2].map(() => ({ status: "rejected", reason: reason("DATABASE_UNAVAILABLE") })));
+      expect(Date.now() - started).toBeLessThan(8000);
+      network.silent = false;
+      const healed = Date.now();
+      await Promise.all([1, 2, 3, 4].map(() => unitOfWork.run((tx) => tx.now())));
+      expect(Date.now() - healed).toBeLessThan(1000);
+    } finally {
+      for (const upstream of upstreams) upstream.destroy();
+      server.close();
+    }
   });
 });
 
 describe("the answer to COMMIT is lost", () => {
-  /** Forwards everything and cuts the client off once the server has answered a COMMIT. */
-  async function proxy(): Promise<{ server: Server; url: string; arm: () => void }> {
+  /** Forwards everything until the server has answered a COMMIT. Then it cuts the client off, or stays silent. */
+  async function proxy(silent = false): Promise<{ server: Server; url: string; arm: () => void }> {
     const target = new URL(db.url("runtime"));
     let armed = false;
     const server = createServer((client) => {
       const upstream = connectSocket(Number(target.port), target.hostname);
       let committing = false;
       client.on("data", (data) => { if (armed && data.includes("COMMIT")) committing = true; upstream.write(data); });
-      upstream.on("data", (data) => { if (committing) { client.destroy(); upstream.destroy(); } else client.write(data); });
+      upstream.on("data", (data) => { if (committing && silent) return; if (committing) { client.destroy(); upstream.destroy(); } else client.write(data); });
       for (const [from, to] of [[client, upstream], [upstream, client]] as const) { from.on("error", () => { to.destroy(); }); from.on("close", () => { to.destroy(); }); }
     });
     await new Promise<void>((done) => { server.listen(0, "127.0.0.1", done); });
     return { server, url: changed((url) => { url.host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`; }), arm: () => { armed = true; } };
   }
 
-  it("says that the outcome is unknown and does not repeat the work", async () => {
-    const { server, url, arm } = await proxy();
+  it.each([["cut off", false], ["silent", true]])("says that the outcome is unknown and does not repeat the work (%s)", async (_name, silent) => {
+    const { server, url, arm } = await proxy(silent);
     try {
       const { unitOfWork } = db.replica(url, 1);
       let runs = 0;
@@ -171,7 +216,7 @@ describe("connection settings", () => {
     } finally {
       await client.$disconnect();
     }
-    for (const name of ["options", "lock_timeout", "idle_in_transaction_session_timeout"]) expect(() => createPersistence({ connectionString: `${url}?${name}=0` })).toThrow(`must not set "${name}"`);
+    for (const name of ["options", "lock_timeout", "idle_in_transaction_session_timeout", "query_timeout"]) expect(() => createPersistence({ connectionString: `${url}?${name}=0` })).toThrow(`must not set "${name}"`);
   });
   it.each(["", "mysql://user:hunter2@localhost/db", "not a url hunter2"])("refuse %j without repeating it", (connectionString) => {
     expect(() => createPersistence({ connectionString })).toThrow(/^connectionString must be a PostgreSQL URL$/);
