@@ -76,12 +76,18 @@ export interface IdentityConfigurationInput {
   readonly trustedProxies: "none" | readonly string[];
 }
 
-const PAGE = /^(?:https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*|http:\/\/localhost)(?::\d{1,5})?(?:\/[^\s?#\\]*)?$/i;
+const PAGE = /^(?:https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*|http:\/\/localhost)(?::(\d{1,5}))?(?:\/[^\s?#\\]*)?$/i;
+
+const isPage = (text: string): boolean => {
+  const match = PAGE.exec(text);
+  const port = Number(match?.[1] ?? 443);
+  return match !== null && port >= 1 && port <= 65_535;
+};
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 /** A real array of strings, copied so that later changes by the Host have no effect. */
 const strings = (value: unknown): readonly string[] | undefined =>
-  Array.isArray(value) && value.every((item) => typeof item === "string") ? Object.freeze([...value]) : undefined;
+  Array.isArray(value) && Array.from<unknown>(value).every((item) => typeof item === "string") ? Object.freeze([...value as string[]]) : undefined;
 
 /** Copies, checks and freezes. Types are not trusted, because Hosts often build this from text. */
 export function readConfiguration(input: unknown): { readonly configuration?: IdentityConfiguration; readonly problems: readonly ConfigurationProblem[] } {
@@ -113,7 +119,7 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
   const mode = verification.raw["mode"] ?? "LINK";
   if (mode !== "LINK" && mode !== "OTP") report("verification.mode", "INVALID");
   const page = verification.raw["confirmationPage"] ?? null;
-  if (page === null ? mode === "LINK" : typeof page !== "string" || !PAGE.test(page)) report("verification.confirmationPage", page === null ? "MISSING" : "INVALID");
+  if (page === null ? mode === "LINK" : typeof page !== "string" || !isPage(page)) report("verification.confirmationPage", page === null ? "MISSING" : "INVALID");
 
   const outbox = section("outbox").numbers;
   if (outbox.leaseMs < 2 * outbox.deliveryTimeoutMs) report("outbox.leaseMs", "OUT_OF_RANGE");

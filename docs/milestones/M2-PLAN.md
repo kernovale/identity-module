@@ -60,7 +60,12 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Lint rule against raw string SQL | ASVS V1.2.4 | 2.3 |
 | Lint rule against partial unique indexes as Prisma selectors | SP-002, finding 7 | 2.3 |
 | Mail header injection tests | ASVS V1.3.11 | 2.4 |
+| Startup check of `trustedProxies`: valid addresses or networks, no network that covers everyone | A3, core review | 2.5 |
+| Real races that the in-memory tests of Core cannot show: clock read after the lock, lookup with and without lock, two registrations of an expired address | Core review | 2.3 |
+| Timing of a wrong code and of a resend, for known and unknown addresses | Core review | 2.6 |
 | Role script that takes the gate and refuses `identity.*` on the default role | A2 | 2.3 |
+
+Events for exceeded rate limits are not part of M2. The [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions) assigns them to M3.
 
 ## Risks
 | Risk | Response |

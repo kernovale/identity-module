@@ -85,6 +85,21 @@ describe("AUTH-001 registration", () => {
     expect(world.state.proofs).toHaveLength(5);
   });
 
+  it("counts a whole client network as one", async () => {
+    const from = (host: string) => identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: `2001:db8:0:${host}` });
+    for (let i = 0; i < 10; i++) await from(`1:0:0:0:${String(i)}`);
+    expect(await from("1:9:9:9:9")).toMatchObject({ error: { code: "RATE_LIMIT_EXCEEDED" } });
+    expect(await from("2:0:0:0:1")).toEqual(DONE);
+  });
+
+  it("still registers when the user repeats the request after a full queue", async () => {
+    world.hashing = () => { throw new IdentityUnavailableError("HASHING_BUSY"); };
+    await expect(register()).rejects.toThrow(unavailable("HASHING_BUSY"));
+    world.hashing = () => undefined;
+    await register();
+    expect(world.mail).toHaveLength(1);
+  });
+
   it("refuses to run without the client address", async () => {
     await expect(identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: "" })).rejects.toThrow(TypeError);
   });
@@ -377,6 +392,11 @@ describe("EMAIL-002 codes", () => {
     expect(world.only().status).toBe("ACTIVE");
   });
 
+  it("ignores a link field without a value", async () => {
+    const command = { action: "CONFIRM_EXISTING_CREDENTIAL", email: EMAIL, code: world.code, password: PASSWORD, proofToken: undefined } as const;
+    expect(await send(command)).toEqual(DONE);
+  });
+
   it("refuses a link in code mode", async () => {
     expect(await confirm(PASSWORD, "A".repeat(43))).toEqual(issue("proof", "WRONG_MODE"));
   });
@@ -448,6 +468,34 @@ describe("failures of ours cost no attempt", () => {
     expect(attempts()).toBe(0);
     world.hashing = () => undefined;
     expect(await act()).toEqual(DONE);
+  });
+
+  it("when the key for codes is missing", async () => {
+    await start(codeMode);
+    await register();
+    const matches = world.ports.proofs.codeMatches.bind(world.ports.proofs);
+    world.ports.proofs.codeMatches = () => { throw new IdentityUnavailableError("KEY_UNAVAILABLE"); };
+    for (let i = 0; i < 12; i++) await expect(confirmCode()).rejects.toThrow(unavailable("KEY_UNAVAILABLE"));
+    world.ports.proofs.codeMatches = matches;
+    expect(await confirmCode()).toEqual(DONE);
+  });
+
+  it("but an unknown outcome does, because the code may have been judged", async () => {
+    await start(codeMode);
+    await register();
+    for (let i = 0; i < 10; i++) {
+      world.interrupt({ 1: () => { throw new IdentityUnavailableError("OUTCOME_UNKNOWN"); } });
+      await expect(confirmCode()).rejects.toThrow(unavailable("OUTCOME_UNKNOWN"));
+    }
+    world.interrupt({});
+    expect(await confirmCode()).toEqual(INVALID);
+  });
+
+  it("but a wrong password does, even when recording it fails", async () => {
+    await register();
+    world.interrupt({ 2: () => { throw new IdentityUnavailableError("DATABASE_UNAVAILABLE"); } });
+    await expect(confirm("wrong password here")).rejects.toThrow(unavailable("DATABASE_UNAVAILABLE"));
+    expect(attempts()).toBe(1);
   });
 
   it("keeps the attempt when giving it back fails as well, and reports the first failure", async () => {

@@ -1,5 +1,5 @@
 # M2 Checkpoint A: Decisions
-**Status: accepted.** The maintainer accepted all recommendations A1 to A8 on 2027-01-01. The specifications, ADRs, data model and OpenAPI draft now contain them; this document keeps the options and reasons. "Accepted when" lists the tests that still have to pass.
+**Status: accepted.** The maintainer accepted all recommendations A1 to A8 on 2027-01-01. The specifications, ADRs, data model and OpenAPI draft contain the rules. This document stays the reference for the configuration ranges (A3), the rights table (A5) and the data classification (A8), and keeps the options and reasons. "Accepted when" lists the tests that still have to pass.
 
 | # | Question | Recommendation | Blocks |
 |---|---|---|---|
@@ -78,6 +78,8 @@ A default role retired at runtime lets activation continue, but the next restart
 | **Expose a fingerprint (recommended)** | Policy values and key IDs are hashed, never key material. The Host compares replicas in its health checks. Rolling changes still work. Different keys under the same ID stay unnoticed here. They cause decryption errors, or for HMAC keys wrong codes and separate limits per replica |
 | Store it in the database and refuse a mismatch | Strict, but blocks every rolling change |
 | Documentation only | A mismatch goes unnoticed |
+
+**Implementation note (M2.2):** problems are reported in two steps, first all of the configuration, then all of the adapters, because adapters are built from the checked configuration.
 
 **Accepted when** a startup test covers every refusal in the table, changing the input object later has no effect, and two different policies give different fingerprints.
 

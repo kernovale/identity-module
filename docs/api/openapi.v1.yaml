@@ -26,6 +26,9 @@ paths:
       responses:
         '202':
           description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -94,6 +97,9 @@ paths:
       responses:
         '204':
           description: No content
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
         '400':
           $ref: '#/components/responses/Problem400'
         '413':
@@ -123,6 +129,9 @@ paths:
       responses:
         '202':
           description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
@@ -2215,6 +2224,12 @@ paths:
         '409':
           $ref: '#/components/responses/Problem409'
 components:
+  headers:
+    NoStore:
+      description: Sensitive or identity user data must not be cached
+      schema:
+        type: string
+        const: no-store
   schemas:
     Problem:
       type: object
@@ -3109,18 +3124,27 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem413:
       description: Request body too large
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem415:
       description: Content type is not JSON
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem401:
       description: Invalid credentials
       content:
@@ -3128,6 +3152,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
       headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
         WWW-Authenticate:
           schema:
             type: string
@@ -3137,18 +3163,27 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem404:
       description: Not found or not disclosed
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem409:
       description: State conflict
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem429:
       description: Rate limit
       content:
@@ -3156,6 +3191,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
       headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
         Retry-After:
           schema:
             type: string
@@ -3165,12 +3202,18 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem503:
       description: Identity unavailable
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
 x-design-notes:
   status: candidate wire schema; approved route/behavior baseline, no implementation
     claims

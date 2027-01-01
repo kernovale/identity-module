@@ -52,6 +52,7 @@ describe("A3 host configuration", () => {
     ["empty product words", { ...linkMode, productWords: [] }, ["productWords MISSING"]],
     ["a short product word", { ...linkMode, productWords: ["Kernovale", "abc"] }, ["productWords INVALID"]],
     ["product words as text", { ...linkMode, productWords: "Kernovale" }, ["productWords INVALID"]],
+    ["product words with a hole", { ...linkMode, productWords: Object.assign(["Kernovale"], { 2: "Other" }) }, ["productWords INVALID"]],
     ["no proxy choice", { ...linkMode, trustedProxies: undefined }, ["trustedProxies MISSING"]],
     ["an empty proxy list", { ...linkMode, trustedProxies: [] }, ["trustedProxies INVALID"]],
     ["an empty role", { ...linkMode, defaultRole: "" }, ["defaultRole INVALID"]],
@@ -61,7 +62,7 @@ describe("A3 host configuration", () => {
   });
 
   it.each(["http://app.example.test/verify", "https://app.example.test/verify?a=1", "https://app.example.test/verify#x", "https://user@app.example.test/", "https://app.example.test\\@evil.test",
-    "javascript:alert(1)", "//app.example.test", "https://", "http://localhost.evil.test/", "https://app.example.test/a b", 5])("refuses the confirmation page %j", async (page) => {
+    "javascript:alert(1)", "//app.example.test", "https://", "http://localhost.evil.test/", "https://app.example.test/a b", "https://app.example.test:65536/", "https://app.example.test:0/", 5])("refuses the confirmation page %j", async (page) => {
     expect(await problems(at("verification.confirmationPage", page))).toEqual(["verification.confirmationPage INVALID"]);
   });
   it.each(["https://app.example.test", "https://app.example.test:8443/a/b", "http://localhost:3000/verify"])("accepts the confirmation page %s", async (page) => {

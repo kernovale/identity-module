@@ -3,8 +3,8 @@ import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeE
 import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import {
-  createIdentity, EmailClaimConflictError, type AccountState, type DefaultRole, type IdentityConfigurationInput, type IdentityPorts, type LimitDecision,
-  type MailContent, type OperationalEvent, type SealedMessage, type SecurityEvent, type StartupCheck, type Transaction, type VerificationProof,
+  createIdentity, EmailClaimConflictError, type AccountState, type DefaultRole, type IdentityConfigurationInput, type IdentityPorts,
+  type MailContent, type OperationalEvent, type SealedMessage, type SecurityEvent, type SlidingDecision, type StartupCheck, type Transaction, type VerificationProof,
 } from "../src/index.js";
 
 export const WORDS = ["Kernovale"];
@@ -45,7 +45,7 @@ export class World {
   hashing: () => void = () => undefined;
   sealing: () => void = () => undefined;
   #last: Promise<void> = Promise.resolve();
-  #entries = new Map<string, Date[]>();
+  #entries = new Map<string, { readonly at: Date; readonly entry: string }[]>();
   #contents = new WeakMap<SealedMessage, MailContent>();
 
   advance(seconds: number): void { this.now = new Date(this.now.getTime() + seconds * 1000); }
@@ -143,21 +143,23 @@ export class World {
     };
   }
 
-  #take(scope: string, identifier: Uint8Array, limit: number, windowSeconds: number, intervalSeconds: number): Promise<LimitDecision> {
+  #take(scope: string, identifier: Uint8Array, limit: number, windowSeconds: number, intervalSeconds: number): Promise<SlidingDecision> {
     const key = `${scope}:${Buffer.from(identifier).toString("hex")}`;
-    const recent = (this.#entries.get(key) ?? []).filter((at) => at.getTime() > this.now.getTime() - windowSeconds * 1000);
-    const last = recent.at(-1);
+    const recent = (this.#entries.get(key) ?? []).filter(({ at }) => at.getTime() > this.now.getTime() - windowSeconds * 1000);
+    const last = recent.at(-1)?.at;
+    const entry = randomUUID();
     const allowed = recent.length < limit && (!last || this.now.getTime() - last.getTime() >= intervalSeconds * 1000);
-    this.#entries.set(key, allowed ? [...recent, this.now] : recent);
+    this.#entries.set(key, allowed ? [...recent, { at: this.now, entry }] : recent);
     this.limitCalls.push({ scope, allowed });
-    return Promise.resolve({ allowed, now: this.now, retryAfterSeconds: allowed ? 0 : 30 });
+    return Promise.resolve({ allowed, now: this.now, retryAfterSeconds: allowed ? 0 : 30, entry: allowed ? entry : "" });
   }
 
   readonly ports: IdentityPorts = {
     runtime: { uuid: () => randomUUID(), sha256: (text) => createHash("sha256").update(text).digest("hex") },
     addresses: {
       domainToAscii: (domain) => domainToASCII(domain) || undefined,
-      clientNetwork: (ip) => (isIP(ip) ? ip : undefined),
+      // Good enough for the full IPv6 addresses used here.
+      clientNetwork: (ip) => (isIP(ip) === 6 ? ip.split(":").slice(0, 4).join(":") : isIP(ip) === 4 ? ip : undefined),
     },
     hasher: {
       hash: (password) => { this.hashing(); this.hashed.push(password); return Promise.resolve(`${randomUUID()}|${password}`); },
@@ -204,11 +206,9 @@ export class World {
     rateLimits: {
       takeFixed: (scope, id, { limit, windowSeconds }) => this.#take(scope, id, limit, windowSeconds, 0),
       takeSliding: (scope, id, { limit, windowSeconds, intervalSeconds }) => this.#take(scope, id, limit, windowSeconds, intervalSeconds),
-      giveBackSliding: (scope, id, at) => {
+      giveBackSliding: (scope, id, entry) => {
         const key = `${scope}:${Buffer.from(id).toString("hex")}`;
-        const entries = this.#entries.get(key) ?? [];
-        const index = entries.findIndex((entry) => entry.getTime() === at.getTime());
-        this.#entries.set(key, entries.filter((_, i) => i !== index));
+        this.#entries.set(key, (this.#entries.get(key) ?? []).filter((e) => e.entry !== entry));
         return Promise.resolve();
       },
     },

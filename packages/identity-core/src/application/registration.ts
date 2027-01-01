@@ -17,7 +17,8 @@ export interface RegisterCommand { readonly email: string; readonly password: st
 export interface ResendCommand { readonly email: string }
 /** A proof alone never activates an account: the caller also needs the original password or sets a new one. */
 export type ConfirmEmailCommand =
-  ({ readonly proofToken: string } | { readonly email: string; readonly code: string })
+  ({ readonly proofToken: string; readonly email?: undefined; readonly code?: undefined }
+    | { readonly email: string; readonly code: string; readonly proofToken?: undefined })
   & ({ readonly action: "CONFIRM_EXISTING_CREDENTIAL"; readonly password: string } | { readonly action: "RESTART_REGISTRATION"; readonly newPassword: string });
 
 const NOTICE_LIFETIME_SECONDS = 86_400;
@@ -50,9 +51,10 @@ export class RegistrationService {
     }
     const perIp = await this.#perIp("REGISTER_IP", context, this.#config.limits.registrationsPerIpPer15Minutes, QUARTER_HOUR);
     if (!perIp.allowed) return limited(perIp);
-    const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
-    // Also when nothing will be stored: a faster answer would show that the address was used a moment ago.
+    // Before the email limit: a full queue must not cost an email. And always, because a faster answer
+    // would show that the address was used a moment ago.
     const passwordHash = await this.#ports.hasher.hash(password.value);
+    const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
 
     for (let round = 1; ; round++) {
       try {
@@ -111,7 +113,14 @@ export class RegistrationService {
     if (codeBudget && !codeBudget.decision.allowed) return fail({ code: "INVALID_CHALLENGE" });
 
     const restart = command.action === "RESTART_REGISTRATION";
-    const reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context));
+    let reservation: Reservation;
+    try {
+      reservation = await this.#ports.unitOfWork.run((tx) => this.#reserve(tx, proof.value, restart ? password.value : undefined, context));
+    } catch (error) {
+      // After an unknown outcome the code may have been judged, so that try stays counted.
+      if (!(error instanceof IdentityUnavailableError && error.reason === "OUTCOME_UNKNOWN")) await Promise.allSettled([codeBudget?.giveBack()]);
+      throw error;
+    }
     if (reservation.kind === "INVALID") return fail({ code: "INVALID_CHALLENGE" });
     if (reservation.kind === "PREDICTABLE") {
       await codeBudget?.giveBack();
@@ -122,16 +131,17 @@ export class RegistrationService {
     try {
       // Argon2id runs outside any transaction, so the next one checks everything again.
       const newHash = restart ? await this.#ports.hasher.hash(password.value) : undefined;
-      if (!restart && !(await this.#ports.hasher.verify(reserved.passwordHash, password.value))) {
-        await this.#ports.unitOfWork.run((tx) => this.#failure(tx, reserved.accountId, "WRONG_PASSWORD", context));
-        return fail({ code: "AUTHENTICATION_FAILED" });
+      if (restart || await this.#ports.hasher.verify(reserved.passwordHash, password.value)) {
+        const activated = await this.#ports.unitOfWork.run((tx) => this.#activate(tx, reserved, newHash, context));
+        return activated ? ok(undefined) : fail({ code: "INVALID_CHALLENGE" });
       }
-      const activated = await this.#ports.unitOfWork.run((tx) => this.#activate(tx, reserved, newHash, context));
-      return activated ? ok(undefined) : fail({ code: "INVALID_CHALLENGE" });
     } catch (error) {
       await this.#giveBack(reserved.proofId, codeBudget);
       throw error;
     }
+    // Outside the block above: a password known to be wrong is never given back.
+    await this.#ports.unitOfWork.run((tx) => this.#failure(tx, reserved.accountId, "WRONG_PASSWORD", context));
+    return fail({ code: "AUTHENTICATION_FAILED" });
   }
 
   // --- Input ---------------------------------------------------------------
@@ -151,9 +161,8 @@ export class RegistrationService {
   }
 
   #readProof(command: ConfirmEmailCommand): Result<{ kind: "LINK"; digest: Uint8Array | undefined } | { kind: "CODE"; email: EmailAddress; code: string }, ValidationIssue> {
-    const kind = "proofToken" in command ? "LINK" : "CODE";
-    if ((kind === "LINK") !== (this.#config.verification.mode === "LINK")) return fail({ field: "proof", reason: "WRONG_MODE" });
-    if ("proofToken" in command) return ok({ kind: "LINK", digest: this.#ports.proofs.linkDigest(command.proofToken) });
+    if ((command.proofToken !== undefined) !== (this.#config.verification.mode === "LINK")) return fail({ field: "proof", reason: "WRONG_MODE" });
+    if (command.proofToken !== undefined) return ok({ kind: "LINK", digest: this.#ports.proofs.linkDigest(command.proofToken) });
     const email = parseEmailAddress(command.email, this.#ports.addresses);
     if (!email) return fail({ field: "email", reason: "MALFORMED" });
     return /^[0-9]{6}$/.test(command.code) ? ok({ kind: "CODE", email, code: command.code }) : fail({ field: "proof", reason: "MALFORMED" });
@@ -179,7 +188,7 @@ export class RegistrationService {
     const identifier = this.#ports.pseudonyms.digest(scope, normalizedEmail);
     const decision = await this.#ports.rateLimits.takeSliding(scope, identifier,
       { limit: this.#config.limits.codeAttemptsPer15Minutes, windowSeconds: QUARTER_HOUR, intervalSeconds: 0 });
-    return { decision, giveBack: () => this.#ports.rateLimits.giveBackSliding(scope, identifier, decision.now) };
+    return { decision, giveBack: () => this.#ports.rateLimits.giveBackSliding(scope, identifier, decision.entry) };
   }
 
   /** The failure was ours, so it costs no attempt. If this fails too, the user loses one attempt, never gains one. */

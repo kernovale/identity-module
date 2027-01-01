@@ -8,12 +8,13 @@ export class EmailClaimConflictError extends Error { override readonly name = "E
 export interface UnitOfWork {
   /**
    * One read committed transaction on the primary. Commits when the work returns, also when it returns a refusal,
-   * and rolls back when it throws. Throws IdentityUnavailableError when the database cannot answer.
+   * and rolls back when it throws. `work` can run again after a deadlock, so it changes nothing outside the transaction.
+   * Throws IdentityUnavailableError when the database cannot answer.
    */
   run<T>(work: (tx: Transaction) => Promise<T>): Promise<T>;
 }
 
-/** Callers lock the account before they read or change anything that belongs to it. */
+/** Callers lock the account before they read or change anything that belongs to it, except where a method says otherwise. */
 export interface Transaction {
   /** The database clock at this moment, not at the start of the transaction. */
   now(): Promise<Date>;
@@ -64,7 +65,7 @@ export interface ProofStore {
   invalidateOpen(accountId: string, now: Date): Promise<string | undefined>;
   consume(proofId: string, now: Date): Promise<void>;
   addAttempt(proofId: string): Promise<void>;
-  /** Never below zero, and never on a proof that is used or replaced. */
+  /** Called without the account lock, so it is one conditional UPDATE: never below zero, never on a proof that is used or replaced. */
   giveBackAttempt(proofId: string): Promise<void>;
 }
 
@@ -96,6 +97,7 @@ export interface SecurityEvent {
   readonly traceId: string | null;
   readonly reason?: "REGISTRATION_EXPIRED" | "WRONG_PASSWORD" | "WRONG_CODE" | "REGISTRATION_RESTARTED";
 }
+/** Only inserts, so it needs no account lock. */
 export interface EventStore { append(event: SecurityEvent): Promise<void> }
 
 export interface LimitDecision {
@@ -104,11 +106,15 @@ export interface LimitDecision {
   readonly now: Date;
   readonly retryAfterSeconds: number;
 }
+export interface SlidingDecision extends LimitDecision {
+  /** Names this one entry for giveBackSliding. Opaque, because a Date loses the microseconds of PostgreSQL. Empty when refused. */
+  readonly entry: string;
+}
 /** Each call is one statement in its own transaction, across all replicas. A refusal changes nothing. */
 export interface RateLimits {
   takeFixed(scope: string, identifier: Uint8Array, rule: { readonly limit: number; readonly windowSeconds: number }): Promise<LimitDecision>;
   /** Admits when fewer than `limit` entries lie in the window and the last one is at least `intervalSeconds` old. */
-  takeSliding(scope: string, identifier: Uint8Array, rule: { readonly limit: number; readonly windowSeconds: number; readonly intervalSeconds: number }): Promise<LimitDecision>;
-  /** Removes the one entry that takeSliding recorded at this time. */
-  giveBackSliding(scope: string, identifier: Uint8Array, takenAt: Date): Promise<void>;
+  takeSliding(scope: string, identifier: Uint8Array, rule: { readonly limit: number; readonly windowSeconds: number; readonly intervalSeconds: number }): Promise<SlidingDecision>;
+  /** Removes exactly this entry, also when another has the same time. */
+  giveBackSliding(scope: string, identifier: Uint8Array, entry: string): Promise<void>;
 }

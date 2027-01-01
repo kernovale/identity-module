@@ -7,6 +7,6 @@ export type { AccountState, AccountStatus } from "./domain/account/account.js";
 export type { EmailAddress } from "./domain/email/email-address.js";
 export { PASSWORD_RAW_MAX, type NormalizedPassword, type PasswordRejection } from "./domain/credential/password-policy.js";
 export { EmailClaimConflictError } from "./ports/persistence.js";
-export type { AccountStore, CredentialStore, DefaultRole, EventStore, LimitDecision, MessageStore, ProofStore, RateLimits, RoleStore, SecurityEvent, Transaction, UnitOfWork, VerificationProof } from "./ports/persistence.js";
+export type { AccountStore, CredentialStore, DefaultRole, EventStore, LimitDecision, MessageStore, ProofStore, RateLimits, RoleStore, SecurityEvent, SlidingDecision, Transaction, UnitOfWork, VerificationProof } from "./ports/persistence.js";
 export type { IdentityPorts, OperationalEvent, PortFactory, RuntimeTools, StartupCheck } from "./ports/runtime.js";
 export type { AddressStandards, IssuedProof, MailContent, MessageSealer, PasswordBlocklist, PasswordHasher, Pseudonyms, SealedMessage, StoredDigest, VerificationMode, VerificationProofs } from "./ports/security.js";
