@@ -47,8 +47,8 @@ export function classify(error: unknown): Failure {
     if (code === "P2034" || kind === "TransactionWriteConflict" || ["40P01", "40001", "55P03"].includes(state ?? "")) return "RETRY";
     if (code !== undefined && UNAVAILABLE_CODES.has(code)) return "UNAVAILABLE";
     if (kind !== undefined && UNAVAILABLE_KINDS.has(kind)) return "UNAVAILABLE";
-    // Connection, credentials, resources, operator or timeout; no database; read-only server; ended while idle in a transaction.
-    return state !== undefined && (/^(08|28|53|57)/.test(state) || ["3D000", "25006", "25P03", "25P04"].includes(state)) ? "UNAVAILABLE" : "DATABASE";
+    // Connection, credentials, resources, operator or timeout; no database; database closed for maintenance; read-only server; ended while idle in a transaction.
+    return state !== undefined && (/^(08|28|53|57)/.test(state) || ["3D000", "55000", "25006", "25P03", "25P04"].includes(state)) ? "UNAVAILABLE" : "DATABASE";
   }
   if (error instanceof Prisma.PrismaClientUnknownRequestError || error instanceof Prisma.PrismaClientRustPanicError || error instanceof Prisma.PrismaClientValidationError) return "DATABASE";
   if (error instanceof Error && (PLAIN_CONNECTION_ERROR.test(error.message) || SOCKET_CODES.has(codeOf(error) ?? ""))) return "UNAVAILABLE";

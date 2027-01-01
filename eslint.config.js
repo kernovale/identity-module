@@ -43,6 +43,11 @@ export default defineConfig(
     },
   },
   {
+    // NestJS modules are classes without content, and its options are classes that everyone writes as plain objects.
+    files: ["packages/identity-nestjs/**/*.ts", "examples/nestjs-api/src/**/*.ts"],
+    rules: { "@typescript-eslint/no-extraneous-class": "off", "@typescript-eslint/no-unsafe-class-instance-assignment": "off" },
+  },
+  {
     files: ["packages/identity-prisma/src/**/*.{ts,mts,cts}"],
     ignores: ["packages/identity-prisma/src/transaction.ts"],
     rules: { "no-restricted-syntax": ["error", ...rawSql, ...selectors,

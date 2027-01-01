@@ -93,7 +93,11 @@ async function rootChain() {
   await check("root: frozen install", root, "pnpm install --frozen-lockfile");
   await check("root: typecheck from clean checkout", root, "pnpm typecheck");
   await check("root: build", root, "pnpm build");
-  await check("root: run example", root, "node examples/nestjs-api/dist/index.js");
+  // Loads all four packages and NestJS, then refuses to start without settings (M2.5).
+  await check("root: run example", root, "node examples/nestjs-api/dist/api.js", ({ code, output }) => {
+    assert.equal(code, 1);
+    assert.match(output, /invalid identity configuration: IDENTITY_TRUSTED_PROXIES MISSING/);
+  });
   return pack(root, "root");
 }
 

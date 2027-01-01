@@ -1,0 +1,56 @@
+// The packages never read the environment. This file is the only place that does.
+import { Buffer } from "node:buffer";
+import process from "node:process";
+import { IdentityConfigurationError, type IdentityConfigurationInput } from "@kernovale/identity-core";
+import type { KeyDefinition, SmtpOptions } from "@kernovale/identity-node";
+
+const optional = (name: string): string | undefined => process.env[name] || undefined;
+export function required(name: string): string {
+  const value = optional(name);
+  if (value === undefined) throw new IdentityConfigurationError([{ path: name, reason: "MISSING" }]);
+  return value;
+}
+const list = (text: string) => text.split(",").map((item) => item.trim());
+
+/** The same for API and worker. Their fingerprints show a difference. */
+export function identitySettings(): IdentityConfigurationInput {
+  const confirmationPage = optional("IDENTITY_CONFIRMATION_PAGE");
+  const proxies = required("IDENTITY_TRUSTED_PROXIES");
+  return {
+    // createIdentity checks every value, so a wrong mode stops the start.
+    verification: { mode: (optional("IDENTITY_VERIFICATION_MODE") ?? "LINK") as "LINK" | "OTP", ...(confirmationPage && { confirmationPage }) },
+    productWords: list(required("IDENTITY_PRODUCT_WORDS")),
+    trustedProxies: proxies === "none" ? "none" : list(proxies),
+  };
+}
+
+/** Lines from `pnpm keys`. Several keys in one list allow a rotation. */
+export function keys(name: string): readonly KeyDefinition[] {
+  const text = required(name);
+  try {
+    return (JSON.parse(text) as (Omit<KeyDefinition, "key"> & { key: string })[]).map((item) => ({ ...item, key: Buffer.from(item.key, "base64") }));
+  } catch {
+    // Without the cause: its message repeats the text, which holds a key.
+    throw new IdentityConfigurationError([{ path: name, reason: "INVALID" }]);
+  }
+}
+
+export function smtpSettings(): SmtpOptions {
+  const [user, password] = [optional("SMTP_USER"), optional("SMTP_PASSWORD")];
+  return {
+    host: required("SMTP_HOST"),
+    port: Number(required("SMTP_PORT")),
+    security: required("SMTP_SECURITY") as SmtpOptions["security"],
+    ...(user && password && { credentials: { user, password } }),
+    sender: { name: required("MAIL_FROM_NAME"), address: required("MAIL_FROM_ADDRESS") },
+  };
+}
+
+/** One line of JSON. The events of the packages hold no addresses, passwords or proofs. */
+export const log = (event: object): void => { console.log(JSON.stringify({ time: new Date().toISOString(), ...event })); };
+
+/** Configuration problems name only the setting. Other messages could repeat a value, so only their name is printed. */
+export function refuseStart(error: unknown): void {
+  console.error(error instanceof IdentityConfigurationError ? error.message : `start failed: ${error instanceof Error ? error.name : "unknown"}`);
+  process.exitCode = 1;
+}

@@ -1,5 +1,5 @@
 # M2 Plan: Registration and Activation
-**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)). M2.3 is complete and reviewed (`449584a`): two P1, two P2 and ten P3, all corrected except one P3 without effect (a clock fault that no test notices). The maintainer accepted its two additions, see the gates "Default role" and "Startup check of the database role". M2.4 is complete and reviewed (`85b39a0`): no P0 or P1, one P2 and nine P3, all corrected except two missing tests of low impact. One choice waits for the maintainer, see [Choices made in M2.4](#choices-made-in-m24). No real mail provider was tested. CI has not run on any M2 commit yet, and the TLS checks of the Prisma engine were tested on macOS only.
+**Status:** M2.0 and M2.1 done. The maintainer accepted checkpoints [A](M2-CHECKPOINT-A.md) and B ([SP-008](../technical-spikes/SP-008.md)) on 2027-01-01. M2.2 is complete and reviewed (`6cfbe17`): four P2 and one later P2, all corrected or, for rate limit events, assigned to M3. The maintainer decided the one open question ([A7, number 6](M2-CHECKPOINT-A.md#a7-behaviour-to-settle)). M2.3 is complete and reviewed (`449584a`): two P1, two P2 and ten P3, all corrected except one P3 without effect (a clock fault that no test notices). The maintainer accepted its two additions, see the gates "Default role" and "Startup check of the database role". M2.4 is complete and reviewed (`85b39a0`): no P0 or P1, one P2 and nine P3, all corrected except two missing tests of low impact. One choice waits for the maintainer, see [Choices made in M2.4](#choices-made-in-m24). No real mail provider was tested. M2.5 is implemented and waits for its review. CI has not run on any M2 commit yet, and the TLS checks of the Prisma engine were tested on macOS only.
 
 Scope, non-goals and exit criteria follow the [roadmap](../ROADMAP.md). M2 creates no session and logs nobody in. SP-006, SP-007 and ES256 are not part of it.
 
@@ -44,7 +44,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Key provider port | Defined in 2.2 (`VerificationProofs`, `Pseudonyms`, `MessageSealer`) | Port review in 2.2, failure tests in 2.4 (done) |
 | Data classification | Decided (A8) | Leak search in 2.6 |
 | Read committed for every write | Done in 2.3 | Repeatable read tests, lint rule |
-| Password length | Core tests and OpenAPI raw limit done | HTTP test in 2.5 |
+| Password length | Done: Core tests, OpenAPI raw limit, HTTP tests | 2.5 |
 | Node.js minimum 24.7.0 | Done: root and packages. The Node.js 24 documentation now lists `crypto.argon2` without a warning in a module of stability 2 (stable), checked 2027-01-01 | 2.4 |
 | Blocklist file | Done: 122,276 entries, pinned by hash. Email addresses in the source are left out | Tests in 2.4 |
 | Prisma engine binary | Pinned by hash in 2.3, a changed one is refused | Installation guide in 2.6 |
@@ -62,7 +62,7 @@ From the [M1 report](../technical-spikes/M1-REPORT.md#work-that-follows-from-the
 | Lint rule against partial unique indexes as Prisma selectors | SP-002, finding 7 | 2.3 |
 | Mail header injection tests | ASVS V1.3.11 | 2.4 |
 | `security_events` keeps its account columns nullable, for the rate limit events of M3 | Core review | 2.3 |
-| Startup check of `trustedProxies`: valid addresses or networks, no network that covers everyone | A3, core review | 2.5 |
+| Startup check of `trustedProxies`: valid addresses or networks, no network that covers everyone | A3, core review | 2.5 (done) |
 | Real races that the in-memory tests of Core cannot show: clock read after the lock, lookup with and without lock, two registrations of an expired address | Core review | 2.3 |
 | Timing of a wrong code, of a resend, and of a registration with the email limit open and used up, for known and unknown addresses | Core review | 2.6 |
 | Every outage maps to `IdentityUnavailableError`, because Core refunds attempts only for it | Core review | 2.3, 2.4 |
@@ -85,6 +85,19 @@ One of them changes an accepted rule and **needs the maintainer's confirmation**
 | The confirmation page may have at most 1,400 bytes | Every encrypted message has one size, 2,048 bytes |
 | Default mail texts are English, and a Host can replace them | No requirement names texts or languages |
 | `nodemailer` brings its own types, so `@types/nodemailer` is not used | Version 8.0.2 describes an older major version |
+
+### Choices made in M2.5
+| Choice | Reason |
+|---|---|
+| The Host calls `useIdentityHttp(app)`. The start fails without it | NestJS installs its body parser before any module runs. Its errors would repeat parts of the body, and its limit is 100 KiB |
+| The body limit is 16 KiB | The longest valid request needs about 14 KiB |
+| Validation errors list `field` and `reason` | The error catalog proposed it. Both have fixed values, so nothing of the input is repeated |
+| The client address comes from `X-Forwarded-For` and `trustedProxies`, not from Express | One setting, checked at startup |
+| Proxy networks larger than /8 (IPv4) or /7 (IPv6) are refused | Two halves of the internet would pass a check for "everyone" only |
+| Every request gets its own trace ID. One from the client is ignored | A client could reuse an ID to confuse an investigation |
+| Unknown paths and methods answer 404, not 405 | The error catalog has no 405 |
+| `ajv` 8.21.0 and `yaml` 2.9.1 as development dependencies of the repository | The contract tests compare real answers with the OpenAPI file. No package ships them |
+| A database that takes no connections (SQLSTATE 55000) is an outage | Found by the HTTP tests: it gave 500 instead of 503 |
 
 ## Risks
 | Risk | Response |

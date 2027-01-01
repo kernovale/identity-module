@@ -2,9 +2,10 @@ openapi: 3.1.2
 info:
   title: Kernovale Identity Module V1 API
   version: 1.0.0-design.1
-  description: Design baseline route catalog and candidate wire DTO/headers. Not implemented
-    or frozen. Server policies select transport; see specs/contracts/http-api-contract.md.
-    Shape/variant review required M0/M1.
+  description: Implemented are register, email-verification/resend and email-verification/confirm.
+    Any other path or method under the server URL answers 404 RESOURCE_NOT_FOUND. Everything
+    else here is a design baseline, not implemented or frozen. Server policies select
+    transport; see specs/contracts/http-api-contract.md.
 servers:
 - url: /api/v1/identity
   description: Reference mount path; Host configurable
@@ -2245,6 +2246,22 @@ components:
           type: string
         traceId:
           type: string
+        errors:
+          type: array
+          description: Only with VALIDATION_FAILED. Never repeats a value or a name that the client made up.
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                enum: [body, email, password, newPassword, proofToken, code, verificationAction]
+              reason:
+                type: string
+                enum: [REQUIRED, UNKNOWN_FIELD, MALFORMED, WRONG_MODE, TOO_SHORT, TOO_LONG, TOO_PREDICTABLE, BLOCKLISTED]
+            additionalProperties: false
+            required:
+            - field
+            - reason
       additionalProperties: true
       required:
       - type

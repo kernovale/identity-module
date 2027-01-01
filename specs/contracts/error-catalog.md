@@ -3,7 +3,7 @@ RFC 9457 application/problem+json. Example:
 ```json
 {"type":"urn:kernovale:identity:error:permission-denied","title":"Permission denied","status":403,"code":"PERMISSION_DENIED","traceId":"7df8b8e25c1149e0"}
 ```
-Stable codes for machine behavior; title/message human-readable, not parsed for logic. No stack/SQL, raw credentials, sensitive existence clues or internal enum details. Public disclosure depends on proof level. Proposed validation field-error extension must omit input values. HTTP 401 bearer challenge uses WWW-Authenticate; 429 coarse rate limit may provide Retry-After; 503 transient infra not invalid credentials.
+Stable codes for machine behavior; title/message human-readable, not parsed for logic. No stack/SQL, raw credentials, sensitive existence clues or internal enum details. Public disclosure depends on proof level. `VALIDATION_FAILED` may carry `errors`, a list of `field` and `reason` with fixed values from the OpenAPI file; it never repeats input, and an unknown field is reported as `body` without its name. HTTP 401 bearer challenge uses WWW-Authenticate; 429 coarse rate limit may provide Retry-After; 503 transient infra not invalid credentials.
 
 | Code | HTTP | Client / disclosure |
 |---|---:|---|

@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { connect } from "../src/client.js";
 import { classify } from "../src/errors.js";
 import { createPersistence, IdentityDatabaseError } from "../src/index.js";
+import { admin } from "./server.js";
 import { clear, createApi, createDatabase, EMAIL, HASH, KEY, type TestDatabase } from "./support.js";
 
 let db: TestDatabase;
@@ -30,6 +31,15 @@ describe("the database is unavailable", () => {
     expect((error as Error).cause).toBeInstanceOf(IdentityDatabaseError);
     const password = new URL(url).password;
     expect(inspect(error, { depth: 10 })).not.toContain(password);
+  });
+
+  it("when the database takes no connections, as during maintenance", async () => {
+    await admin(`ALTER DATABASE ${db.name} ALLOW_CONNECTIONS false`);
+    try {
+      await expect(readNow(db.url("runtime"))).rejects.toMatchObject(reason("DATABASE_UNAVAILABLE"));
+    } finally {
+      await admin(`ALTER DATABASE ${db.name} ALLOW_CONNECTIONS true`);
+    }
   });
 
   it("when the connection dies while it waits for a lock, and nothing is stored", async () => {
