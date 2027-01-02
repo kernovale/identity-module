@@ -1,4 +1,4 @@
-import { constants, createHmac, createPublicKey, createSign, createVerify, generateKeyPairSync, randomUUID, sign as signRaw, type KeyObject } from "node:crypto";
+import { constants, createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign as signRaw, verify as verifyRaw, type KeyObject } from "node:crypto";
 import { compactVerify, importJWK, jwtVerify } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
 import { AccessTokens, createSigningKeyring, signingKeyFromPem, TOKEN_TYPE, type SigningKey } from "../src/access-token.ts";
@@ -8,30 +8,32 @@ const NOW = new Date("2027-01-01T00:00:00Z");
 const sec = Math.floor(+NOW / 1000);
 const at = (s: number) => new Date(+NOW + s * 1000);
 const POLICY = { issuer: "https://a.example.test", audience: "product-a", lifetimeSeconds: 300, clockToleranceSeconds: 5 };
-const rsa = (bits = 2048): SigningKey => generateKeyPairSync("rsa", { modulusLength: bits });
+const ec = (namedCurve = "P-256"): SigningKey => generateKeyPairSync("ec", { namedCurve });
+const rsa = (): SigningKey => generateKeyPairSync("rsa", { modulusLength: 2048 });
 const key = (id: string, k: SigningKey, extra: Partial<VersionedKey<SigningKey>> = {}): VersionedKey<SigningKey> => ({ id, state: "ACTIVE", key: k, ...extra });
 const b64 = (v: unknown) => Buffer.from(typeof v === "string" ? v : JSON.stringify(v)).toString("base64url");
 
 let k1: SigningKey; let k2: SigningKey; let foreign: SigningKey;
 let tokens: AccessTokens;
 beforeAll(() => {
-  [k1, k2, foreign] = [rsa(), rsa(), rsa()];
+  [k1, k2, foreign] = [ec(), ec(), ec()];
   tokens = new AccessTokens(createSigningKeyring([key("k1", k1)]), POLICY);
 });
 
-const goodHeader = { alg: "RS256", typ: TOKEN_TYPE, kid: "k1" };
+const goodHeader = { alg: "ES256", typ: TOKEN_TYPE, kid: "k1" };
 const goodClaims = () => ({ sub: randomUUID(), sid: randomUUID(), jti: randomUUID(), iss: POLICY.issuer, aud: POLICY.audience, iat: sec, exp: sec + 300 });
-/** A correctly signed token for another algorithm, so only the allowlist can reject it. */
-function forgeAs(alg: "PS256" | "RS384" | "RS512"): string {
-  const input = `${b64({ ...goodHeader, alg })}.${b64(goodClaims())}`;
-  const bits = alg.slice(2);
-  const padding = alg === "PS256" ? { padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 } : {};
-  return `${input}.${signRaw(`sha${bits}`, Buffer.from(input), { key: k1.privateKey!, ...padding }).toString("base64url")}`;
-}
+/** JWS uses the raw form r || s. DER, the default of node:crypto, must be refused. */
+const RAW = { dsaEncoding: "ieee-p1363" } as const;
 /** Signs arbitrary content with node:crypto, independent of the library under test. */
-function forge(header: object, claims: object, signer: KeyObject = k1.privateKey!, hash = "RSA-SHA256"): string {
+function forge(header: object, claims: object, signer: KeyObject = k1.privateKey!, encoding: "ieee-p1363" | "der" = "ieee-p1363"): string {
   const input = `${b64(header)}.${b64(claims)}`;
-  return `${input}.${createSign(hash).update(input).sign(signer).toString("base64url")}`;
+  return `${input}.${signRaw("sha256", Buffer.from(input), { key: signer, dsaEncoding: encoding }).toString("base64url")}`;
+}
+/** A ring that holds a key the real startup check refuses. It shows that the algorithm list alone also stops the token. */
+function ringWith(publicKey: KeyObject) {
+  const ring = createSigningKeyring([key("k1", k1)]);
+  ring.find = () => ({ publicKey });
+  return new AccessTokens(ring, POLICY);
 }
 const outcome = async (token: string, now = NOW) => {
   const result = await tokens.verify(token, now);
@@ -39,11 +41,12 @@ const outcome = async (token: string, now = NOW) => {
 };
 
 describe("known vector", () => {
-  it("verifies the RS256 example in RFC 7515, appendix A.2", async () => {
-    const jwk = { kty: "RSA", e: "AQAB", n: "ofgWCuLjybRlzo0tZWJjNiuSfb4p4fAkd_wWJcyQoTbji9k0l8W26mPddxHmfHQp-Vaw-4qPCJrcS2mJPMEzP1Pt0Bm4d4QlL-yRT-SFd2lZS-pCgNMsD1W_YpRPEwOWvG6b32690r2jZ47soMZo9wGzjb_7OMg0LOL-bSf63kpaSHSXndS5z5rexMdbBYUsLA9e-KXBdQOS-UTo7WTBEMa2R2CapHg665xsmtdVMTBQY4uDZlxvb3qCo5ZwKh9kG4LT6_I5IhlJH7aGhyxXFvUK-DWNmoudF8NAco9_h9iaGNj8q2ethFkMLs91kzk2PAcDTW9gb54h4FRWyuXpoQ" };
-    const jws = "eyJhbGciOiJSUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.cC4hiUPoj9Eetdgtv3hF80EGrhuB__dzERat0XF9g2VtQgr9PJbu3XOiZj5RZmh7AAuHIm4Bh-0Qc_lF5YKt_O8W2Fp5jujGbds9uJdbF9CUAr7t1dnZcAcQjbKBYNX4BAynRFdiuB--f_nZLgrnbyTyWzO75vRK5h6xBArLIARNPvkSjtQBMHlb1L07Qe7K0GarZRmB_eSN9383LcOLn6_dO--xi12jzDwusC-eOkHWEsqtFZESc6BfI7noOPqvhJ1phCnvWh6IeYI2w9QOYEUipUTI8np6LbgGY9Fs98rqVt5AXLIhWkWywlVmtVrBp0igcN_IoypGlUPQGe77Rw";
-    const { protectedHeader } = await compactVerify(jws, await importJWK(jwk, "RS256"), { algorithms: ["RS256"] });
-    expect(protectedHeader).toEqual({ alg: "RS256" });
+  it("verifies the ES256 example in RFC 7515, appendix A.3, and refuses it after any change", async () => {
+    const jwk = { kty: "EC", crv: "P-256", x: "f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU", y: "x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0" };
+    const jws = "eyJhbGciOiJFUzI1NiJ9.eyJpc3MiOiJqb2UiLA0KICJleHAiOjEzMDA4MTkzODAsDQogImh0dHA6Ly9leGFtcGxlLmNvbS9pc19yb290Ijp0cnVlfQ.DtEhU3ljbEg8L38VWAfUAqOyKAM6-Xx-F4GawxaepmXFCgfTjDxw5djxLa8ISlSApmWQxfKTUJqPP3-Kg6NU1Q";
+    const verify = async (text: string) => compactVerify(text, await importJWK(jwk, "ES256"), { algorithms: ["ES256"] });
+    expect((await verify(jws)).protectedHeader).toEqual({ alg: "ES256" });
+    await expect(verify(jws.replace(".DtEh", ".DtEi"))).rejects.toThrow();
   });
 });
 
@@ -54,7 +57,7 @@ describe("signing", () => {
     const [h, p, s] = token.split(".") as [string, string, string];
     expect(JSON.parse(Buffer.from(h, "base64url").toString())).toEqual(goodHeader);
     expect(JSON.parse(Buffer.from(p, "base64url").toString())).toEqual({ sub: account, sid: session, iss: POLICY.issuer, aud: POLICY.audience, iat: sec, exp: sec + 300, jti: expect.any(String) });
-    expect(createVerify("RSA-SHA256").update(`${h}.${p}`).verify(k1.publicKey, Buffer.from(s, "base64url"))).toBe(true);
+    expect(verifyRaw("sha256", Buffer.from(`${h}.${p}`), { key: k1.publicKey, ...RAW }, Buffer.from(s, "base64url"))).toBe(true);
     expect(await tokens.verify(token, NOW)).toMatchObject({ ok: true, claims: { accountId: account, sessionId: session } });
   });
   it("never outlives the absolute session deadline", async () => {
@@ -70,18 +73,35 @@ describe("rejection", () => {
   });
 
   it.each<[string, object]>([
-    ["typ JWT", { ...goodHeader, typ: "JWT" }], ["typ at+jwt", { ...goodHeader, typ: "at+jwt" }], ["no typ", { alg: "RS256", kid: "k1" }],
-    ["no kid", { alg: "RS256", typ: TOKEN_TYPE }], ["unknown kid", { ...goodHeader, kid: "k9" }], ["numeric kid", { ...goodHeader, kid: 1 }],
+    ["typ JWT", { ...goodHeader, typ: "JWT" }], ["typ at+jwt", { ...goodHeader, typ: "at+jwt" }], ["no typ", { alg: "ES256", kid: "k1" }],
+    ["no kid", { alg: "ES256", typ: TOKEN_TYPE }], ["unknown kid", { ...goodHeader, kid: "k9" }], ["numeric kid", { ...goodHeader, kid: 1 }],
     ["prototype kid", { ...goodHeader, kid: "__proto__" }], ["crit", { ...goodHeader, crit: ["x"], x: 1 }],
     ["jku", { ...goodHeader, jku: "https://evil.example.test/jwks" }],
   ])("header: %s", async (_name, header) => {
     expect(await outcome(forge(header, goodClaims()))).toBe("INVALID");
   });
 
-  it.each(["PS256", "RS384", "RS512"] as const)("alg %s, correctly signed with our key", async (alg) => {
-    const token = forgeAs(alg);
-    await expect(jwtVerify(token, k1.publicKey, { algorithms: [alg], currentDate: NOW })).resolves.toBeDefined();
+  it.each(["RS256", "PS256", "ES384", "ES512", "EdDSA"])("alg %s, correctly signed with a key of that type", async (alg) => {
+    const pair: SigningKey = alg === "EdDSA" ? generateKeyPairSync("ed25519") : alg.startsWith("ES") ? ec(alg === "ES384" ? "P-384" : "P-521") : rsa();
+    const input = `${b64({ ...goodHeader, alg })}.${b64(goodClaims())}`;
+    const padding = alg === "PS256" ? { padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32 } : {};
+    const signature = signRaw(alg === "EdDSA" ? null : `sha${alg.slice(2)}`, Buffer.from(input), { key: pair.privateKey!, ...RAW, ...padding });
+    const token = `${input}.${signature.toString("base64url")}`;
+    await expect(jwtVerify(token, pair.publicKey, { algorithms: [alg], currentDate: NOW })).resolves.toBeDefined();
     expect(await outcome(token)).toBe("INVALID");
+    expect(await ringWith(pair.publicKey).verify(token, NOW)).toEqual({ ok: false, error: "INVALID" });
+  });
+
+  it("our own algorithm name on another curve", async () => {
+    const p384 = ec("P-384");
+    // Infrastructure would answer 503 here, because only a broken key ring can hold such a key. Never OK.
+    await expect(ringWith(p384.publicKey).verify(forge(goodHeader, goodClaims(), p384.privateKey), NOW).then((r) => r.ok, () => false)).resolves.toBe(false);
+  });
+
+  it("ECDSA signatures in DER form, of zeros, and of the wrong length", async () => {
+    expect(await outcome(forge(goodHeader, goodClaims(), k1.privateKey!, "der"))).toBe("INVALID");
+    const input = `${b64(goodHeader)}.${b64(goodClaims())}`;
+    for (const size of [0, 63, 64, 65, 128]) expect(await outcome(`${input}.${Buffer.alloc(size).toString("base64url")}`)).toBe("INVALID");
   });
 
   it("refuses an oversized token even when it is authentic", async () => {
@@ -167,16 +187,17 @@ describe("key rotation", () => {
 
   it.each<[string, () => VersionedKey<SigningKey>[]]>([
     ["no active key", () => [key("k1", k1, { state: "REVOKED" })]], ["two active keys", () => [key("k1", k1), key("k2", k2)]],
-    ["duplicate id", () => [key("k1", k1), key("k1", k2, { state: "REVOKED" })]], ["same material twice", () => [key("k1", k1), key("k2", k1, { state: "REVOKED" })]],
-    ["overlap without end", () => [key("k1", k1), key("k2", k2, { state: "VERIFICATION_ONLY" })]], ["active key without private part", () => [key("k1", publicOnly(k1))]],
-    ["unknown state", () => [key("k1", k1), key("k2", k2, { state: "RETIRED" as "REVOKED" })]],
-    ["invalid end date", () => [key("k1", k1), key("k2", k2, { state: "VERIFICATION_ONLY", usableUntil: new Date(NaN) })]],
+    ["duplicate id", () => [key("k1", k1), key("k1", publicOnly(k2), { state: "REVOKED" })]], ["same material twice", () => [key("k1", k1), key("k2", publicOnly(k1), { state: "REVOKED" })]],
+    ["overlap without end", () => [key("k1", k1), key("k2", publicOnly(k2), { state: "VERIFICATION_ONLY" })]], ["active key without private part", () => [key("k1", publicOnly(k1))]],
+    ["unknown state", () => [key("k1", k1), key("k2", publicOnly(k2), { state: "RETIRED" as "REVOKED" })]],
+    ["invalid end date", () => [key("k1", k1), key("k2", publicOnly(k2), { state: "VERIFICATION_ONLY", usableUntil: new Date(NaN) })]],
     ["end date on the active key", () => [key("k1", k1, { usableUntil: at(1) })]],
     ["mismatched pair", () => [key("k1", { privateKey: k1.privateKey!, publicKey: k2.publicKey })]],
     ["malformed key id", () => [key("k 1", k1)]],
-    ["exponent 3", () => [key("k1", generateKeyPairSync("rsa", { modulusLength: 2048, publicExponent: 3 }))]],
-    ["1024-bit RSA", () => [key("k1", rsa(1024))]], ["EC key", () => [key("k1", generateKeyPairSync("ec", { namedCurve: "P-256" }))]],
-    ["RSA-PSS key", () => [key("k1", generateKeyPairSync("rsa-pss", { modulusLength: 2048 }))]],
+    ["RSA key", () => [key("k1", rsa())]], ["curve P-384", () => [key("k1", ec("P-384"))]], ["curve secp256k1", () => [key("k1", ec("secp256k1"))]],
+    ["Ed25519 key", () => [key("k1", generateKeyPairSync("ed25519"))]],
+    ["private key on another curve", () => [key("k1", { privateKey: ec("P-384").privateKey!, publicKey: k1.publicKey })]],
+    ["private part on a retired key", () => [key("k1", k1), key("k2", k2, { state: "VERIFICATION_ONLY", usableUntil: at(1) })]],
   ])("refuses to start with %s", (_name, keys) => {
     expect(() => createSigningKeyring(keys())).toThrow(KeyConfigurationError);
   });
