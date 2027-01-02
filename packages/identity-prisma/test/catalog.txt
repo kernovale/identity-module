@@ -18,7 +18,21 @@ column accounts.display_name text
 column accounts.security_version integer not null default 1
 column accounts.status text not null
 column accounts.updated_at timestamp with time zone not null
+column authentication_lockouts.account_id uuid not null
+column authentication_lockouts.category text not null
+column authentication_lockouts.device_id uuid
+column authentication_lockouts.lock_level integer not null default 0
+column authentication_lockouts.locked_until timestamp with time zone
+column authentication_lockouts.lockout_id uuid not null
+column authentication_lockouts.recent_failures timestamp with time zone[] not null default '{}'::timestamp with time zone[]
+column authentication_lockouts.updated_at timestamp with time zone not null
 column authorization_gate.singleton boolean not null
+column familiar_devices.account_id uuid not null
+column familiar_devices.created_at timestamp with time zone not null
+column familiar_devices.device_id uuid not null
+column familiar_devices.expires_at timestamp with time zone not null
+column familiar_devices.security_version integer not null
+column familiar_devices.token_digest bytea not null
 column outbox_messages.attempt_count integer not null default 0
 column outbox_messages.claim_token uuid
 column outbox_messages.completed_at timestamp with time zone
@@ -54,6 +68,16 @@ column rate_limit_buckets.identifier_digest bytea not null
 column rate_limit_buckets.scope text not null
 column rate_limit_buckets.window_end timestamp with time zone not null
 column rate_limit_buckets.window_start timestamp with time zone not null
+column refresh_tokens.consumed_at timestamp with time zone
+column refresh_tokens.issued_at timestamp with time zone not null
+column refresh_tokens.previous_token_id uuid
+column refresh_tokens.refresh_token_id uuid not null
+column refresh_tokens.session_id uuid not null
+column refresh_tokens.token_digest bytea not null
+column rejection_counts.count bigint not null
+column rejection_counts.event_type text not null
+column rejection_counts.minute timestamp with time zone not null
+column rejection_counts.scope text not null
 column role_permissions.granted_at timestamp with time zone not null
 column role_permissions.permission_id uuid not null
 column role_permissions.role_id uuid not null
@@ -90,6 +114,18 @@ column security_events.outcome text not null
 column security_events.session_id uuid
 column security_events.subject_account_id uuid
 column security_events.trace_id text
+column sessions.absolute_expires_at timestamp with time zone not null
+column sessions.account_id uuid not null
+column sessions.created_at timestamp with time zone not null
+column sessions.device_name text
+column sessions.idle_expires_at timestamp with time zone not null
+column sessions.idle_timeout_seconds integer not null
+column sessions.last_activity_at timestamp with time zone not null
+column sessions.primary_method text not null
+column sessions.revoked_at timestamp with time zone
+column sessions.revoked_reason text
+column sessions.security_version integer not null
+column sessions.session_id uuid not null
 constraint identity.account_email_claims.account_email_claims_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
 constraint identity.account_email_claims.account_email_claims_normalized_check CHECK (((normalized_email = upper(normalized_email)) AND (normalized_email ~ '^[!-~]+$'::text) AND ((octet_length(normalized_email) >= 3) AND (octet_length(normalized_email) <= 254))))
 constraint identity.account_email_claims.account_email_claims_pkey PRIMARY KEY (normalized_email)
@@ -108,8 +144,21 @@ constraint identity.accounts.accounts_deleted_check CHECK (((status = 'DELETED':
 constraint identity.accounts.accounts_pkey PRIMARY KEY (account_id)
 constraint identity.accounts.accounts_security_version_check CHECK ((security_version > 0))
 constraint identity.accounts.accounts_status_check CHECK ((status = ANY (ARRAY['PENDING_VERIFICATION'::text, 'ACTIVE'::text, 'SUSPENDED'::text, 'DELETED'::text])))
+constraint identity.authentication_lockouts.authentication_lockouts_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.authentication_lockouts.authentication_lockouts_category_check CHECK ((category = 'PASSWORD'::text))
+constraint identity.authentication_lockouts.authentication_lockouts_counter_key UNIQUE NULLS NOT DISTINCT (account_id, category, device_id)
+constraint identity.authentication_lockouts.authentication_lockouts_device_fkey FOREIGN KEY (account_id, device_id) REFERENCES identity.familiar_devices(account_id, device_id) ON DELETE CASCADE
+constraint identity.authentication_lockouts.authentication_lockouts_failures_check CHECK (((cardinality(recent_failures) <= 4) AND (array_position(recent_failures, NULL::timestamp with time zone) IS NULL)))
+constraint identity.authentication_lockouts.authentication_lockouts_level_check CHECK ((((lock_level >= 0) AND (lock_level <= 5)) AND ((locked_until IS NULL) OR (lock_level > 0))))
+constraint identity.authentication_lockouts.authentication_lockouts_pkey PRIMARY KEY (lockout_id)
 constraint identity.authorization_gate.authorization_gate_pkey PRIMARY KEY (singleton)
 constraint identity.authorization_gate.authorization_gate_singleton_check CHECK (singleton)
+constraint identity.familiar_devices.familiar_devices_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.familiar_devices.familiar_devices_account_key UNIQUE (account_id, device_id)
+constraint identity.familiar_devices.familiar_devices_digest_check CHECK ((octet_length(token_digest) = 32))
+constraint identity.familiar_devices.familiar_devices_digest_key UNIQUE (token_digest)
+constraint identity.familiar_devices.familiar_devices_expiry_check CHECK (((security_version > 0) AND (expires_at > created_at)))
+constraint identity.familiar_devices.familiar_devices_pkey PRIMARY KEY (device_id)
 constraint identity.outbox_messages.outbox_messages_attempts_check CHECK ((attempt_count >= 0))
 constraint identity.outbox_messages.outbox_messages_completed_check CHECK (((status = ANY (ARRAY['DELIVERED'::text, 'FAILED'::text, 'EXPIRED'::text, 'CANCELLED'::text])) = (completed_at IS NOT NULL)))
 constraint identity.outbox_messages.outbox_messages_error_check CHECK ((last_error ~ '^[A-Z_]{1,40}$'::text))
@@ -121,7 +170,7 @@ CASE
 END)
 constraint identity.outbox_messages.outbox_messages_pkey PRIMARY KEY (message_id)
 constraint identity.outbox_messages.outbox_messages_status_check CHECK ((status = ANY (ARRAY['PENDING'::text, 'LEASED'::text, 'DELIVERED'::text, 'FAILED'::text, 'EXPIRED'::text, 'CANCELLED'::text])))
-constraint identity.outbox_messages.outbox_messages_type_check CHECK ((type = ANY (ARRAY['EMAIL_VERIFICATION'::text, 'ACCOUNT_EXISTS_NOTICE'::text, 'DISCARDED'::text])))
+constraint identity.outbox_messages.outbox_messages_type_check CHECK ((type = ANY (ARRAY['EMAIL_VERIFICATION'::text, 'ACCOUNT_EXISTS_NOTICE'::text, 'REFRESH_TOKEN_REUSE_NOTICE'::text, 'DISCARDED'::text])))
 constraint identity.password_credentials.password_credentials_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
 constraint identity.password_credentials.password_credentials_phc_check CHECK ((password_hash ~~ '$argon2id$%'::text))
 constraint identity.password_credentials.password_credentials_pkey PRIMARY KEY (account_id)
@@ -138,6 +187,18 @@ constraint identity.rate_limit_buckets.rate_limit_buckets_digest_check CHECK ((o
 constraint identity.rate_limit_buckets.rate_limit_buckets_pkey PRIMARY KEY (scope, identifier_digest, window_start)
 constraint identity.rate_limit_buckets.rate_limit_buckets_scope_check CHECK ((scope ~ '^[A-Z_]{1,40}$'::text))
 constraint identity.rate_limit_buckets.rate_limit_buckets_window_check CHECK (((window_end > window_start) AND (count > 0)))
+constraint identity.refresh_tokens.refresh_tokens_consumed_check CHECK ((consumed_at >= issued_at))
+constraint identity.refresh_tokens.refresh_tokens_digest_check CHECK ((octet_length(token_digest) = 32))
+constraint identity.refresh_tokens.refresh_tokens_digest_key UNIQUE (token_digest)
+constraint identity.refresh_tokens.refresh_tokens_not_self_check CHECK ((previous_token_id <> refresh_token_id))
+constraint identity.refresh_tokens.refresh_tokens_pkey PRIMARY KEY (refresh_token_id)
+constraint identity.refresh_tokens.refresh_tokens_previous_key UNIQUE (previous_token_id)
+constraint identity.refresh_tokens.refresh_tokens_same_family_fkey FOREIGN KEY (session_id, previous_token_id) REFERENCES identity.refresh_tokens(session_id, refresh_token_id)
+constraint identity.refresh_tokens.refresh_tokens_session_fkey FOREIGN KEY (session_id) REFERENCES identity.sessions(session_id) ON DELETE CASCADE
+constraint identity.refresh_tokens.refresh_tokens_session_token_key UNIQUE (session_id, refresh_token_id)
+constraint identity.rejection_counts.rejection_counts_count_check CHECK ((count > 0))
+constraint identity.rejection_counts.rejection_counts_name_check CHECK (((event_type ~ '^[A-Z_]{1,64}$'::text) AND (scope ~ '^[A-Z_]{1,40}$'::text)))
+constraint identity.rejection_counts.rejection_counts_pkey PRIMARY KEY (event_type, scope, minute)
 constraint identity.role_permissions.role_permissions_permission_fkey FOREIGN KEY (permission_id) REFERENCES identity.permissions(permission_id)
 constraint identity.role_permissions.role_permissions_pkey PRIMARY KEY (role_id, permission_id)
 constraint identity.role_permissions.role_permissions_role_fkey FOREIGN KEY (role_id) REFERENCES identity.roles(role_id)
@@ -159,9 +220,18 @@ constraint identity.security_events.security_events_metadata_check CHECK ((jsonb
 constraint identity.security_events.security_events_outcome_check CHECK ((outcome = ANY (ARRAY['SUCCESS'::text, 'FAILURE'::text])))
 constraint identity.security_events.security_events_pkey PRIMARY KEY (event_id)
 constraint identity.security_events.security_events_type_check CHECK ((event_type ~ '^[A-Z_]{1,64}$'::text))
+constraint identity.sessions.sessions_account_fkey FOREIGN KEY (account_id) REFERENCES identity.accounts(account_id) ON DELETE CASCADE
+constraint identity.sessions.sessions_deadline_check CHECK (((idle_timeout_seconds > 0) AND (created_at <= last_activity_at) AND (last_activity_at < idle_expires_at) AND (idle_expires_at <= absolute_expires_at)))
+constraint identity.sessions.sessions_device_name_check CHECK (((char_length(device_name) >= 1) AND (char_length(device_name) <= 64)))
+constraint identity.sessions.sessions_method_check CHECK ((primary_method = 'PASSWORD'::text))
+constraint identity.sessions.sessions_pkey PRIMARY KEY (session_id)
+constraint identity.sessions.sessions_reason_check CHECK ((revoked_reason = ANY (ARRAY['LOGOUT'::text, 'REPLACED'::text, 'NOT_DELIVERED'::text, 'REFRESH_REUSE'::text, 'REVOKED_BY_OWNER'::text, 'LOGOUT_ALL'::text, 'SECURITY_CHANGE'::text])))
+constraint identity.sessions.sessions_revoked_check CHECK (((revoked_at IS NULL) = (revoked_reason IS NULL)))
+constraint identity.sessions.sessions_version_check CHECK ((security_version > 0))
 index CREATE INDEX account_roles_role_idx ON identity.account_roles USING btree (role_id)
 index CREATE INDEX accounts_never_activated_idx ON identity.accounts USING btree (created_at) WHERE (activated_at IS NULL)
 index CREATE INDEX accounts_status_created_idx ON identity.accounts USING btree (status, created_at)
+index CREATE INDEX familiar_devices_expiry_idx ON identity.familiar_devices USING btree (expires_at)
 index CREATE INDEX outbox_messages_completed_idx ON identity.outbox_messages USING btree (completed_at)
 index CREATE INDEX outbox_messages_correlation_idx ON identity.outbox_messages USING btree (correlation_id) WHERE (status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))
 index CREATE INDEX outbox_messages_due_idx ON identity.outbox_messages USING btree (next_attempt_at) WHERE (status = 'PENDING'::text)
@@ -169,23 +239,38 @@ index CREATE INDEX outbox_messages_lease_idx ON identity.outbox_messages USING b
 index CREATE INDEX outbox_messages_open_expiry_idx ON identity.outbox_messages USING btree (expires_at) WHERE (status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))
 index CREATE INDEX rate_limit_attempts_expiry_idx ON identity.rate_limit_attempts USING btree (expires_at)
 index CREATE INDEX rate_limit_buckets_expiry_idx ON identity.rate_limit_buckets USING btree (window_end)
+index CREATE INDEX rejection_counts_time_idx ON identity.rejection_counts USING btree (minute)
 index CREATE INDEX role_permissions_permission_idx ON identity.role_permissions USING btree (permission_id)
 index CREATE INDEX security_action_tokens_account_idx ON identity.security_action_tokens USING btree (account_id)
 index CREATE INDEX security_action_tokens_expiry_idx ON identity.security_action_tokens USING btree (expires_at)
 index CREATE INDEX security_events_subject_idx ON identity.security_events USING btree (subject_account_id, occurred_at)
 index CREATE INDEX security_events_time_idx ON identity.security_events USING btree (occurred_at, event_id)
 index CREATE INDEX security_events_type_idx ON identity.security_events USING btree (event_type, occurred_at)
+index CREATE INDEX sessions_account_idx ON identity.sessions USING btree (account_id, created_at, session_id)
+index CREATE INDEX sessions_expiry_idx ON identity.sessions USING btree (idle_expires_at)
 index CREATE UNIQUE INDEX account_email_claims_one_per_type_key ON identity.account_email_claims USING btree (account_id, claim_type)
 index CREATE UNIQUE INDEX account_email_claims_pkey ON identity.account_email_claims USING btree (normalized_email)
 index CREATE UNIQUE INDEX account_roles_pkey ON identity.account_roles USING btree (account_id, role_id)
 index CREATE UNIQUE INDEX accounts_pkey ON identity.accounts USING btree (account_id)
+index CREATE UNIQUE INDEX authentication_lockouts_counter_key ON identity.authentication_lockouts USING btree (account_id, category, device_id) NULLS NOT DISTINCT
+index CREATE UNIQUE INDEX authentication_lockouts_pkey ON identity.authentication_lockouts USING btree (lockout_id)
 index CREATE UNIQUE INDEX authorization_gate_pkey ON identity.authorization_gate USING btree (singleton)
+index CREATE UNIQUE INDEX familiar_devices_account_key ON identity.familiar_devices USING btree (account_id, device_id)
+index CREATE UNIQUE INDEX familiar_devices_digest_key ON identity.familiar_devices USING btree (token_digest)
+index CREATE UNIQUE INDEX familiar_devices_pkey ON identity.familiar_devices USING btree (device_id)
 index CREATE UNIQUE INDEX outbox_messages_pkey ON identity.outbox_messages USING btree (message_id)
 index CREATE UNIQUE INDEX password_credentials_pkey ON identity.password_credentials USING btree (account_id)
 index CREATE UNIQUE INDEX permissions_code_key ON identity.permissions USING btree (code)
 index CREATE UNIQUE INDEX permissions_pkey ON identity.permissions USING btree (permission_id)
 index CREATE UNIQUE INDEX rate_limit_attempts_pkey ON identity.rate_limit_attempts USING btree (scope, identifier_digest)
 index CREATE UNIQUE INDEX rate_limit_buckets_pkey ON identity.rate_limit_buckets USING btree (scope, identifier_digest, window_start)
+index CREATE UNIQUE INDEX refresh_tokens_digest_key ON identity.refresh_tokens USING btree (token_digest)
+index CREATE UNIQUE INDEX refresh_tokens_one_current_key ON identity.refresh_tokens USING btree (session_id) WHERE (consumed_at IS NULL)
+index CREATE UNIQUE INDEX refresh_tokens_one_root_key ON identity.refresh_tokens USING btree (session_id) WHERE (previous_token_id IS NULL)
+index CREATE UNIQUE INDEX refresh_tokens_pkey ON identity.refresh_tokens USING btree (refresh_token_id)
+index CREATE UNIQUE INDEX refresh_tokens_previous_key ON identity.refresh_tokens USING btree (previous_token_id)
+index CREATE UNIQUE INDEX refresh_tokens_session_token_key ON identity.refresh_tokens USING btree (session_id, refresh_token_id)
+index CREATE UNIQUE INDEX rejection_counts_pkey ON identity.rejection_counts USING btree (event_type, scope, minute)
 index CREATE UNIQUE INDEX role_permissions_pkey ON identity.role_permissions USING btree (role_id, permission_id)
 index CREATE UNIQUE INDEX roles_code_key ON identity.roles USING btree (code)
 index CREATE UNIQUE INDEX roles_pkey ON identity.roles USING btree (role_id)
@@ -193,11 +278,16 @@ index CREATE UNIQUE INDEX security_action_tokens_link_digest_key ON identity.sec
 index CREATE UNIQUE INDEX security_action_tokens_one_live_key ON identity.security_action_tokens USING btree (account_id, purpose) WHERE ((consumed_at IS NULL) AND (invalidated_at IS NULL))
 index CREATE UNIQUE INDEX security_action_tokens_pkey ON identity.security_action_tokens USING btree (token_id)
 index CREATE UNIQUE INDEX security_events_pkey ON identity.security_events USING btree (event_id)
+index CREATE UNIQUE INDEX sessions_pkey ON identity.sessions USING btree (session_id)
 right account_email_claims runtime DELETE, INSERT, SELECT, UPDATE
 right account_roles runtime INSERT, SELECT
 right accounts maintenance DELETE
 right accounts maintenance SELECT (account_id, activated_at, created_at)
 right accounts runtime INSERT, SELECT, UPDATE
+right authentication_lockouts runtime INSERT, SELECT, UPDATE
+right familiar_devices maintenance DELETE
+right familiar_devices maintenance SELECT (device_id, expires_at)
+right familiar_devices runtime DELETE, INSERT, SELECT, UPDATE
 right outbox_messages maintenance DELETE
 right outbox_messages maintenance SELECT (completed_at, message_id, status)
 right outbox_messages runtime INSERT, SELECT, UPDATE
@@ -209,6 +299,10 @@ right rate_limit_attempts runtime INSERT, SELECT, UPDATE
 right rate_limit_buckets maintenance DELETE
 right rate_limit_buckets maintenance SELECT (ctid, window_end)
 right rate_limit_buckets runtime INSERT, SELECT, UPDATE
+right refresh_tokens runtime INSERT, SELECT, UPDATE
+right rejection_counts maintenance DELETE
+right rejection_counts maintenance SELECT (event_type, minute, scope)
+right rejection_counts runtime INSERT, SELECT, UPDATE
 right role_permissions runtime SELECT
 right roles runtime SELECT
 right security_action_tokens maintenance DELETE
@@ -217,3 +311,6 @@ right security_action_tokens runtime INSERT, SELECT, UPDATE
 right security_events maintenance DELETE
 right security_events maintenance SELECT (event_id, occurred_at)
 right security_events runtime INSERT, SELECT
+right sessions maintenance DELETE
+right sessions maintenance SELECT (idle_expires_at, session_id)
+right sessions runtime INSERT, SELECT, UPDATE

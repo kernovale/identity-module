@@ -5,7 +5,7 @@ PostgreSQL 18 persistence for the Identity Module: migrations, rights, transacti
 | Role | Used by | May |
 |---|---|---|
 | migrator | Deployment pipeline | Own the schema, run `identity-migrate` and `deployRoles` |
-| runtime | API and worker | Read and write what registration needs. No roles, no permissions, no deletes of accounts or events |
+| runtime | API and worker | Read and write what registration and login need. No roles, no permissions, no deletes of accounts, events, sessions or failure counters |
 | maintenance | Scheduled `cleanUp` job | Delete expired rows. Cannot read addresses, hashes, digests or payloads |
 
 The Host creates the three login roles. An administrator then runs [`sql/bootstrap.sql`](sql/bootstrap.sql) once.
@@ -17,7 +17,13 @@ Never at application start, in this order:
 2. `deployRoles` creates product roles and permissions. A default role never gets an `identity.*` permission and keeps its mark while accounts hold it. Before you remove the mark, make sure no replica uses the role any more. A replica that still does answers every activation with 503, so that nobody gets the unmarked role.
 3. Start the API. `createPersistence` gives Core its `unitOfWork`, `rateLimits` and a startup check, which refuses a database that is not migrated and a role with too many rights.
 
-If a migration fails, Prisma prints only the follow-up error. The cause is in the PostgreSQL log. Nothing of the failed file stays behind.
+If a migration fails, Prisma prints only the follow-up error. The cause is in the PostgreSQL log. Nothing of the failed file stays behind, but Prisma refuses every further run until you confirm that:
+
+```sh
+DATABASE_URL="<migrator URL>?schema=identity" npx prisma migrate resolve --rolled-back <name of the migration> --config node_modules/@kernovale/identity-prisma/prisma.config.mjs
+```
+
+The migration of M3 needs a short lock on `accounts` and gives up after 5 seconds, so that registrations do not wait behind it. Run it when no long transaction is open. Afterwards start the workers of the new version, then the API. Processes of the version before keep working on the new schema.
 
 ## Operation
 - `sslmode` is required when the database is on another machine: `verify-full`, with `sslrootcert=<file>` for a private authority, or `disable` when you accept an unencrypted connection. Without encryption, `sslrootcert`, `sslcert` and `sslkey` are refused. Other modes are refused, because the Prisma engine and the driver read them differently. The same holds for `identity-migrate`, which accepts no other parameters.

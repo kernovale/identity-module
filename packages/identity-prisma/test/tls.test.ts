@@ -69,7 +69,7 @@ describe("identity-migrate over TLS", () => {
   it("works with a certificate that the given authority issued, and with relative paths", async () => {
     const { port, connections } = await listen("good");
     await run(url(port, `sslmode=verify-full&sslrootcert=${encodeURIComponent(relative(process.cwd(), file("good.pem")))}`), { enginePath: relative(process.cwd(), server.enginePath) });
-    expect(await tables()).toBe(14);
+    expect(await tables()).toBe(19);
     expect(connections()).toBeGreaterThan(1);
   });
   // The first connection is the check with the other driver. It would hide what the engine accepts.

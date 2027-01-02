@@ -14,11 +14,13 @@ const denied = (role: Role, sql: string) => expect(db.query(sql, [], role)).reje
 
 describe("runtime", () => {
   it.each(["accounts", "account_email_claims", "password_credentials", "security_action_tokens", "roles", "permissions", "account_roles", "role_permissions",
-    "rate_limit_buckets", "rate_limit_attempts", "security_events", "outbox_messages"])("reads %s", (table) => allowed("runtime", `SELECT * FROM identity.${table}`));
+    "rate_limit_buckets", "rate_limit_attempts", "security_events", "outbox_messages",
+    "sessions", "refresh_tokens", "familiar_devices", "authentication_lockouts", "rejection_counts"])("reads %s", (table) => allowed("runtime", `SELECT * FROM identity.${table}`));
 
   it.each([
     "SELECT * FROM identity.authorization_gate", "SELECT * FROM identity.authorization_gate FOR UPDATE", "SELECT * FROM identity._prisma_migrations",
     "DELETE FROM identity.accounts", "DELETE FROM identity.security_action_tokens", "DELETE FROM identity.outbox_messages", "DELETE FROM identity.rate_limit_buckets", "DELETE FROM identity.rate_limit_attempts",
+    "DELETE FROM identity.sessions", "DELETE FROM identity.refresh_tokens", "DELETE FROM identity.authentication_lockouts", "DELETE FROM identity.rejection_counts",
     "UPDATE identity.security_events SET outcome = 'SUCCESS'", "DELETE FROM identity.security_events",
     "UPDATE identity.account_roles SET assigned_at = now()", "DELETE FROM identity.account_roles",
     "UPDATE identity.roles SET is_default = true", "UPDATE identity.roles SET name = 'x'", "INSERT INTO identity.roles (role_id) VALUES (gen_random_uuid())", "DELETE FROM identity.roles",
@@ -29,11 +31,14 @@ describe("runtime", () => {
 });
 
 describe("maintenance", () => {
+  it.each(["DELETE FROM identity.sessions WHERE idle_expires_at < now()", "DELETE FROM identity.familiar_devices WHERE expires_at < now()", "DELETE FROM identity.rejection_counts WHERE minute < now()"])("may: %s", (sql) => allowed("maintenance", sql));
   it.each([
     "SELECT password_hash FROM identity.password_credentials", "SELECT normalized_email FROM identity.account_email_claims", "SELECT status FROM identity.accounts",
     "SELECT token_digest FROM identity.security_action_tokens", "SELECT payload_ciphertext FROM identity.outbox_messages", "SELECT metadata FROM identity.security_events",
     "SELECT attempted_at FROM identity.rate_limit_attempts", "UPDATE identity.accounts SET activated_at = NULL", "INSERT INTO identity.security_events (event_id) VALUES (gen_random_uuid())",
-    "DELETE FROM identity.password_credentials", "DELETE FROM identity.roles", "SELECT * FROM identity.authorization_gate",
+    "DELETE FROM identity.password_credentials", "DELETE FROM identity.roles",
+    "SELECT account_id FROM identity.sessions", "SELECT device_name FROM identity.sessions", "UPDATE identity.sessions SET revoked_at = now()", "SELECT token_digest FROM identity.familiar_devices", "SELECT account_id FROM identity.familiar_devices",
+    "SELECT refresh_token_id FROM identity.refresh_tokens", "DELETE FROM identity.refresh_tokens", "SELECT lock_level FROM identity.authentication_lockouts", "DELETE FROM identity.authentication_lockouts", "SELECT count FROM identity.rejection_counts", "SELECT * FROM identity.authorization_gate",
   ])("may not: %s", (sql) => denied("maintenance", sql));
 });
 
@@ -70,6 +75,26 @@ describe("startup check", () => {
   it("stops createIdentity", async () => {
     await expect(createApi(db.replica(db.url("migrator")))).rejects.toMatchObject({ name: "IdentityConfigurationError", problems: [{ path: "database.role", reason: "INVALID" }] });
   });
+});
+
+it("refuses a database of M2, which has no sessions, and a role that may erase evidence", async () => {
+  const other = await createDatabase();
+  const problems = async () => {
+    const persistence = createPersistence({ connectionString: other.url("runtime") });
+    try { return await persistence.check.check(); } finally { await persistence.close(); }
+  };
+  try {
+    for (const table of ["sessions", "refresh_tokens", "authentication_lockouts"]) {
+      await other.query(`GRANT DELETE ON identity.${table} TO ${roleName(server, "runtime")}`);
+      expect(await problems()).toEqual([{ path: "database.role", reason: "INVALID" }]);
+      await other.query(`REVOKE DELETE ON identity.${table} FROM ${roleName(server, "runtime")}`);
+    }
+    expect(await problems()).toEqual([]);
+    await other.query("DROP TABLE identity.refresh_tokens, identity.sessions");
+    expect(await problems()).toEqual([{ path: "database", reason: "NOT_READY" }]);
+  } finally {
+    await other.close();
+  }
 });
 
 describe("constraints", () => {
@@ -113,6 +138,41 @@ describe("constraints", () => {
     await violates("outbox_messages_payload_check", "UPDATE identity.outbox_messages SET status = 'DELIVERED', completed_at = now()");
     await violates("outbox_messages_error_check", "UPDATE identity.outbox_messages SET last_error = '550 no such user a@b.test'");
     await violates("outbox_messages_type_check", "UPDATE identity.outbox_messages SET type = 'OTHER'");
+  });
+  it("keeps one refresh family per session, in one chain", async () => {
+    const owner = await account("ACTIVE", "now()");
+    const session = async () => {
+      const id = randomUUID();
+      await db.query("INSERT INTO identity.sessions (session_id, account_id, security_version, primary_method, created_at, last_activity_at, idle_timeout_seconds, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 1, 'PASSWORD', now(), now(), 1800, now() + interval '30 minutes', now() + interval '1 day')", [id, owner]);
+      return id;
+    };
+    const insert = "INSERT INTO identity.refresh_tokens (refresh_token_id, session_id, token_digest, previous_token_id, issued_at, consumed_at) VALUES ($1, $2, $3, $4, now(), CASE WHEN $5 THEN now() END)";
+    const values = (sessionId: string, byte: number, previous: string | null, used: boolean) => [randomUUID(), sessionId, Buffer.alloc(32, byte), previous, used];
+    const [one, two] = [await session(), await session()];
+    const root = values(one, 1, null, true);
+    await db.query(insert, root);
+    await violates("refresh_tokens_one_root_key", insert, values(one, 2, null, true));
+    await violates("refresh_tokens_same_family_fkey", insert, values(two, 3, String(root[0]), false));
+    await db.query(insert, values(one, 4, String(root[0]), false));
+    await violates("refresh_tokens_previous_key", insert, values(one, 5, String(root[0]), true));
+    await violates("refresh_tokens_digest_key", insert, values(two, 1, null, false));
+    await violates("refresh_tokens_one_current_key", "UPDATE identity.refresh_tokens SET consumed_at = NULL");
+    await violates("sessions_revoked_check", "UPDATE identity.sessions SET revoked_at = now()");
+    await violates("sessions_reason_check", "UPDATE identity.sessions SET revoked_at = now(), revoked_reason = 'OTHER'");
+    await violates("sessions_deadline_check", "UPDATE identity.sessions SET idle_expires_at = absolute_expires_at + interval '1 second'");
+    await violates("sessions_method_check", "UPDATE identity.sessions SET primary_method = 'GOOGLE'");
+  });
+  it("allows one general counter per account, and a device counter only for an own device", async () => {
+    const [owner, other, device] = [await account("ACTIVE", "now()"), await account("ACTIVE", "now()"), randomUUID()];
+    await db.query("INSERT INTO identity.familiar_devices VALUES ($1, $2, $3, 1, now(), now() + interval '1 day')", [device, owner, Buffer.alloc(32, 7)]);
+    const counter = "INSERT INTO identity.authentication_lockouts (lockout_id, account_id, category, device_id, updated_at) VALUES (gen_random_uuid(), $1, 'PASSWORD', $2, now())";
+    await db.query(counter, [owner, null]);
+    await db.query(counter, [owner, device]);
+    await violates("authentication_lockouts_counter_key", counter, [owner, null]);
+    await violates("authentication_lockouts_device_fkey", counter, [other, device]);
+    await violates("authentication_lockouts_failures_check", "UPDATE identity.authentication_lockouts SET recent_failures = array_fill(now(), ARRAY[5])");
+    await violates("authentication_lockouts_level_check", "UPDATE identity.authentication_lockouts SET lock_level = 6");
+    await violates("rejection_counts_name_check", "INSERT INTO identity.rejection_counts VALUES ('RATE_LIMIT_EXCEEDED', 'owner@example.test', now(), 1)");
   });
   it("keeps exactly one gate row", async () => {
     await violates("authorization_gate_pkey", "INSERT INTO identity.authorization_gate VALUES (true)");

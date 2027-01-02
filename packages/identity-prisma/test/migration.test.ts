@@ -1,12 +1,14 @@
-import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { migrate, SCHEMA_ENGINES } from "../src/migrate.js";
 import { admin, bootstrap, migrateDatabase, query, roleName, urlFor } from "./server.js";
-import { createDatabase, server, type TestDatabase } from "./support.js";
+import { createPersistence } from "../src/index.js";
+import { CONTEXT, createApi, createDatabase, DONE, PASSWORD, server, type TestDatabase } from "./support.js";
 
 const root = new URL("../", import.meta.url);
 
@@ -45,10 +47,10 @@ describe("migration", () => {
     expect(row?.version).toBe(18);
   });
 
-  it("creates the 12 tables of M2, the new one for limits and the gate, and no triggers or routines", async () => {
+  it("creates the 12 tables of M2, the 5 of M3 and the gate, and no triggers or routines", async () => {
     const rows = await db.query<{ tablename: string }>("SELECT tablename FROM pg_tables WHERE schemaname = 'identity' ORDER BY 1");
-    expect(rows.map((row) => row.tablename)).toEqual(["_prisma_migrations", "account_email_claims", "account_roles", "accounts", "authorization_gate", "outbox_messages",
-      "password_credentials", "permissions", "rate_limit_attempts", "rate_limit_buckets", "role_permissions", "roles", "security_action_tokens", "security_events"]);
+    expect(rows.map((row) => row.tablename)).toEqual(["_prisma_migrations", "account_email_claims", "account_roles", "accounts", "authentication_lockouts", "authorization_gate", "familiar_devices", "outbox_messages",
+      "password_credentials", "permissions", "rate_limit_attempts", "rate_limit_buckets", "refresh_tokens", "rejection_counts", "role_permissions", "roles", "security_action_tokens", "security_events", "sessions"]);
     expect(await catalog(db.url("admin"))).not.toMatch(/^(trigger|routine)/m);
   });
 
@@ -111,7 +113,80 @@ describe("deployment", () => {
     await migrateDatabase(server, name);
     expect(await query(url, "SELECT title FROM public.goals")).toEqual([{ title: "keep me" }]);
     expect(await query(url, "SELECT * FROM public._prisma_migrations")).toEqual([]);
-    expect(await query(url, "SELECT migration_name FROM identity._prisma_migrations")).toEqual([{ migration_name: "20270101000000_registration" }]);
+    expect(await query(url, "SELECT migration_name FROM identity._prisma_migrations ORDER BY 1")).toEqual([{ migration_name: "20270101000000_registration" }, { migration_name: "20270102000000_login_sessions" }]);
+  });
+
+  describe("from M2", () => {
+    const LOGIN_SESSIONS = "20270102000000_login_sessions";
+    /** Everything in the tables of M2, in a fixed order. */
+    const content = async (url: string) => {
+      const tables = ["accounts", "account_email_claims", "password_credentials", "security_action_tokens", "roles", "permissions", "account_roles", "role_permissions", "rate_limit_buckets", "rate_limit_attempts", "security_events", "outbox_messages", "authorization_gate"];
+      return Promise.all(tables.map((table) => query(url, `SELECT '${table}' AS name, count(*)::integer AS n, md5(string_agg(t::text, ',' ORDER BY t::text)) AS hash FROM identity.${table} t`)));
+    };
+    /** A database with the schema of M2, filled by its use cases, which M3 did not change. */
+    const filled = async (suffix: string) => {
+      const name = await empty(suffix);
+      const work = await mkdtemp(join(tmpdir(), "identity-m2-"));
+      const first = "20270101000000_registration";
+      try {
+        for (const entry of [first, "migration_lock.toml"]) await cp(new URL(`prisma/migrations/${entry}`, root), join(work, "migrations", entry), { recursive: true });
+        await writeFile(join(work, "prisma.config.mjs"), `export default { schema: ${JSON.stringify(fileURLToPath(new URL("prisma/schema.prisma", root)))}, migrations: { path: "migrations" }, datasource: { url: process.env.DATABASE_URL } };`);
+        const applied = await prisma(["migrate", "deploy", "--config", join(work, "prisma.config.mjs")], { DATABASE_URL: `${urlFor(server, "migrator", name)}?schema=identity` });
+        expect(applied.code, applied.output).toBe(0);
+      } finally {
+        await rm(work, { recursive: true });
+      }
+      const url = urlFor(server, "admin", name);
+      // The rights of M2. Those of today name tables that do not exist yet.
+      await query(url, `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA identity TO ${roleName(server, "runtime")}`);
+      const persistence = createPersistence({ connectionString: urlFor(server, "runtime", name) });
+      try {
+        expect(await persistence.check.check()).toContainEqual({ path: "database", reason: "NOT_READY" });
+        const api = await createApi({ ...persistence, check: { check: () => Promise.resolve([]) } });
+        for (let i = 0; i < 9; i++) {
+          expect(await api.identity.authentication.register({ email: `user${String(i)}@example.test`, password: PASSWORD }, { ...CONTEXT, ipAddress: `192.0.2.${String(i)}` })).toEqual(DONE);
+          if (i % 3) expect(await api.confirm()).toEqual(DONE);
+        }
+        await query(url, "UPDATE identity.accounts SET status = 'SUSPENDED' WHERE account_id = (SELECT account_id FROM identity.accounts WHERE status = 'ACTIVE' LIMIT 1)");
+        await query(url, "INSERT INTO identity.accounts (account_id, status, created_at, updated_at, activated_at) SELECT gen_random_uuid(), 'ACTIVE', now(), now(), now() FROM generate_series(1, 20000)");
+      } finally {
+        await persistence.close();
+      }
+      return { name, url };
+    };
+    const login = async (name: string) => {
+      const persistence = createPersistence({ connectionString: urlFor(server, "runtime", name) });
+      try { return (await (await createApi(persistence)).login(PASSWORD, undefined, "user8@example.test")).ok; } finally { await persistence.close(); }
+    };
+
+    it("changes no row, can be repeated, and the accounts of M2 sign in", async () => {
+      const { name, url } = await filled("m2");
+      const before = await content(url);
+      await migrateDatabase(server, name);
+      expect(await content(url)).toEqual(before);
+      await migrateDatabase(server, name);
+      expect(await content(url)).toEqual(before);
+      expect(await login(name)).toBe(true);
+    });
+
+    it("gives up after 5 seconds behind a lock, leaves nothing behind, and works after `migrate resolve`", async () => {
+      const { name, url } = await filled("busy");
+      const before = await content(url);
+      const busy = new pg.Client({ connectionString: url });
+      await busy.connect();
+      await busy.query("BEGIN; UPDATE identity.accounts SET updated_at = updated_at");
+      await expect(migrateDatabase(server, name)).rejects.toThrow("prisma migrate deploy failed");
+      await busy.query("ROLLBACK");
+      await busy.end();
+      expect(await query(url, "SELECT 1 FROM pg_tables WHERE schemaname = 'identity' AND tablename = 'sessions'")).toEqual([]);
+      // Prisma remembers the failure until somebody says that it was rolled back.
+      await expect(migrateDatabase(server, name)).rejects.toThrow("prisma migrate deploy failed");
+      const resolved = await prisma(["migrate", "resolve", "--rolled-back", LOGIN_SESSIONS, "--config", "prisma.config.mjs"], { DATABASE_URL: `${urlFor(server, "migrator", name)}?schema=identity` });
+      expect(resolved.code, resolved.output).toBe(0);
+      await migrateDatabase(server, name);
+      expect(await content(url)).toEqual(before);
+      expect(await login(name)).toBe(true);
+    });
   });
 
   it("refuses a schema engine that is not pinned, before it touches the database", async () => {

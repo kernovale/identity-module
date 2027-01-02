@@ -40,28 +40,62 @@ model account_roles {
 }
 
 model accounts {
-  account_id             String                   @id @db.Uuid
-  status                 String
-  display_name           String?
-  avatar_url             String?
-  security_version       Int                      @default(1)
-  created_at             DateTime                 @db.Timestamptz(6)
-  updated_at             DateTime                 @db.Timestamptz(6)
-  activated_at           DateTime?                @db.Timestamptz(6)
-  deleted_at             DateTime?                @db.Timestamptz(6)
-  account_email_claims   account_email_claims[]
-  account_roles          account_roles[]
-  password_credentials   password_credentials?
-  security_action_tokens security_action_tokens[]
+  account_id              String                    @id @db.Uuid
+  status                  String
+  display_name            String?
+  avatar_url              String?
+  security_version        Int                       @default(1)
+  created_at              DateTime                  @db.Timestamptz(6)
+  updated_at              DateTime                  @db.Timestamptz(6)
+  activated_at            DateTime?                 @db.Timestamptz(6)
+  deleted_at              DateTime?                 @db.Timestamptz(6)
+  account_email_claims    account_email_claims[]
+  account_roles           account_roles[]
+  authentication_lockouts authentication_lockouts[]
+  familiar_devices        familiar_devices[]
+  password_credentials    password_credentials?
+  security_action_tokens  security_action_tokens[]
+  sessions                sessions[]
 
   @@index([created_at], map: "accounts_never_activated_idx", where: raw("(activated_at IS NULL)"))
   @@index([status, created_at], map: "accounts_status_created_idx")
   @@schema("identity")
 }
 
+model authentication_lockouts {
+  lockout_id       String            @id @db.Uuid
+  account_id       String            @db.Uuid
+  category         String
+  device_id        String?           @db.Uuid
+  recent_failures  DateTime[]        @default([]) @db.Timestamptz
+  lock_level       Int               @default(0)
+  locked_until     DateTime?         @db.Timestamptz(6)
+  updated_at       DateTime          @db.Timestamptz(6)
+  accounts         accounts          @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "authentication_lockouts_account_fkey")
+  familiar_devices familiar_devices? @relation(fields: [account_id, device_id], references: [account_id, device_id], onDelete: Cascade, onUpdate: NoAction, map: "authentication_lockouts_device_fkey")
+
+  @@unique([account_id, category, device_id], map: "authentication_lockouts_counter_key")
+  @@schema("identity")
+}
+
 model authorization_gate {
   singleton Boolean @id
 
+  @@schema("identity")
+}
+
+model familiar_devices {
+  device_id               String                    @id @db.Uuid
+  account_id              String                    @db.Uuid
+  token_digest            Bytes                     @unique(map: "familiar_devices_digest_key")
+  security_version        Int
+  created_at              DateTime                  @db.Timestamptz(6)
+  expires_at              DateTime                  @db.Timestamptz(6)
+  authentication_lockouts authentication_lockouts[]
+  accounts                accounts                  @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "familiar_devices_account_fkey")
+
+  @@unique([account_id, device_id], map: "familiar_devices_account_key")
+  @@index([expires_at], map: "familiar_devices_expiry_idx")
   @@schema("identity")
 }
 
@@ -136,6 +170,34 @@ model rate_limit_buckets {
   @@schema("identity")
 }
 
+model refresh_tokens {
+  refresh_token_id     String           @id @db.Uuid
+  session_id           String           @db.Uuid
+  token_digest         Bytes            @unique(map: "refresh_tokens_digest_key")
+  previous_token_id    String?          @unique(map: "refresh_tokens_previous_key") @db.Uuid
+  issued_at            DateTime         @db.Timestamptz(6)
+  consumed_at          DateTime?        @db.Timestamptz(6)
+  refresh_tokens       refresh_tokens?  @relation("refresh_tokensTorefresh_tokens", fields: [session_id, previous_token_id], references: [session_id, refresh_token_id], onDelete: NoAction, onUpdate: NoAction, map: "refresh_tokens_same_family_fkey")
+  other_refresh_tokens refresh_tokens[] @relation("refresh_tokensTorefresh_tokens")
+  sessions             sessions         @relation(fields: [session_id], references: [session_id], onDelete: Cascade, onUpdate: NoAction, map: "refresh_tokens_session_fkey")
+
+  @@unique([session_id, refresh_token_id], map: "refresh_tokens_session_token_key")
+  @@unique([session_id], map: "refresh_tokens_one_current_key", where: raw("(consumed_at IS NULL)"))
+  @@unique([session_id], map: "refresh_tokens_one_root_key", where: raw("(previous_token_id IS NULL)"))
+  @@schema("identity")
+}
+
+model rejection_counts {
+  event_type String
+  scope      String
+  minute     DateTime @db.Timestamptz(6)
+  count      BigInt
+
+  @@id([event_type, scope, minute])
+  @@index([minute], map: "rejection_counts_time_idx")
+  @@schema("identity")
+}
+
 model role_permissions {
   role_id       String      @db.Uuid
   permission_id String      @db.Uuid
@@ -202,5 +264,26 @@ model security_events {
   @@index([subject_account_id, occurred_at], map: "security_events_subject_idx")
   @@index([occurred_at, event_id], map: "security_events_time_idx")
   @@index([event_type, occurred_at], map: "security_events_type_idx")
+  @@schema("identity")
+}
+
+model sessions {
+  session_id           String           @id @db.Uuid
+  account_id           String           @db.Uuid
+  security_version     Int
+  primary_method       String
+  device_name          String?
+  created_at           DateTime         @db.Timestamptz(6)
+  last_activity_at     DateTime         @db.Timestamptz(6)
+  idle_timeout_seconds Int
+  idle_expires_at      DateTime         @db.Timestamptz(6)
+  absolute_expires_at  DateTime         @db.Timestamptz(6)
+  revoked_at           DateTime?        @db.Timestamptz(6)
+  revoked_reason       String?
+  refresh_tokens       refresh_tokens[]
+  accounts             accounts         @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "sessions_account_fkey")
+
+  @@index([account_id, created_at, session_id], map: "sessions_account_idx")
+  @@index([idle_expires_at], map: "sessions_expiry_idx")
   @@schema("identity")
 }
