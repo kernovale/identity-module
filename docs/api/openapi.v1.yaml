@@ -3183,7 +3183,7 @@ components:
           schema:
             type: string
     Problem403:
-      description: Permission or reauthentication denied
+      description: Permission or reauthentication denied, or CSRF check failed (CSRF_REJECTED)
       content:
         application/problem+json:
           schema:

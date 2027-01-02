@@ -1,15 +1,16 @@
 // How long does the slowest database decision take when many logins for one account wait for its lock? Two pools, no hashing, so this is worse than real.
+// 80 connections at most, because PostgreSQL allows 100 by default.
 import { createM3Database } from "../../sp-003/support/m3-db.ts";
 import { decideLogin, readEvidence } from "../../sp-003/src/m3.ts";
 import { addAccounts, emailOf } from "../src/accounts.ts";
 const db = await createM3Database();
 try {
   await addAccounts(db.admin, 400, "$argon2id$x");
-  const pools = [db.runtime({ max: 50 }), db.runtime({ max: 50 })];
+  const pools = [db.runtime({ max: 40 }), db.runtime({ max: 40 })];
   const { rows } = await db.admin.query("SELECT account_id FROM identity.account_email_claims WHERE normalized_email LIKE 'ACTIVE%' ORDER BY normalized_email");
-  await Promise.all(pools.flatMap((pool) => Array.from({ length: 50 }, () => pool.query("SELECT pg_sleep(0.05)")))); // connections are open
+  await Promise.all(pools.flatMap((pool) => Array.from({ length: 40 }, () => pool.query("SELECT pg_sleep(0.05)")))); // connections are open
   const out: Record<string, unknown>[] = [];
-  for (const parallel of [2, 9, 18, 50, 100]) {
+  for (const parallel of [2, 9, 18, 40, 80]) {
     const slowest = { same: [] as number[], different: [] as number[] };
     for (let round = 0; round < 15; round++) for (const which of ["same", "different"] as const) {
       const evidence = await Promise.all(Array.from({ length: parallel }, (_, i) => readEvidence(pools[i % 2]!, rows[which === "same" ? round : 100 + i].account_id, false)));

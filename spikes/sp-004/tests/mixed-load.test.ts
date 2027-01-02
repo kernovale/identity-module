@@ -40,6 +40,32 @@ it("one queue for both: with one place busy, 8 of 60 are served, the rest refuse
   expect((peak - before) / 2 ** 20).toBeLessThan(250); // 60 hashes at once would need 3.8 GiB
 });
 
+describe("what hides the account", () => {
+  it.each(["unknown", "pending", "active", "suspended", "locked"] as const)("%s: a login makes exactly one real hash, in the queue", async (kind) => {
+    const gate = new KdfGate({ concurrency: 1, queue: 8, maxWaitMs: 2000 });
+    const hashes: number[] = [];
+    const run = gate.run.bind(gate);
+    gate.run = (work) => run(async () => { const started = performance.now(); try { return await work(); } finally { hashes.push(performance.now() - started); } });
+    expect(await login(replica({ gate }), emailOf(kind, 90), wrong)).toBe(false);
+    expect(hashes).toHaveLength(1);
+    expect(hashes[0]).toBeGreaterThan(5); // 64 MiB and three passes take longer on any machine
+  });
+  it.each([["login", login], ["register", register]] as const)("%s takes the minimum time for a known and an unknown address", async (_name, flow) => {
+    for (const email of [emailOf("active", 91), `MINIMUM-${_name}@EXAMPLE.TEST`.toUpperCase()]) {
+      const started = performance.now();
+      await flow(replica({ minimumMs: 700 }), email, wrong);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(698);
+    }
+  });
+  it("registration takes the fixed time after the hash for a taken and a free address", async () => {
+    for (const email of [emailOf("active", 92), "PHASE@EXAMPLE.TEST"]) {
+      const phases = { before: 0, after: 0 };
+      await register(replica({ phaseMs: 200 }), email, wrong, phases);
+      expect(phases.after).toBeGreaterThanOrEqual(198);
+    }
+  });
+});
+
 describe("no transaction is open", () => {
   it("while a password is hashed", async () => {
     const gate = new KdfGate({ concurrency: 1, queue: 8, maxWaitMs: 2000 });

@@ -110,6 +110,7 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Planning and architecture | `c23445b` | No P0 or P1, 5 P2, 11 P3 | All corrected |
 | Planning, second round | `475a696` | No P0 or P1, 1 P2, 10 P3 | All corrected |
 | Planning, third round | `8b0c5f2` | No P0, P1 or P2, 3 P3 (text) | Corrected, not reviewed again |
+| Spikes | `4b1eaa2` | No P0, 2 P1, 6 P2, 11 P3 | P1 and P2 corrected, except the device rule, which is decision B1. Second round pending |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

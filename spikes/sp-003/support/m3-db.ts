@@ -30,7 +30,7 @@ export async function createM3Database(): Promise<M3Database> {
   await migrator.end();
   return {
     admin, maintenance: open({ connectionString: urlOf(roles.maintenance) }),
-    runtime: (options = {}) => open({ connectionString: urlOf(roles.runtime), max: 30, ...options }),
+    runtime: (options = {}) => open({ connectionString: urlOf(roles.runtime), max: 20, ...options }),
     async close() {
       await Promise.all(pools.map((pool) => pool.ended || pool.end()));
       // end() returns before the server has closed the connections. Forcing them shut would be reported as errors.

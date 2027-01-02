@@ -1,13 +1,18 @@
+date: 2027-01-02T06:07:30Z
+node: v24.24.0, platform: Darwin arm64
+postgres: 18.7, local container, max_connections 100
+sources: 038b6b139a59fde2 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
 
  RUN  v5.1.2 spikes/sp-004
 
  ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3 2ms
- ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters 31ms
- ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions 142ms
- ✓ tests/argon2.test.ts > algorithm > salts every hash and rejects a tampered tag 87ms
+ ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters 30ms
+ ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions 138ms
+ ✓ tests/argon2.test.ts > algorithm > salts every hash and rejects a tampered tag 82ms
  ✓ tests/mixed-load.test.ts > one queue for both: with one place busy, 8 of 60 are served, the rest refused at once, counting nothing, and memory stays bounded 324ms
- ✓ tests/argon2.test.ts > algorithm > asks for a rehash only when parameters differ 288ms
- ✓ tests/mixed-load.test.ts > no transaction is open > while a password is hashed 94ms
+ ✓ tests/argon2.test.ts > algorithm > asks for a rehash only when parameters differ 293ms
+ ✓ tests/mixed-load.test.ts > what hides the account > unknown: a login makes exactly one real hash, in the queue 37ms
+ ✓ tests/mixed-load.test.ts > what hides the account > pending: a login makes exactly one real hash, in the queue 44ms
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with argon2i before doing any work 1ms
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with old version before doing any work 0ms
  ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with huge memory before doing any work 0ms
@@ -19,24 +24,31 @@
  ✓ tests/argon2.test.ts > password policy > 15 code points 0ms
  ✓ tests/argon2.test.ts > password policy > 128 code points 0ms
  ✓ tests/argon2.test.ts > password policy > 129 code points 0ms
- ✓ tests/argon2.test.ts > password policy > counts and hashes the NFC form, so both spellings are one password 93ms
+ ✓ tests/argon2.test.ts > password policy > counts and hashes the NFC form, so both spellings are one password 104ms
  ✓ tests/argon2.test.ts > password policy > keeps surrounding spaces 0ms
  ✓ tests/argon2.test.ts > password policy > rejects lone surrogates and oversized input 0ms
  ✓ tests/argon2.test.ts > password policy > applies the blocklist without case sensitivity 0ms
- ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once 63ms
+ ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once 65ms
  ✓ tests/argon2.test.ts > KDF gate > releases the slot when work fails 0ms
  ✓ tests/argon2.test.ts > KDF gate > does not let the timer of a started job remove another waiter 2ms
  ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 0 0ms
  ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of NaN 0ms
  ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of Infinity 0ms
  ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 1.5 0ms
+ ✓ tests/mixed-load.test.ts > what hides the account > active: a login makes exactly one real hash, in the queue 46ms
+ ✓ tests/mixed-load.test.ts > what hides the account > suspended: a login makes exactly one real hash, in the queue 32ms
+ ✓ tests/mixed-load.test.ts > what hides the account > locked: a login makes exactly one real hash, in the queue 35ms
  ✓ tests/argon2.test.ts > KDF gate > gives up on a waiter after the limit and stays usable 82ms
- ✓ tests/mixed-load.test.ts > no transaction is open > during the pause, and the place in the queue is free 852ms
- ✓ tests/mixed-load.test.ts > a failed decision takes the fixed time too 459ms
- ✓ tests/mixed-load.test.ts > 18 parallel logins for one account from two replicas: five failures count, and each decision stays far below the fixed time 432ms
+ ✓ tests/mixed-load.test.ts > what hides the account > login takes the minimum time for a known and an unknown address 1406ms
+ ✓ tests/mixed-load.test.ts > what hides the account > register takes the minimum time for a known and an unknown address 1405ms
+ ✓ tests/mixed-load.test.ts > what hides the account > registration takes the fixed time after the hash for a taken and a free address 499ms
+ ✓ tests/mixed-load.test.ts > no transaction is open > while a password is hashed 98ms
+ ✓ tests/mixed-load.test.ts > no transaction is open > during the pause, and the place in the queue is free 850ms
+ ✓ tests/mixed-load.test.ts > a failed decision takes the fixed time too 462ms
+ ✓ tests/mixed-load.test.ts > 18 parallel logins for one account from two replicas: five failures count, and each decision stays far below the fixed time 463ms
 
  Test Files  2 passed (2)
-      Tests  33 passed (33)
-   Start at  13:40:17
-   Duration  2.51s (tests 97%, transform 2%, import 1%)
+      Tests  41 passed (41)
+   Start at  14:07:31
+   Duration  6.03s (tests 99%)
 

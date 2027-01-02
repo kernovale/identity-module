@@ -129,8 +129,8 @@ describe("rejection", () => {
     ["audience list", (c) => ({ ...c, aud: [POLICY.audience, "product-b"] })],
     ...["sub", "sid", "jti", "iat", "exp", "iss", "aud"].map((name): [string, (c: object) => object] =>
       [`missing ${name}`, (c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== name))]),
-    ["extra role claim", (c) => ({ ...c, roles: ["ADMIN"] })], ["non-UUID subject", (c) => ({ ...c, sub: "1" })],
-    ["issued in the future", (c) => ({ ...c, iat: sec + 60, exp: sec + 200 })], ["lifetime above policy", (c) => ({ ...c, exp: sec + 301 })],
+    ["extra role claim", (c) => ({ ...c, roles: ["ADMIN"] })], ["non-UUID subject", (c) => ({ ...c, sub: "1" })], ["non-UUID session", (c) => ({ ...c, sid: "1" })], ["non-UUID token ID", (c) => ({ ...c, jti: "1" })],
+    ["issued in the future", (c) => ({ ...c, iat: sec + 60, exp: sec + 200 })], ["issued one second beyond the tolerance", (c) => ({ ...c, iat: sec + 6, exp: sec + 200 })], ["lifetime above policy", (c) => ({ ...c, exp: sec + 301 })],
     ["string exp", (c) => ({ ...c, exp: String(sec + 300) })],
   ])("claims: %s", async (_name, change) => {
     expect(await outcome(forge(goodHeader, change(goodClaims())))).toBe("INVALID");
@@ -202,7 +202,7 @@ describe("key rotation", () => {
     expect(() => createSigningKeyring(keys())).toThrow(KeyConfigurationError);
   });
 
-  it.each([{ lifetimeSeconds: NaN }, { lifetimeSeconds: 0 }, { lifetimeSeconds: 86_400 }, { clockToleranceSeconds: NaN }, { clockToleranceSeconds: 600 }, { issuer: "" }, { audience: "" }])(
+  it.each([{ lifetimeSeconds: NaN }, { lifetimeSeconds: 0 }, { lifetimeSeconds: 59 }, { lifetimeSeconds: 601 }, { clockToleranceSeconds: NaN }, { clockToleranceSeconds: 600 }, { issuer: "" }, { issuer: "a.example.test" }, { issuer: "http://a.example.test" }, { issuer: "https://a.example.test?x=1" }, { issuer: "https://a.example.test#x" }, { audience: "" }])(
     "refuses to start with policy %j", (bad) => {
       expect(() => new AccessTokens(createSigningKeyring([key("k1", k1)]), { ...POLICY, ...bad })).toThrow(KeyConfigurationError);
     });

@@ -11,7 +11,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
   afterAll(async () => { await browser.close(); server.stop(); });
   beforeEach(async () => {
     server.seen.length = 0;
-    Object.assign(server, { cors: "exact", outage: false, allowedOrigins: [APP] });
+    Object.assign(server, { cors: "exact", outage: false, meet: 0, allowedOrigins: [APP] });
     context = await browser.newContext({ ignoreHTTPSErrors: true });
     app = await context.newPage();
     await app.goto(APP);
@@ -54,6 +54,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     it("rotate, and a new page signs in again with the cookie alone", async () => {
       await login();
       const first = (await jar()).get("__Host-identity_refresh")!;
+      server.sessions.at(-1)!.created -= 600_000; // the login was ten minutes ago
       await app.reload();
       const answer = await call(app, `${API}/sessions/refresh`);
       expect(answer).toMatchObject({ status: 200, body: { transport: "BROWSER_COOKIE" } });
@@ -61,7 +62,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect(second.value).not.toBe(first.value);
       expect((await context.cookies()).filter((c) => c.name === "__Host-identity_refresh")).toHaveLength(1);
       expect(JSON.stringify(answer)).not.toContain(second.value);
-      expect(Math.abs(second.expires - first.expires)).toBeLessThan(3); // ends with the absolute deadline, not later
+      expect(Math.abs(first.expires - second.expires - 600)).toBeLessThan(5); // ends with the absolute deadline, not later
     });
     it("logout clears the refresh cookie and keeps the device", async () => {
       await login();
@@ -105,6 +106,25 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect(status(await call(app, `${API}${path}`))).toBe(403);
       expect(session.live).toBe(true);
       expect(server.sessions.at(-1)).toBe(session); // and no new one
+    });
+
+    it.each(["https://app.example.test.evil.test", "https://app.example.test:8443"])("a page on the similar origin %s changes nothing", async (origin) => {
+      await login();
+      server.cors = "reflects everything"; // so the browser sends the request with our header
+      const [session, n] = [server.sessions.at(-1)!, server.sessions.length];
+      const attacker = await at(origin);
+      for (const path of PATHS) {
+        expect(status(await call(attacker, `${API}${path}`))).toBe(403);
+        expect(last(path)).toMatchObject({ origin, status: 403 });
+      }
+      expect(session.live && session.used.size === 0 && server.sessions.length === n).toBe(true);
+    });
+    it("the origin is compared exactly", async () => {
+      // Sent without a page, because a browser would never write some of these.
+      for (const origin of ["http://app.example.test", "https://app.example.test/", "https://APP.example.test", "https://app.example.tes", "https://xapp.example.test", "https://example.test", "https://app.example.test, https://evil.test", ""]) {
+        expect((await context.request.post(`${API}/auth/login`, { headers: { "X-Identity-CSRF": "1", Origin: origin } })).status()).toBe(403);
+      }
+      expect((await context.request.post(`${API}/auth/login`, { headers: { "X-Identity-CSRF": "1", Origin: APP } })).status()).toBe(200);
     });
 
     describe.each(["exact", "reflects everything"] as const)("the CORS setup of the Host %s", (cors) => {
@@ -184,6 +204,23 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect(status(await call(app, "/bff/logout"))).toBe(204);
       expect(await context.cookies()).toEqual([]);
     });
+    it("login, change and logout all need our header and the own origin", async () => {
+      const other = await at("https://other.example.test");
+      const n = server.sessions.length;
+      const refused = async (path: string) => {
+        expect(status(await call(app, path, { csrf: null }))).toBe(403);
+        await call(other, `${APP}${path}`, { csrf: null, mode: "no-cors" });
+        expect(last(path)).toMatchObject({ origin: "https://other.example.test", status: 403 });
+        expect((await context.request.post(`${APP}${path}`, { headers: { "X-Identity-CSRF": "1", Origin: "https://other.example.test" } })).status()).toBe(403);
+      };
+      await refused("/bff/login");
+      expect(server.sessions).toHaveLength(n);
+      expect(await context.cookies()).toEqual([]);
+      await call(app, "/bff/login");
+      await refused("/bff/change"); await refused("/bff/logout");
+      expect(server.sessions.at(-1)!.live).toBe(true);
+      expect(await context.cookies()).toHaveLength(1);
+    });
     it("CONSEQUENCE of SameSite=Strict: a link from another site arrives without the cookie, the next request has it", async () => {
       await call(app, "/bff/login");
       const mail = await at("https://evil.test");
@@ -199,11 +236,9 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       await login();
       const session = server.sessions.at(-1)!;
       const tab = await at(APP);
-      // Both requests carry the same cookie, as if they had left before the first answer arrived.
-      const value = (await jar()).get("__Host-identity_refresh")!;
-      expect(status(await call(app, `${API}/sessions/refresh`))).toBe(200);
-      await context.addCookies([value]);
-      expect(status(await call(tab, `${API}/sessions/refresh`))).toBe(401);
+      server.meet = 2; // both requests have left with the same cookie before one is answered
+      const results = await Promise.all([app, tab].map(async (page) => status(await call(page, `${API}/sessions/refresh`))));
+      expect(results.sort()).toEqual([200, 401]);
       expect(session.live).toBe(false);
     });
     it("with a Web Lock around the refresh, five tabs all succeed", async () => {

@@ -37,13 +37,15 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const CLAIMS = ["aud", "exp", "iat", "iss", "jti", "sid", "sub"].join();
 const HEADERS = ["alg", "kid", "typ"].join();
 class UnknownKey extends Error {}
+/** A5: an HTTPS URL without query or fragment. */
+const isIssuer = (text: string): boolean => { const url = URL.parse(text); return url?.protocol === "https:" && !/[?#]/.test(text) && !url.username && !url.password; };
 
 export class AccessTokens {
   readonly #ring: Keyring<SigningKey>;
   readonly #policy: AccessTokenPolicy;
   constructor(ring: Keyring<SigningKey>, policy: AccessTokenPolicy) {
     const { issuer, audience, lifetimeSeconds: life, clockToleranceSeconds: skew } = policy;
-    if (!issuer || !audience || !Number.isInteger(life) || life < 1 || life > 3600 || !Number.isInteger(skew) || skew < 0 || skew > 60) {
+    if (!isIssuer(issuer) || !audience || !Number.isInteger(life) || life < 60 || life > 600 || !Number.isInteger(skew) || skew < 0 || skew > 60) {
       throw new KeyConfigurationError("invalid access token policy");
     }
     this.#ring = ring;

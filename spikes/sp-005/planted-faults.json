@@ -1,0 +1,97 @@
+{
+ "tests": [
+  "tests/access-token.test.ts"
+ ],
+ "faults": [
+  [
+   "allow RS256 too",
+   "src/access-token.ts",
+   "algorithms: [\"ES256\"]",
+   "algorithms: [\"ES256\", \"RS256\"]"
+  ],
+  [
+   "allow every ES algorithm",
+   "src/access-token.ts",
+   "algorithms: [\"ES256\"]",
+   "algorithms: [\"ES256\", \"ES384\", \"ES512\"]"
+  ],
+  [
+   "any EC curve",
+   "src/access-token.ts",
+   " && key.asymmetricKeyDetails?.namedCurve === \"prime256v1\"",
+   ""
+  ],
+  [
+   "no pair check",
+   "src/access-token.ts",
+   "if (!verify(\"sha256\", probe, publicKey, sign(\"sha256\", probe, privateKey)))",
+   "if (false)"
+  ],
+  [
+   "private part on retired key",
+   "src/access-token.ts",
+   "state !== \"ACTIVE\" && key.privateKey",
+   "false"
+  ],
+  [
+   "type not checked",
+   "src/access-token.ts",
+   "typ: TOKEN_TYPE, issuer: this",
+   "issuer: this"
+  ],
+  [
+   "extra claims accepted",
+   "src/access-token.ts",
+   "if (Object.keys(payload).sort().join() !== CLAIMS || ",
+   "if ("
+  ],
+  [
+   "lifetime not capped",
+   "src/access-token.ts",
+   " || exp - iat > this.#policy.lifetimeSeconds",
+   ""
+  ],
+  [
+   "provider failure becomes 401",
+   "src/access-token.ts",
+   "throw error; // infrastructure",
+   "return invalid; // infrastructure"
+  ],
+  [
+   "overlap never ends",
+   "src/keyring.ts",
+   " || (found.usableUntil && found.usableUntil <= now)",
+   ""
+  ],
+  [
+   "revoked key works",
+   "src/keyring.ts",
+   "found.state === \"REVOKED\" || ",
+   ""
+  ],
+  [
+   "outlives the session",
+   "src/access-token.ts",
+   "Math.min(issued + this.#policy.lifetimeSeconds, Math.floor(+absoluteExpiry / 1000))",
+   "issued + this.#policy.lifetimeSeconds"
+  ],
+  [
+   "session and token ID of any form",
+   "src/access-token.ts",
+   "[sub, sid, jti].every((v) => typeof v === \"string\" && UUID_V4.test(v))",
+   "[sub].every((v) => typeof v === \"string\" && UUID_V4.test(v))"
+  ],
+  [
+   "issue time 55 seconds ahead",
+   "src/access-token.ts",
+   "iat > +now / 1000 + this.#policy.clockToleranceSeconds",
+   "iat > +now / 1000 + 55"
+  ],
+  [
+   "any issuer text",
+   "src/access-token.ts",
+   "!isIssuer(issuer)",
+   "!issuer"
+  ]
+ ]
+}

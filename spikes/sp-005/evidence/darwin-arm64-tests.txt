@@ -1,23 +1,26 @@
+date: 2027-01-02T06:07:05Z
+node: v24.24.0, platform: Darwin arm64
+sources: cde64d40236261c4 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
 
  RUN  v5.1.2 spikes/sp-005
 
  ✓ tests/secrets.test.ts > known vectors > AES-256-GCM: test case 16 of the GCM specification 1ms
  ✓ tests/secrets.test.ts > known vectors > HMAC-SHA-256: RFC 4231 test case 2 0ms
  ✓ tests/secrets.test.ts > known vectors > SHA-256: FIPS 180 example 0ms
- ✓ tests/secrets.test.ts > secret cipher > round-trips, uses fresh nonces and hides the plaintext 12ms
+ ✓ tests/secrets.test.ts > secret cipher > round-trips, uses fresh nonces and hides the plaintext 10ms
  ✓ tests/secrets.test.ts > secret cipher > fails when anything is changed or moved to another record, key id or purpose 0ms
  ✓ tests/secrets.test.ts > secret cipher > rotates: old readable, new written, re-encrypted, then old key removed 0ms
- ✓ tests/secrets.test.ts > durable data > keeps an old key usable without a date, until it is removed 0ms
- ✓ tests/secrets.test.ts > durable data > rejects malformed strings instead of merging them 1ms
- ✓ tests/secrets.test.ts > durable data > draws all 12 nonce bytes at random 4ms
+ ✓ tests/secrets.test.ts > durable data > keeps an old key usable without a date, until it is removed 1ms
+ ✓ tests/secrets.test.ts > durable data > rejects malformed strings instead of merging them 0ms
+ ✓ tests/secrets.test.ts > durable data > draws all 12 nonce bytes at random 2ms
  ✓ tests/secrets.test.ts > keyed digests > matches only the same purpose, context and value 0ms
  ✓ tests/secrets.test.ts > keyed digests > keeps old digests usable during overlap and fails closed after 0ms
  ✓ tests/secrets.test.ts > key separation and opaque tokens > refuses one key serving two purposes, and short keys 0ms
- ✓ tests/secrets.test.ts > key separation and opaque tokens > issues 256-bit tokens and digests only canonical ones 37ms
+ ✓ tests/secrets.test.ts > key separation and opaque tokens > issues 256-bit tokens and digests only canonical ones 20ms
  ✓ tests/secrets.test.ts > key separation and opaque tokens > never puts key material in errors or serialized rings 0ms
- ✓ tests/access-token.test.ts > known vector > verifies the ES256 example in RFC 7515, appendix A.3, and refuses it after any change 7ms
+ ✓ tests/access-token.test.ts > known vector > verifies the ES256 example in RFC 7515, appendix A.3, and refuses it after any change 4ms
  ✓ tests/access-token.test.ts > signing > issues exactly the specified header and claims, verifiable without jose 2ms
- ✓ tests/access-token.test.ts > signing > never outlives the absolute session deadline 1ms
+ ✓ tests/access-token.test.ts > signing > never outlives the absolute session deadline 0ms
  ✓ tests/access-token.test.ts > rejection > accepts the unmodified baseline, so every rejection below has one cause 0ms
  ✓ tests/access-token.test.ts > rejection > header: typ JWT 0ms
  ✓ tests/access-token.test.ts > rejection > header: typ at+jwt 0ms
@@ -28,19 +31,19 @@
  ✓ tests/access-token.test.ts > rejection > header: prototype kid 0ms
  ✓ tests/access-token.test.ts > rejection > header: crit 0ms
  ✓ tests/access-token.test.ts > rejection > header: jku 0ms
- ✓ tests/access-token.test.ts > rejection > alg RS256, correctly signed with a key of that type 45ms
- ✓ tests/access-token.test.ts > rejection > alg PS256, correctly signed with a key of that type 50ms
- ✓ tests/access-token.test.ts > rejection > alg ES384, correctly signed with a key of that type 5ms
- ✓ tests/access-token.test.ts > rejection > alg ES512, correctly signed with a key of that type 4ms
+ ✓ tests/access-token.test.ts > rejection > alg RS256, correctly signed with a key of that type 21ms
+ ✓ tests/access-token.test.ts > rejection > alg PS256, correctly signed with a key of that type 23ms
+ ✓ tests/access-token.test.ts > rejection > alg ES384, correctly signed with a key of that type 2ms
+ ✓ tests/access-token.test.ts > rejection > alg ES512, correctly signed with a key of that type 3ms
  ✓ tests/access-token.test.ts > rejection > alg EdDSA, correctly signed with a key of that type 1ms
- ✓ tests/access-token.test.ts > rejection > our own algorithm name on another curve 2ms
- ✓ tests/access-token.test.ts > rejection > ECDSA signatures in DER form, of zeros, and of the wrong length 1ms
+ ✓ tests/access-token.test.ts > rejection > our own algorithm name on another curve 1ms
+ ✓ tests/access-token.test.ts > rejection > ECDSA signatures in DER form, of zeros, and of the wrong length 0ms
  ✓ tests/access-token.test.ts > rejection > refuses an oversized token even when it is authentic 0ms
  ✓ tests/access-token.test.ts > rejection > header: embedded jwk is never used as the key 0ms
- ✓ tests/access-token.test.ts > rejection > alg none and HS256 keyed with the public key 1ms
+ ✓ tests/access-token.test.ts > rejection > alg none and HS256 keyed with the public key 0ms
  ✓ tests/access-token.test.ts > rejection > claims: issuer 0ms
  ✓ tests/access-token.test.ts > rejection > claims: audience 0ms
- ✓ tests/access-token.test.ts > rejection > claims: audience list 1ms
+ ✓ tests/access-token.test.ts > rejection > claims: audience list 0ms
  ✓ tests/access-token.test.ts > rejection > claims: missing sub 0ms
  ✓ tests/access-token.test.ts > rejection > claims: missing sid 0ms
  ✓ tests/access-token.test.ts > rejection > claims: missing jti 0ms
@@ -50,14 +53,17 @@
  ✓ tests/access-token.test.ts > rejection > claims: missing aud 0ms
  ✓ tests/access-token.test.ts > rejection > claims: extra role claim 0ms
  ✓ tests/access-token.test.ts > rejection > claims: non-UUID subject 0ms
+ ✓ tests/access-token.test.ts > rejection > claims: non-UUID session 0ms
+ ✓ tests/access-token.test.ts > rejection > claims: non-UUID token ID 0ms
  ✓ tests/access-token.test.ts > rejection > claims: issued in the future 0ms
+ ✓ tests/access-token.test.ts > rejection > claims: issued one second beyond the tolerance 0ms
  ✓ tests/access-token.test.ts > rejection > claims: lifetime above policy 0ms
  ✓ tests/access-token.test.ts > rejection > claims: string exp 0ms
- ✓ tests/access-token.test.ts > rejection > wrong key, changed payload, changed signature, garbage and oversize 1ms
- ✓ tests/access-token.test.ts > rejection > reports EXPIRED only for an authentic token, at the exact boundary 1ms
- ✓ tests/access-token.test.ts > key rotation > distribute, switch, overlap, retire: no valid token is rejected on any replica 3ms
- ✓ tests/access-token.test.ts > key rotation > ends the overlap at its deadline even for an unexpired token 1ms
- ✓ tests/access-token.test.ts > key rotation > rejects a revoked key at once 1ms
+ ✓ tests/access-token.test.ts > rejection > wrong key, changed payload, changed signature, garbage and oversize 0ms
+ ✓ tests/access-token.test.ts > rejection > reports EXPIRED only for an authentic token, at the exact boundary 0ms
+ ✓ tests/access-token.test.ts > key rotation > distribute, switch, overlap, retire: no valid token is rejected on any replica 1ms
+ ✓ tests/access-token.test.ts > key rotation > ends the overlap at its deadline even for an unexpired token 0ms
+ ✓ tests/access-token.test.ts > key rotation > rejects a revoked key at once 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with no active key 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with two active keys 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with duplicate id 0ms
@@ -69,23 +75,28 @@
  ✓ tests/access-token.test.ts > key rotation > refuses to start with end date on the active key 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with mismatched pair 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with malformed key id 0ms
- ✓ tests/access-token.test.ts > key rotation > refuses to start with RSA key 23ms
- ✓ tests/access-token.test.ts > key rotation > refuses to start with curve P-384 1ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with RSA key 34ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with curve P-384 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with curve secp256k1 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with Ed25519 key 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with private key on another curve 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with private part on a retired key 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":null} 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":0} 0ms
- ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":86400} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":59} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"lifetimeSeconds":601} 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"clockToleranceSeconds":null} 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"clockToleranceSeconds":600} 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":""} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":"a.example.test"} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":"http://a.example.test"} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":"https://a.example.test?x=1"} 0ms
+ ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"issuer":"https://a.example.test#x"} 0ms
  ✓ tests/access-token.test.ts > key rotation > refuses to start with policy {"audience":""} 0ms
- ✓ tests/access-token.test.ts > key rotation > loads a PEM key and surfaces provider failures instead of calling them invalid tokens 3ms
+ ✓ tests/access-token.test.ts > key rotation > loads a PEM key and surfaces provider failures instead of calling them invalid tokens 1ms
 
  Test Files  2 passed (2)
-      Tests  82 passed (82)
-   Start at  13:40:07
-   Duration  335ms (tests 63%, transform 22%, import 13%, worker 1%)
+      Tests  90 passed (90)
+   Start at  14:07:05
+   Duration  203ms (tests 76%, import 17%, transform 5%, worker 2%)
 

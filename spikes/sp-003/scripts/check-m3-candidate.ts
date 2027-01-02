@@ -1,5 +1,5 @@
 // Evidence for M3 Checkpoint A (A4, A6): applies sql/m3-candidate.sql to an M2 database and tries to break it.
-// That database holds 1,000 accounts and one message, but no claims, credentials or proofs. CI does not run this; M3.1 moves it into the tests.
+// That database holds 1,000 accounts and one message, but no claims, credentials or proofs. tests/m3.test.ts runs this, also in CI.
 // Usage: SPIKE_ADMIN_URL=postgresql://... node scripts/check-m3-candidate.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";

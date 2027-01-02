@@ -72,6 +72,38 @@ describe("candidate schema", () => {
   ])("refused: %s", async (_name, who, sql) => { await expect(who().query(sql)).rejects.toMatchObject({ code: "42501" }); });
 });
 
+describe("rights and isolation", () => {
+  it("the product role has exactly the rights of A9 on the new tables", async () => {
+    const { rows } = await admin.query(`SELECT table_name AS name, string_agg(privilege_type, ' ' ORDER BY privilege_type) AS rights FROM information_schema.role_table_grants
+      WHERE table_schema = 'identity' AND grantee LIKE '%_runtime' AND table_name = ANY($1) GROUP BY 1 ORDER BY 1`, [["sessions", "refresh_tokens", "familiar_devices", "authentication_lockouts", "rejection_counts"]]);
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.rights]))).toEqual({
+      sessions: "INSERT SELECT UPDATE", refresh_tokens: "INSERT SELECT UPDATE", authentication_lockouts: "INSERT SELECT UPDATE", rejection_counts: "INSERT SELECT UPDATE", familiar_devices: "DELETE INSERT SELECT UPDATE",
+    });
+  });
+  it("every write keeps its rule when the database defaults to repeatable read", async () => {
+    const strict = db.runtime({ options: "-c default_transaction_isolation=repeatable\\ read" });
+    expect((await strict.query("SHOW default_transaction_isolation")).rows).toEqual([{ default_transaction_isolation: "repeatable read" }]);
+    const deps = { pool: strict };
+    const id = await account();
+    const mine = await login(id, deps);
+    expect((await queued(ACCOUNT, id, Array.from({ length: 5 }, () => () => m3.refresh(deps, mine.refreshToken)))).map((r) => r.kind)).toEqual(["ROTATED", "REUSE", "INVALID", "INVALID", "INVALID"]);
+    const evidence = await m3.readEvidence(strict, id, false);
+    expect((await queued(ACCOUNT, id, Array.from({ length: 7 }, () => () => m3.decideLogin(deps, evidence)))).map(reason)).toEqual([...Array(4).fill("COUNTED"), "LOCKS", "LOCKED", "LOCKED"]);
+    const other = await account();
+    const s = await login(other, deps);
+    await admin.query("UPDATE identity.sessions SET created_at = now() - interval '5 minutes', last_activity_at = now() - interval '5 minutes' WHERE session_id = $1", [s.sessionId]);
+    expect(await queued(SESSION, s.sessionId, [1, 2].map(() => () => m3.recordActivity(deps, other, s.sessionId)))).toEqual(["EXTENDED", "RECENT"]);
+    const [replaced] = await queued("SELECT 1 FROM identity.password_credentials WHERE account_id = $1 FOR UPDATE", other, [() => m3.rehash(strict, other, HASH, "$argon2id$re")] as const,
+      (holder) => holder.query("UPDATE identity.password_credentials SET password_hash = '$argon2id$new' WHERE account_id = $1", [other]));
+    expect(replaced).toBe(false);
+    const processes = Array.from({ length: 4 }, () => new m3.RejectionCounts(strict, () => 0));
+    for (let round = 0; round < 25; round++) { for (const p of processes) p.add("ISOLATION", "X"); await Promise.all(processes.map((p) => p.flush(true))); }
+    expect((await admin.query("SELECT count::int AS n FROM identity.rejection_counts WHERE event_type = 'ISOLATION'")).rows).toEqual([{ n: 100 }]);
+    await admin.query("DELETE FROM identity.rejection_counts");
+    await strict.end();
+  });
+});
+
 describe("password failures (A3)", () => {
   const T0 = new Date("2027-01-01T00:00:00Z");
   const at = (ms: number) => ({ pool: a, clock: () => new Date(+T0 + ms) });
@@ -130,8 +162,11 @@ describe("password failures (A3)", () => {
     await admin.query("INSERT INTO identity.roles (role_id, code, status, name, created_at, updated_at) VALUES ($1, 'SUPPORT', 'ACTIVE', 'S', now(), now())", [role]);
     await admin.query("INSERT INTO identity.permissions VALUES ($1, 'identity.account.read', 'ACTIVE', NULL, now(), now())", [permission]);
     await admin.query("INSERT INTO identity.role_permissions VALUES ($1, $2, now())", [role, permission]);
+    for (let i = 0; i < 2; i++) await attempt({ pool: a }, id, false);
     const [result] = await queued(ACCOUNT, id, [() => attempt({ pool: a }, id, true)] as const, (holder) => holder.query("INSERT INTO identity.account_roles VALUES ($1, $2, now())", [id, role]));
     expect(reason(result)).toBe("MFA_UNAVAILABLE");
+    // A right password alone clears nothing.
+    expect((await admin.query("SELECT cardinality(recent_failures) AS n FROM identity.authentication_lockouts WHERE account_id = $1", [id])).rows).toEqual([{ n: 2 }]);
     expect(await count("sessions WHERE account_id = $1", id)).toBe(0);
   });
 
@@ -247,6 +282,7 @@ describe("refresh (A4)", () => {
       const results = await queued(ACCOUNT, id, Array.from({ length: 10 }, (_, i) => () => m3.refresh({ pool: pool(i) }, mine.refreshToken)));
       expect(results.map((r) => r.kind)).toEqual(["ROTATED", "REUSE", ...Array(8).fill("INVALID")]);
       expect(await session(mine.sessionId)).toMatchObject({ revoked_reason: "REFRESH_REUSE" });
+      expect(await count("security_events WHERE session_id = $1 AND event_type = 'SESSION_REVOKED'", mine.sessionId)).toBe(1);
       expect(await count("security_events WHERE session_id = $1 AND event_type = 'REFRESH_TOKEN_REUSE_DETECTED'", mine.sessionId)).toBe(1);
       expect((await m3.refresh({ pool: a }, other.refreshToken)).kind).toBe("ROTATED");
     }
@@ -314,7 +350,9 @@ describe("refresh (A4)", () => {
     expect((await m3.refresh(back, mine.refreshToken)).kind).toBe("ROTATED");
     expect(await m3.recordActivity(back, id, mine.sessionId)).toBe("RECENT");
     expect(await m3.endSession(back, { accountId: id, sessionId: mine.sessionId }, "LOGOUT")).toBe("ENDED");
-    expect((await session(mine.sessionId)).absolute_expires_at).toEqual(absolute_expires_at);
+    const ended = await session(mine.sessionId);
+    expect(ended.absolute_expires_at).toEqual(absolute_expires_at);
+    expect(ended.revoked_at).toEqual(last_activity_at); // not before it
   });
   it("a session that expires while the refresh waits is over", async () => {
     const id = await account();
@@ -343,12 +381,14 @@ describe("refresh (A4)", () => {
     const T0 = new Date("2027-01-01T00:00:00Z");
     const clock = (offset: number) => ({ pool: a, clock: () => new Date(+T0 + offset) });
     const mine = await login(id, clock(0));
+    const before = async () => { const { last_activity_at, idle_expires_at, absolute_expires_at } = await session(mine.sessionId); return { last_activity_at, idle_expires_at, absolute_expires_at }; };
     if (kind === "absolute") await admin.query("UPDATE identity.sessions SET idle_expires_at = absolute_expires_at WHERE session_id = $1", [mine.sessionId]);
+    const deadlines = await before();
     expect(await m3.verifySession(clock(ms - 1), id, mine.sessionId)).toBe(true);
     expect(await m3.verifySession(clock(ms), id, mine.sessionId)).toBe(false);
     expect((await m3.refresh(clock(ms), mine.refreshToken, randomUUID())).kind).toBe("INVALID");
     expect((await m3.refresh(clock(ms - 1), mine.refreshToken)).kind).toBe("ROTATED");
-    expect((await session(mine.sessionId)).last_activity_at).toEqual(T0); // a refresh is no activity
+    expect(await before()).toEqual(deadlines); // a refresh is no activity and extends nothing
   });
 });
 
@@ -511,9 +551,33 @@ describe("refusal counts and cleanup (A9)", () => {
     await admin.query("UPDATE identity.sessions SET created_at = now() - interval '40 days', last_activity_at = now() - interval '40 days', idle_expires_at = now() - interval '29 days' WHERE session_id = $1", [recent.sessionId]);
     await admin.query("UPDATE identity.familiar_devices SET created_at = now() - interval '91 days', expires_at = now() - interval '1 day' WHERE token_digest = $1", [m3.digest(old.deviceSecret)]);
     await admin.query("INSERT INTO identity.rejection_counts VALUES ('X', 'X', now() - interval '91 days', 1)");
+    const live = await count("familiar_devices WHERE expires_at > now()");
+    expect(live).toBeGreaterThan(1);
     expect(await m3.cleanUp(maintenance)).toMatchObject({ sessions: 1, counts: 1 });
+    expect([await count("familiar_devices WHERE expires_at > now()"), await count("familiar_devices WHERE expires_at <= now()")]).toEqual([live, 0]);
     expect(await count("refresh_tokens WHERE session_id = $1", old.sessionId)).toBe(0);
     expect(await count("refresh_tokens WHERE session_id = $1", recent.sessionId)).toBe(1);
     expect(await count("authentication_lockouts WHERE account_id = $1 AND device_id IS NOT NULL", id)).toBe(0);
+  });
+  it.each([true, false])("a device that expires during a login is not deleted under it, right password: %s", async (right) => {
+    const id = await account();
+    const { deviceSecret } = await login(id);
+    const evidence = await m3.readEvidence(a, id, right, deviceSecret);
+    await admin.query("UPDATE identity.familiar_devices SET expires_at = clock_timestamp() + interval '300 milliseconds' WHERE account_id = $1", [id]);
+    const holder = await admin.connect();
+    try {
+      await holder.query("BEGIN");
+      await holder.query("LOCK TABLE identity.authentication_lockouts IN ACCESS EXCLUSIVE MODE"); // stops the login after it chose the device
+      const deciding = m3.decideLogin({ pool: a }, evidence);
+      await waiters(1);
+      await sleep(400);
+      const cleaning = m3.cleanUp(maintenance);
+      await waiters(2);
+      await holder.query("COMMIT");
+      const result = await deciding;
+      await cleaning;
+      expect(reason(result)).toBe(right ? "AUTHENTICATED" : "COUNTED");
+      if (result.kind === "AUTHENTICATED") expect(await count("familiar_devices WHERE token_digest = $1", m3.digest(result.deviceSecret))).toBe(1);
+    } finally { await holder.query("ROLLBACK"); holder.release(); }
   });
 });

@@ -18,7 +18,7 @@ export const API = "https://api.example.test";
 const ABSOLUTE_SECONDS = 86_400;
 const DEVICE_SECONDS = 90 * 86_400;
 
-interface Session { readonly id: string; current: string; readonly used: Set<string>; live: boolean; readonly created: number }
+interface Session { readonly id: string; current: string; readonly used: Set<string>; live: boolean; created: number }
 export interface Seen { readonly method: string; readonly host: string; readonly path: string; readonly origin: string | undefined; readonly cookies: readonly string[]; status: number; code: string | undefined }
 
 // --- The rules under test ------------------------------------------------------
@@ -42,6 +42,9 @@ export class TestServer {
   /** What the Host configured. The module must not depend on it. */
   cors: "exact" | "reflects everything" = "exact";
   outage = false;
+  /** Refreshes wait until this many have arrived, so that they really meet. */
+  meet = 0;
+  #waiting: (() => void)[] = [];
   allowedOrigins: readonly string[] = [APP];
   readonly #bff = new Map<string, Session>();
   #closers: (() => void)[] = [];
@@ -52,7 +55,7 @@ export class TestServer {
     let key: Buffer; let cert: Buffer;
     try {
       execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=example.test",
-        "-addext", "subjectAltName=DNS:*.example.test,DNS:evil.test", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem")], { stdio: "ignore" });
+        "-addext", "subjectAltName=DNS:*.example.test,DNS:evil.test,DNS:*.example.test.evil.test", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem")], { stdio: "ignore" });
       [key, cert] = [readFileSync(join(directory, "key.pem")), readFileSync(join(directory, "cert.pem"))];
     } finally { rmSync(directory, { recursive: true }); }
     const https = createServer({ key, cert }, (request, response) => { void this.#handle(request, response); });
@@ -77,6 +80,9 @@ export class TestServer {
     const seen: Seen = { method: request.method ?? "", host, path, origin: request.headers.origin, cookies: [...cookies.keys()], status: 0, code: undefined };
     this.seen.push(seen);
     for await (const _ of request); // the body does not matter here
+    if (this.meet > 0 && path === "/sessions/refresh" && request.method === "POST") {
+      await new Promise<void>((resolve) => { this.#waiting.push(resolve); if (this.#waiting.length === this.meet) { this.meet = 0; for (const go of this.#waiting.splice(0)) go(); } });
+    }
     const answer = (status: number, body?: { code?: string } & Record<string, unknown>, setCookies: string[] = []) => {
       seen.status = status; seen.code = body?.code;
       if (setCookies.length) response.setHeader("Set-Cookie", setCookies);

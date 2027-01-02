@@ -85,7 +85,8 @@ export async function decideLogin(deps: Deps, evidence: Evidence): Promise<Login
     if (account?.status !== "ACTIVE" || credential?.revision !== evidence.revision || account.version !== evidence.version) return { kind: "REFUSED", reason: "STALE" };
     const { now } = account;
     const device = evidence.deviceSecret === undefined ? undefined : (await tx.query<{ device_id: string; created_at: Date }>(
-      "SELECT device_id, created_at FROM identity.familiar_devices WHERE token_digest = $1 AND account_id = $2 AND security_version = $3 AND expires_at > $4",
+      // Locked, so that the cleanup cannot delete it before the counter or the new expiry is written.
+      "SELECT device_id, created_at FROM identity.familiar_devices WHERE token_digest = $1 AND account_id = $2 AND security_version = $3 AND expires_at > $4 FOR UPDATE",
       [digest(evidence.deviceSecret), accountId, account.version, now])).rows[0];
     const deviceId = device?.device_id ?? null;
     const counter = (await tx.query<Counter>(
@@ -136,8 +137,8 @@ export async function decideLogin(deps: Deps, evidence: Evidence): Promise<Login
 }
 
 /** Runs after the login committed. No lock on the account: the condition on the old hash is enough. */
-export const rehash = async (pool: pg.Pool, accountId: string, oldHash: string, newHash: string): Promise<boolean> =>
-  (await pool.query("UPDATE identity.password_credentials SET password_hash = $3, updated_at = clock_timestamp() WHERE account_id = $1 AND password_hash = $2", [accountId, oldHash, newHash])).rowCount === 1;
+export const rehash = async (pool: pg.Pool, accountId: string, oldHash: string, newHash: string): Promise<boolean> => inTransaction({ pool }, async (tx) =>
+  (await tx.query("UPDATE identity.password_credentials SET password_hash = $3, updated_at = clock_timestamp() WHERE account_id = $1 AND password_hash = $2", [accountId, oldHash, newHash])).rowCount === 1);
 
 // --- Limits (SEC-001) --------------------------------------------------------
 
@@ -163,7 +164,7 @@ const lookUp = async (deps: Deps, token: string): Promise<TokenRow | undefined> 
 };
 
 async function revoke(tx: Tx, accountId: string, sessionId: string, reason: string, now: Date): Promise<void> {
-  await tx.query("UPDATE identity.sessions SET revoked_at = $2, revoked_reason = $3 WHERE session_id = $1 AND revoked_at IS NULL", [sessionId, now, reason]);
+  await tx.query("UPDATE identity.sessions SET revoked_at = greatest($2, last_activity_at), revoked_reason = $3 WHERE session_id = $1 AND revoked_at IS NULL", [sessionId, now, reason]);
   await event(tx, "SESSION_REVOKED", "SUCCESS", accountId, now, sessionId, reason);
 }
 
@@ -296,8 +297,8 @@ export class RejectionCounts {
     const rows = [...batch].sort(([a], [b]) => (a < b ? -1 : 1)).map(([key, count]) => [...key.split(" "), count] as const); // one order, so that two processes cannot deadlock
     try {
       this.writes++;
-      await this.pool.query(`INSERT INTO identity.rejection_counts AS c (event_type, scope, minute, count) SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::bigint[])
-        ON CONFLICT (event_type, scope, minute) DO UPDATE SET count = c.count + excluded.count`, [0, 1, 2, 3].map((column) => rows.map((row) => row[column])));
+      await inTransaction({ pool: this.pool }, (tx) => tx.query(`INSERT INTO identity.rejection_counts AS c (event_type, scope, minute, count) SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[], $4::bigint[])
+        ON CONFLICT (event_type, scope, minute) DO UPDATE SET count = c.count + excluded.count`, [0, 1, 2, 3].map((column) => rows.map((row) => row[column]))));
     } catch (error) {
       for (const [key, count] of batch) this.#pending.set(key, (this.#pending.get(key) ?? 0) + count);
       throw error;
@@ -305,11 +306,14 @@ export class RejectionCounts {
   }
 }
 
-/** With the maintenance role. Tokens and counters go with their parents. */
-export const cleanUp = async (pool: pg.Pool): Promise<{ sessions: number; devices: number; counts: number }> => ({
-  sessions: (await pool.query(`DELETE FROM identity.sessions s USING (SELECT session_id FROM identity.sessions WHERE idle_expires_at < statement_timestamp() - interval '30 days' ORDER BY session_id LIMIT 500) old
-    WHERE s.session_id = old.session_id AND s.idle_expires_at < statement_timestamp() - interval '30 days'`)).rowCount ?? 0,
-  devices: (await pool.query(`DELETE FROM identity.familiar_devices d USING (SELECT device_id FROM identity.familiar_devices WHERE expires_at < statement_timestamp() ORDER BY device_id LIMIT 500) old
-    WHERE d.device_id = old.device_id AND d.expires_at < statement_timestamp()`)).rowCount ?? 0,
-  counts: (await pool.query("DELETE FROM identity.rejection_counts WHERE minute < statement_timestamp() - interval '90 days'")).rowCount ?? 0,
-});
+/** With the maintenance role, one transaction for each kind. Tokens and counters go with their parents. */
+export async function cleanUp(pool: pg.Pool): Promise<{ sessions: number; devices: number; counts: number }> {
+  const remove = (sql: string) => inTransaction({ pool }, async (tx) => (await tx.query(sql)).rowCount ?? 0);
+  return {
+    sessions: await remove(`DELETE FROM identity.sessions s USING (SELECT session_id FROM identity.sessions WHERE idle_expires_at < statement_timestamp() - interval '30 days' ORDER BY session_id LIMIT 500) old
+      WHERE s.session_id = old.session_id AND s.idle_expires_at < statement_timestamp() - interval '30 days'`),
+    devices: await remove(`DELETE FROM identity.familiar_devices d USING (SELECT device_id FROM identity.familiar_devices WHERE expires_at < statement_timestamp() ORDER BY device_id LIMIT 500) old
+      WHERE d.device_id = old.device_id AND d.expires_at < statement_timestamp()`),
+    counts: await remove("DELETE FROM identity.rejection_counts WHERE minute < statement_timestamp() - interval '90 days'"),
+  };
+}

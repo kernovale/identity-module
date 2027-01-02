@@ -11,7 +11,7 @@ import { login, register, type Phases, type Replica } from "../src/flows.ts";
 import { KdfGate } from "../src/kdf-gate.ts";
 import { hashPassword, normalizeForLogin } from "../src/password.ts";
 
-const SECONDS = Number(process.argv[2] ?? 10);
+const SECONDS = Number(process.argv[2] ?? 8);
 const KINDS = [...ACCOUNTS, "control"] as const;
 type Kind = Account | "control";
 const REAL = ["pending", "active", "suspended", "locked"] as const;
@@ -60,12 +60,32 @@ async function run(flow: Flow, r: Replica, clients: number): Promise<Sample[]> {
 }
 const rows: Record<string, unknown>[] = [];
 const phaseRows: Record<string, unknown>[] = [];
+const parallelRows: Record<string, unknown>[] = [];
 const of = (samples: Sample[], kind: Kind, what: "total" | "phase") => samples.filter((s) => s.kind === kind).map((s) => s[what]);
 function report(flow: Flow, load: string, design: string, r: Replica, samples: Sample[]) {
   const against = (kind: Kind) => separation(of(samples, kind, "total"), of(samples, "unknown", "total"));
   const worst = REAL.map((kind) => ({ kind, s: against(kind) })).sort((x, y) => Math.abs(y.s - 0.5) - Math.abs(x.s - 0.5))[0]!;
   const totals = samples.map((s) => s.total);
   rows.push({ flow, load, design, "minimum ms": Math.round(r.minimumMs), samples: samples.length, "median ms": Math.round(quantile(totals, 0.5)), "p95 ms": Math.round(quantile(totals, 0.95)), "worst kind": `${worst.s.toFixed(2)} ${worst.kind}`, control: against("control").toFixed(2), "± noise": noise(of(samples, worst.kind, "total").length, of(samples, "unknown", "total").length).toFixed(2) });
+}
+/** Many logins for one account wait for its lock, which cannot happen to an unknown address. Two replicas, each with four hashes at once, so that the decisions meet. */
+async function oneAccount(design: string, phaseMs: number, first: number): Promise<void> {
+  const replicas = [1, 2].map(() => ({ ...replica(0, phaseMs), gate: new KdfGate({ concurrency: 4, queue: 16, maxWaitMs: 5000 }) }));
+  const samples: Sample[] = [];
+  for (let round = 0; round < 15; round++) {
+    await Promise.all(shuffled(Array.from({ length: 24 }, (_, i) => i)).map(async (i) => {
+      const kind = i < 12 ? "active" : i < 18 ? "unknown" : "control";
+      const phases: Phases = { before: 0, after: 0 };
+      const started = performance.now();
+      await login(replicas[i % 2]!, kind === "active" ? emailOf("active", first + round) : `FRESH${fresh++}@EXAMPLE.TEST`, wrong, phases);
+      samples.push({ kind, total: performance.now() - started, phase: phases.after });
+    }));
+  }
+  const unknown = of(samples, "unknown", "phase");
+  for (const kind of ["active", "control"] as const) {
+    const mine = of(samples, kind, "phase");
+    parallelRows.push({ design, kind, samples: mine.length, separation: separation(mine, unknown).toFixed(2), "± noise": noise(mine.length, unknown.length).toFixed(2), "median gap ms": (quantile(mine, 0.5) - quantile(unknown, 0.5)).toFixed(2), "max ms": quantile(mine, 1).toFixed(1) });
+  }
 }
 /** All loads together, because the phase does not contain the queue. */
 function reportPhase(flow: Flow, design: string, samples: Sample[]) {
@@ -97,7 +117,9 @@ try {
       reportPhase(flow, design, [...calm, ...samples, ...edge]);
     }
   }
+  for (const [design, phaseMs, first] of [["minimum only", 0, 300], ["fixed phases", 100, 320]] as const) await oneAccount(design, phaseMs, first);
   console.table(rows);
   console.table(phaseRows);
-  console.log(JSON.stringify({ node: process.version, platform: `${process.platform}-${process.arch}`, secondsPerCell: SECONDS, hashMs, lightClients, rows, phaseRows }));
+  console.table(parallelRows);
+  console.log(JSON.stringify({ node: process.version, platform: `${process.platform}-${process.arch}`, secondsPerCell: SECONDS, hashMs, lightClients, rows, phaseRows, parallelRows }));
 } finally { await db.close(); }
