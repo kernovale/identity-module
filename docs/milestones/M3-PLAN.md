@@ -1,0 +1,113 @@
+# M3 Plan: Login and Sessions
+**Status:** M3.0. [Checkpoint A](M3-CHECKPOINT-A.md) waits for the maintainer. No production code before Checkpoint B.
+
+Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
+
+## Baseline
+Verified on 2027-01-02, macOS arm64, Node.js 24.24.0, pnpm 12.31.0, PostgreSQL 18.7.
+
+| Item | Result |
+|---|---|
+| Start commit | `bc040722254df0c73f9a505437703810689b2a34`, the merge of [PR 5](https://github.com/kernovale/identity-module/pull/5). `main` and `feat/m3-login-sessions` both point to it |
+| CI on `main` | [Run 53247629752](https://github.com/kernovale/identity-module/actions/runs/53247629752): all four jobs passed |
+| `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm lint`, `pnpm audit` | Pass, no known vulnerabilities |
+| `pnpm test` | 641 passed |
+| Database project, run as two parallel parts | 234 + 88 = 322 passed |
+| `pnpm test:packed` | 2 passed |
+| `verify-clean.sh` (SP-001) | 48 passed |
+| Spikes SP-002, 003, 004, 005, 008 | 58, 62, 28, 76, 83 passed |
+| `pnpm measure:timing` | **Not run.** Login changes the measurement, so M3.1 repeats it |
+
+The numbers equal those of the [M2 report](M2-REPORT.md#6-tests). No baseline failure.
+
+## Order of work
+| Phase | Content | Waits for |
+|---|---|---|
+| M3.0 | This plan, Checkpoint A, planning review | – |
+| M3.1 | Approved decisions into specifications and ADRs. SP-005 with ES256, SP-003 and SP-004 extensions, browser transport. Spike review. **Checkpoint B** | A |
+| M3.2 | Password login, lockout, familiar devices, migration. Draft PR, first login timing. Review | B |
+| M3.3 | Access tokens, sessions, refresh, revocation, activity, cleanup, refusal counts. Reviews of persistence, cryptography and sessions | M3.2 |
+| M3.4 | Profiles, cookies, CSRF, guards, OpenAPI per profile, example application. Review | M3.3 |
+| M3.5 | Tests across packages, browsers, faults, timing, populated migration, packed Host | M3.4 |
+| M3.6 | Report, documents, final review of the exact commit, **Checkpoint C** | M3.5 |
+
+The migration is written once, in M3.2, for all five tables. After the first push to a shared database it is not edited any more. Ports and migration have one owner. CI runs after every phase.
+
+## Requirements
+Evidence is empty until tests exist. "Partial" requirements stay partial in the M3 report.
+
+| Requirement | Accepted when | Package | Phase | Tests | Depends on | Evidence | Deferred |
+|---|---|---|---|---|---|---|---|
+| AUTH-002 | Same answer for every refusal. Stale proof refused. One bounded hash per attempt | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | – | Google login: M5 |
+| AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | – | Issue, verify, attempts, single use: M4. Linking: M5 |
+| AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | – | MFA completion: M4 |
+| PWD-001 (rehash) | An outdated hash is replaced without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | – | – |
+| PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | – | Reset by password reset, MFA counter: M4 |
+| SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | – | – |
+| SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | – | – |
+| SES-003 | One rotation at most, reuse ends the family, others unaffected, digest only | core, prisma | 3.3 | 10 parallel uses, outage, leak search | A4 | – | – |
+| SES-004 **partial** | Idempotent logout, also with an expired access token. Safe list. No access to others | core, prisma, nestjs | 3.3, 3.4 | HTTP, ownership | A6, C2 | – | Revoke others, logout-all routes: M4 |
+| SES-005 **partial** | A raised version ends all sessions and devices. History kept 30 days | core, prisma | 3.3 | PostgreSQL, cleanup | A4 | – | The changes that raise it: M4 to M6 |
+| SEC-001 | Login and refresh limits hold across replicas, before hashing | core, prisma | 3.2, 3.3 | Two replicas | A8 | – | Global limit: M7 |
+| SEC-002 | P-256 ring, rotation, separation | node | 3.1, 3.3 | SP-005 tests | A5 | – | Key operations: M7 |
+| SEC-003 **partial** | No session, refresh or device secret in URLs or logs | all | 3.5 | Leak search | A9 | – | Other token purposes: M4, M5 |
+| SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | – | Workflow cookie: M4, M5 |
+| SEC-005 **partial** | Events and notice commit with the change. Refusals counted | core, prisma, node | 3.3 | PostgreSQL, flood | A9 | – | Grant mismatch: M4. Denied permission: M6 |
+| SEC-006 | Database, key, queue or replica fault gives 503 and no access | all | 3.3 to 3.5 | Fault injection | A5, A6 | – | – |
+| API-001, API-003, API-004 | Public types, error codes and packed Host match the contract | all | 3.4, 3.5 | Contract, packed Host | A7 | – | – |
+
+Deferred work fails closed: the routes answer 404, and a start with a missing MFA mode is refused.
+
+## Gates
+| Gate | Source | Closed by |
+|---|---|---|
+| ES256 | M1, before M3 | M3.1, accepted at Checkpoint B |
+| Familiar devices: design | M1, M2 | Checkpoint A |
+| Familiar devices: isolation test | M1 | M3.2 |
+| Failure window and level reset | M1 | M3.2. The part about password reset: M4 |
+| Late password failure | M1 | M3.2, with a direct change of the credential. Real reset: M4 |
+| Parallel sessions | M1 | List and documentation in M3.4. Revoking others: M4, if C2 is accepted |
+| Rejection events: limits and CSRF | M1 | M3.3, M3.4 |
+| HTTP table, M3 rows | M1 | M3.4, browsers in M3.5 |
+| M3 tables reviewed | M1, decision 1 | Checkpoint A, then M3.2 |
+| Login uses the minimum answer time | M2 | M3.2, M3.5 |
+| Checkpoint B, Checkpoint C | M3 | Maintainer |
+
+## Spikes in M3.1
+| Spike | Question | Passes when |
+|---|---|---|
+| SP-005 | Do all rules hold with ES256? | Published vector, all attacks of the first run, wrong curve, RS256, rotation, retirement, provider failure, unsafe start. Encryption and HMAC tests unchanged. Cost of a check measured |
+| SP-003 | Do counters, sessions and refresh hold in real races? | Every item of A3, A4 and A6, with overlap observed in `pg_stat_activity`. Includes the revival trap of A6, and login against refresh and version change in both orders |
+| SP-004 | Does a mixed load stay bounded, and what does timing show? | Login and registration share one queue, memory stays bounded, no transaction open while hashing. Separation for five kinds of accounts, idle and behind a full queue, with and without rounding |
+| Browser | Do cookies and CSRF behave as designed? | Chromium and WebKit create, send, rotate and clear the cookies, page scripts cannot read them, foreign origins are refused |
+
+Each has deliberate faults and is reviewed by a sub-agent that did not write it.
+
+## Test strategy
+- **Races** use separate connections and wait until PostgreSQL reports the block. Otherwise a test could pass without any overlap.
+- **Time** is moved in the database rows or passed in, not waited for. One real wait tests each deadline behind a lock.
+- **Deliberate faults**, each of which must fail a test: no account lock, clock before the lock, no revision check, device counter mixed with the general one, no reuse detection, reuse thrown instead of returned, limit before reuse, activity in one statement, no version check, signature only, no `Origin` check, credentials before the commit.
+- **Migration** starts from a database that real M2 code filled.
+- **Parallel runs:** package tests, cross-package tests and packed Host use separate roles and databases and run side by side. Timing runs alone.
+
+## Risks carried over from M2
+| Risk | In M3 |
+|---|---|
+| Answer times reveal accounts when work exceeds the minimum | **Decide in [A8](M3-CHECKPOINT-A.md#a8-limits-hashing-and-timing)**, measure in M3.1 and M3.5 |
+| Missing email code key in `OTP` mode | Unchanged: M7, gates R3 and R5 |
+| Block list from 2020 | Unchanged: gate R3 |
+| Real mail provider, browser consumer | Unchanged: M8. M3 tests only cookies and CSRF in browsers |
+| Connection poolers, load, failover | Unchanged: M7 |
+| Key operations, incident runbook | Unchanged: M7. M3 adds the signing key to it |
+
+None of them is closed by M3.
+
+## Reviews
+Separate sub-agents, review-only, one for each: planning, spikes, login and lockout, persistence and races, tokens and keys, sessions and refresh, HTTP, final commit. They get specifications, code and test output, not the opinion of the implementer.
+
+| Review | Commit | Findings | State |
+|---|---|---|---|
+| Planning and architecture | – | – | Pending |
+
+## Entry gates for M4
+To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.
