@@ -127,16 +127,21 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Spikes, second round | `0b7cbb7` | No P0, 1 P1, 2 P2, 6 P3 | All corrected |
 | Spikes, third round | `66ae339` | No P0, P1 or P2, 4 P3 | Corrected, not reviewed again |
 | Login and lockout | `370a6d9` | No P0 or P1, 1 P2, 6 P3 | P2 corrected, P3 [below](#open-points-of-the-login-review) |
+| Login and lockout, second round | `282d95f` | First P2 closed. No P0 or P1, 1 P2, 3 P3 | All corrected |
 
 ### Open points of the login review
-The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The minor findings:
+The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The second round found ten more of the same kind, above all that counters and the administrator check were never tested with two accounts. Each of those fails a test now too.
+
+For M3.3: the in-memory fakes repeat the conditions of the SQL, so each new store method gets a PostgreSQL test with two accounts from the start.
+
+The minor findings:
 
 | Finding | Result |
 |---|---|
-| After `familiarDeviceSeconds` is lowered, the expiry no longer shows which device was used last (B1) | Documented for Hosts. A column for the last use would solve it, but changes the approved table. **Maintainer decides** |
+| After `familiarDeviceSeconds` is lowered, the expiry no longer shows which device was used last (B1) | Documented for Hosts. A column for the last use would solve it, but changes the approved table. Cheapest before the migration reaches a shared database. **Maintainer decides** |
 | If the database work after the hash fails for an existing account only (its row is locked for about 9 seconds, or one insert is refused), it answers 503 or 500, and an unknown address still gets the normal refusal | Open. A8 names only time as a remaining signal. We found no practical way for an outsider to cause it. **Maintainer decides** whether to accept it |
-| The migration can deadlock with an email confirmation | Documented. Another order would deadlock with registration instead. Nothing stays half done |
-| A retired role or permission does not make an administrator | Kept: it grants nothing ([RBAC](../../specs/authorization/rbac.md)). M6 has to end sessions when it activates one again |
+| The migration can deadlock with an email confirmation or with a registration after an expired one | Documented. Another order would deadlock with new registrations instead, as the reviewer reproduced. Nothing stays half done |
+| A retired role or permission does not make an administrator | Kept: it grants nothing ([RBAC](../../specs/authorization/rbac.md)). If M6 activates one again, sessions from before have no MFA evidence. [A2](M3-CHECKPOINT-A.md#a2-login-results-and-challenges) leaves that check to M6 |
 | README incomplete about answer times | Corrected |
 | A later change of the hash parameters could be undone by old processes during an update | Noted in the code. No effect today |
 
