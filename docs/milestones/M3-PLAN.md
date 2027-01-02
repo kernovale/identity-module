@@ -1,5 +1,5 @@
 # M3 Plan: Login and Sessions
-**Status:** M3.2 in progress. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
+**Status:** M3.1 to M3.3 done, M3.4 waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
 
 Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
 
@@ -40,19 +40,19 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 |---|---|---|---|---|---|---|---|
 | AUTH-002 | Same answer for every refusal. Stale proof refused. One hash decides, bounded by the queue | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts), [timing](#login-timing) | Google login: M5 |
 | AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | – | Issue, verify, attempts, single use: M4. Linking: M5 |
-| AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | – | MFA completion: M4 |
+| AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [lost commit](../../packages/identity-prisma/test/outages.test.ts) | MFA completion: M4 |
 | PWD-001 (rehash) | An outdated hash is replaced after the commit, without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | – |
 | PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | [rules](../../packages/identity-core/test/lockout.test.ts), [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | Reset by password reset, MFA counter: M4 |
-| SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | – | – |
-| SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | – | – |
-| SES-003 | One rotation at most, reuse ends the family, others unaffected, digest only | core, prisma | 3.3 | 10 parallel uses, outage, leak search | A4 | – | – |
-| SES-004 **partial** | Idempotent logout, also with an expired access token. Safe list. No access to others | core, prisma, nestjs | 3.3, 3.4 | HTTP, ownership | A6, C2 | – | Revoke others, logout-all routes: M4 |
-| SES-005 **partial** | A raised version ends all sessions and devices. History kept 30 days | core, prisma | 3.3 | PostgreSQL, cleanup | A4 | – | The changes that raise it: M4 to M6 |
-| SEC-001 | Login and refresh limits hold across replicas, before hashing | core, prisma | 3.2, 3.3 | Two replicas | A8 | – | Global limit: M7 |
-| SEC-002 | P-256 ring, rotation, separation | node | 3.1, 3.3 | SP-005 tests | A5 | – | Key operations: M7 |
+| SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | [tokens and keys](../../packages/identity-node/test/access-tokens.test.ts), [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts) | – |
+| SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts). Marked routes: M3.4 | – |
+| SES-003 | One rotation at most, reuse ends the family, others unaffected, digest only | core, prisma | 3.3 | 10 parallel uses, outage, leak search | A4 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [leaks](../../tests/database/leaks.test.ts), [mail](../../tests/database/registration.test.ts) | – |
+| SES-004 **partial** | Idempotent logout, also with an expired access token. Safe list. No access to others | core, prisma, nestjs | 3.3, 3.4 | HTTP, ownership | A6, C2 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts). HTTP: M3.4 | Revoke others, logout-all routes: M4 |
+| SES-005 **partial** | A raised version ends all sessions and devices. History kept 30 days | core, prisma | 3.3 | PostgreSQL, cleanup | A4 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [cleanup](../../packages/identity-prisma/test/cleanup.test.ts) | The changes that raise it: M4 to M6 |
+| SEC-001 | Login and refresh limits hold across replicas, before hashing | core, prisma | 3.2, 3.3 | Two replicas | A8 | [login](../../packages/identity-prisma/test/login.test.ts), [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [limits](../../packages/identity-prisma/test/limits.test.ts) | Global limit: M7 |
+| SEC-002 | P-256 ring, rotation, separation | node | 3.1, 3.3 | SP-005 tests | A5 | [tokens and keys](../../packages/identity-node/test/access-tokens.test.ts) | Key operations: M7 |
 | SEC-003 **partial** | No session, refresh or device secret in URLs or logs | all | 3.5 | Leak search | A9 | – | Other token purposes: M4, M5 |
 | SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | – | Workflow cookie: M4, M5 |
-| SEC-005 **partial** | Events and notice commit with the change. Refusals counted | core, prisma, node | 3.3 | PostgreSQL, flood | A9 | – | Grant mismatch: M4. Denied permission: M6 |
+| SEC-005 **partial** | Events and notice commit with the change. Refusals counted | core, prisma, node | 3.3 | PostgreSQL, flood | A9 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts) | Grant mismatch: M4. Denied permission: M6 |
 | SEC-006 | Database, key, queue or replica fault gives 503 and no access | all | 3.3 to 3.5 | Fault injection | A5, A6 | – | – |
 | API-001, API-003, API-004 | Public types, error codes and packed Host match the contract | all | 3.4, 3.5 | Contract, packed Host | A7 | – | – |
 
@@ -80,7 +80,7 @@ These are direct calls of Core, because login has no route yet. M3.5 repeats the
 | Failure window and level reset | M1 | **Done** in M3.2. The part about password reset: M4 |
 | Late password failure | M1 | **Done** in M3.2, with a direct change of the credential. Real reset: M4 |
 | Parallel sessions | M1 | List and documentation in M3.4. Revoking others: M4 (C2) |
-| Rejection events: limits and CSRF | M1 | M3.3, M3.4 |
+| Rejection events: limits and CSRF | M1 | Limits: **done** in M3.3. CSRF: M3.4 |
 | HTTP table, M3 rows | M1 | M3.4, browsers in M3.5 |
 | M3 tables reviewed | M1, decision 1 | Checkpoint A, then M3.2 |
 | Login uses the minimum answer time | M2 | M3.2, M3.5 |

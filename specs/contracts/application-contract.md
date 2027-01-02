@@ -27,7 +27,7 @@ type AuthenticationResult =
 | Email | verify / resend / request, verify, cancel change |
 | ExternalIdentity | start/complete OIDC intent, link/unlink |
 | MFA | enroll/confirm, TOTP/recovery verify, status, replacement, regenerate codes |
-| Session | verify, touch meaningful activity, refresh, list, revoke, logout, logout-all |
+| Session | M3: `authenticate`, `refresh`, `logout`, `endReplaced`, `current`, `list`, `recordActivity`. M4, with a grant: revoke another session, logout-all |
 | Reauthentication | start/confirm purpose + target, session replacement & one-use grant |
 | Authorization | hasPermission / hasAllPermissions / hasAnyPermission (unknown or empty deny) |
 | Administration | scoped account, session, role and permissions management |

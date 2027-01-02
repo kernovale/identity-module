@@ -1,5 +1,5 @@
 # Project Context
-**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 to M2 merged, M3 in progress: password login exists in Core, without access tokens and without a route. All four packages contain registration and activation, including the mail worker and the HTTP routes. [`examples/nestjs-api`](../examples/nestjs-api) runs them.
+**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 to M2 merged, M3 in progress: password login, access tokens, refresh, logout and session lists exist in Core, without a route. All four packages contain registration and activation, including the mail worker and the HTTP routes. [`examples/nestjs-api`](../examples/nestjs-api) runs them.
 
 ## What is authoritative?
 - Accepted ADRs govern architecture; feature specifications govern behavior; public interfaces and OpenAPI govern interface shapes once reviewed and frozen; migrations govern physical persistence once implemented. Tests are evidence, not a substitute for requirements.

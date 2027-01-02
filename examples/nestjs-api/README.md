@@ -19,6 +19,6 @@ curl -i localhost:3000/api/v1/identity/auth/email-verification/confirm -H 'conte
   -d '{"verificationAction":"CONFIRM_EXISTING_CREDENTIAL","proofToken":"<proof>","password":"violet harbour lantern"}'
 ```
 
-204 means that the account is active. Login follows in M3.
+204 means that the account is active. Login works in Core and gets its routes in M3.4.
 
 Files: `settings.ts` reads the environment, `api.ts` and `worker.ts` are the two processes, `app.module.ts` is the product with its own route.

@@ -11,7 +11,7 @@ The packages are not published. `tests/packed/host.test.ts` runs these steps wit
    { "overrides": { "effect": "3.22.6", "mysql2": "3.27.0" } }
    ```
 3. Prepare the database roles and run `identity-migrate`, as in the [identity-prisma README](../packages/identity-prisma/README.md). It accepts only a Prisma engine whose hash it knows.
-4. Create keys, settings, API and worker as in the [example](../examples/nestjs-api/README.md). Details are in the READMEs of [identity-node](../packages/identity-node/README.md) and [identity-nestjs](../packages/identity-nestjs/README.md).
+4. Create keys (also a key pair for access tokens, an issuer and an audience for each environment), settings, API and worker as in the [example](../examples/nestjs-api/README.md). Details are in the READMEs of [identity-node](../packages/identity-node/README.md) and [identity-nestjs](../packages/identity-nestjs/README.md).
 5. Optional: to give every new account a role, create it with `deployRoles` and name its code as `defaultRole` in the settings of `createIdentity` and `checkConfiguration`. **Without that setting accounts activate without a role, and M2 has no way to add it later.**
 6. Schedule `cleanUp` daily. Never migrate at application start.
 
