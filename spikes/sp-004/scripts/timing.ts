@@ -11,7 +11,7 @@ import { login, register, type Phases, type Replica } from "../src/flows.ts";
 import { KdfGate } from "../src/kdf-gate.ts";
 import { hashPassword, normalizeForLogin } from "../src/password.ts";
 
-const SECONDS = Number(process.argv[2] ?? 12);
+const SECONDS = Number(process.argv[2] ?? 10);
 const KINDS = [...ACCOUNTS, "control"] as const;
 type Kind = Account | "control";
 const REAL = ["pending", "active", "suspended", "locked"] as const;
@@ -29,16 +29,25 @@ let fresh = 0;
 
 type Flow = "login" | "register";
 interface Sample { readonly kind: Kind; readonly total: number; readonly phase: number }
-/** `clients` requests are always under way, so 9 keep the queue full. Kinds take turns, in another order each round. */
+/** About one standard error of a separation when nothing differs. */
+const noise = (n: number, m: number) => Math.sqrt((n + m + 1) / (12 * n * m));
+function shuffled<T>(values: readonly T[]): T[] {
+  const out = [...values];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [out[i], out[j]] = [out[j]!, out[i]!]; }
+  return out;
+}
+/** `clients` requests are always under way, so 9 keep the queue full. Each round has every kind once, in random order. */
 async function run(flow: Flow, r: Replica, clients: number): Promise<Sample[]> {
   const samples: Sample[] = [];
-  const end = performance.now() + (r.phaseMs ? SECONDS : 4) * 1000;
+  const end = performance.now() + (r.phaseMs ? SECONDS : 3) * 1000;
   let turn = 0;
+  let round: Kind[] = [];
   await Promise.all(Array.from({ length: clients }, async (_, client) => {
     await sleep(client * 7);
     while (performance.now() < end) {
       const i = turn++;
-      const kind = KINDS[(i + Math.floor(i / KINDS.length)) % KINDS.length]!;
+      if (i % KINDS.length === 0) round = shuffled(KINDS);
+      const kind = round[i % KINDS.length]!;
       const email = kind === "unknown" || kind === "control" ? `FRESH${fresh++}@EXAMPLE.TEST` : emailOf(kind, i % N);
       const phases: Phases = { before: 0, after: 0 };
       const started = performance.now();
@@ -56,22 +65,27 @@ function report(flow: Flow, load: string, design: string, r: Replica, samples: S
   const against = (kind: Kind) => separation(of(samples, kind, "total"), of(samples, "unknown", "total"));
   const worst = REAL.map((kind) => ({ kind, s: against(kind) })).sort((x, y) => Math.abs(y.s - 0.5) - Math.abs(x.s - 0.5))[0]!;
   const totals = samples.map((s) => s.total);
-  rows.push({ flow, load, design, "minimum ms": Math.round(r.minimumMs), samples: samples.length, "median ms": Math.round(quantile(totals, 0.5)), "p95 ms": Math.round(quantile(totals, 0.95)), "worst kind": `${worst.s.toFixed(2)} ${worst.kind}`, control: against("control").toFixed(2) });
+  rows.push({ flow, load, design, "minimum ms": Math.round(r.minimumMs), samples: samples.length, "median ms": Math.round(quantile(totals, 0.5)), "p95 ms": Math.round(quantile(totals, 0.95)), "worst kind": `${worst.s.toFixed(2)} ${worst.kind}`, control: against("control").toFixed(2), "± noise": noise(of(samples, worst.kind, "total").length, of(samples, "unknown", "total").length).toFixed(2) });
 }
 /** All loads together, because the phase does not contain the queue. */
 function reportPhase(flow: Flow, design: string, samples: Sample[]) {
   const unknown = of(samples, "unknown", "phase");
   for (const kind of [...REAL, "control"] as const) {
     const mine = of(samples, kind, "phase");
-    phaseRows.push({ flow, design, kind, samples: mine.length, separation: separation(mine, unknown).toFixed(2), "median gap ms": (quantile(mine, 0.5) - quantile(unknown, 0.5)).toFixed(2), "p95 ms": quantile(mine, 0.95).toFixed(1), "max ms": quantile(mine, 1).toFixed(1) });
+    phaseRows.push({ flow, design, kind, samples: mine.length, separation: separation(mine, unknown).toFixed(2), "± noise": noise(mine.length, unknown.length).toFixed(2), "median gap ms": (quantile(mine, 0.5) - quantile(unknown, 0.5)).toFixed(2), "p95 ms": quantile(mine, 0.95).toFixed(1), "max ms": quantile(mine, 1).toFixed(1) });
   }
 }
 try {
   for (let i = 0; i < 10; i++) await login(replica(0, 0), emailOf("active", i), wrong);
+  const started = performance.now();
+  for (let i = 0; i < 10; i++) await hashPassword(wrong);
+  const hashMs = (performance.now() - started) / 10;
+  // Half the capacity, and never more than the queue holds.
+  const lightClients = Math.max(2, Math.min(8, Math.floor(500 / (2 * hashMs))));
   for (const flow of ["login", "register"] as const) {
     for (const [design, phaseMs] of [["minimum only", 0], ["fixed phases", 100]] as const) {
       const light = replica(500, phaseMs);
-      const calm = await run(flow, light, 10); // about 20 answers a second
+      const calm = await run(flow, light, lightClients);
       report(flow, "light", design, light, calm);
       const full = replica(100, phaseMs);
       const samples = await run(flow, full, 9);
@@ -85,5 +99,5 @@ try {
   }
   console.table(rows);
   console.table(phaseRows);
-  console.log(JSON.stringify({ node: process.version, platform: `${process.platform}-${process.arch}`, secondsPerCell: SECONDS, rows, phaseRows }));
+  console.log(JSON.stringify({ node: process.version, platform: `${process.platform}-${process.arch}`, secondsPerCell: SECONDS, hashMs, lightClients, rows, phaseRows }));
 } finally { await db.close(); }

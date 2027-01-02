@@ -1,32 +1,42 @@
-date: 2026-12-31T20:18:00Z
-node: v24.24.0, platform: Darwin arm64
-sources: 240a5dfd0823e7b2 (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
- ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3
- ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters
- ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions
- ✓ tests/argon2.test.ts > algorithm > salts every hash and rejects a tampered tag
- ✓ tests/argon2.test.ts > algorithm > asks for a rehash only when parameters differ
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with argon2i before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with old version before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with huge memory before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many passes before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many lanes before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with non-canonical base64 before doing any work
- ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with empty before doing any work
- ✓ tests/argon2.test.ts > password policy > 14 code points
- ✓ tests/argon2.test.ts > password policy > 15 code points
- ✓ tests/argon2.test.ts > password policy > 128 code points
- ✓ tests/argon2.test.ts > password policy > 129 code points
- ✓ tests/argon2.test.ts > password policy > counts and hashes the NFC form, so both spellings are one password
- ✓ tests/argon2.test.ts > password policy > keeps surrounding spaces
- ✓ tests/argon2.test.ts > password policy > rejects lone surrogates and oversized input
- ✓ tests/argon2.test.ts > password policy > applies the blocklist without case sensitivity
- ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once
- ✓ tests/argon2.test.ts > KDF gate > releases the slot when work fails
- ✓ tests/argon2.test.ts > KDF gate > does not let the timer of a started job remove another waiter
- ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 0
- ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of NaN
- ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of Infinity
- ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 1.5
- ✓ tests/argon2.test.ts > KDF gate > gives up on a waiter after the limit and stays usable
-      Tests  28 passed (28)
+
+ RUN  v5.1.2 spikes/sp-004
+
+ ✓ tests/argon2.test.ts > algorithm > matches the Argon2id vector in RFC 9106, section 5.3 2ms
+ ✓ tests/argon2.test.ts > algorithm > uses exactly the approved parameters 31ms
+ ✓ tests/argon2.test.ts > algorithm > interoperates with the argon2 package in both directions 142ms
+ ✓ tests/argon2.test.ts > algorithm > salts every hash and rejects a tampered tag 87ms
+ ✓ tests/mixed-load.test.ts > one queue for both: with one place busy, 8 of 60 are served, the rest refused at once, counting nothing, and memory stays bounded 324ms
+ ✓ tests/argon2.test.ts > algorithm > asks for a rehash only when parameters differ 288ms
+ ✓ tests/mixed-load.test.ts > no transaction is open > while a password is hashed 94ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with argon2i before doing any work 1ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with old version before doing any work 0ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with huge memory before doing any work 0ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many passes before doing any work 0ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with many lanes before doing any work 0ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with non-canonical base64 before doing any work 0ms
+ ✓ tests/argon2.test.ts > algorithm > refuses a stored hash with empty before doing any work 0ms
+ ✓ tests/argon2.test.ts > password policy > 14 code points 0ms
+ ✓ tests/argon2.test.ts > password policy > 15 code points 0ms
+ ✓ tests/argon2.test.ts > password policy > 128 code points 0ms
+ ✓ tests/argon2.test.ts > password policy > 129 code points 0ms
+ ✓ tests/argon2.test.ts > password policy > counts and hashes the NFC form, so both spellings are one password 93ms
+ ✓ tests/argon2.test.ts > password policy > keeps surrounding spaces 0ms
+ ✓ tests/argon2.test.ts > password policy > rejects lone surrogates and oversized input 0ms
+ ✓ tests/argon2.test.ts > password policy > applies the blocklist without case sensitivity 0ms
+ ✓ tests/argon2.test.ts > KDF gate > never exceeds its concurrency, and rejects beyond the queue at once 63ms
+ ✓ tests/argon2.test.ts > KDF gate > releases the slot when work fails 0ms
+ ✓ tests/argon2.test.ts > KDF gate > does not let the timer of a started job remove another waiter 2ms
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 0 0ms
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of NaN 0ms
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of Infinity 0ms
+ ✓ tests/argon2.test.ts > KDF gate > refuses a wait limit of 1.5 0ms
+ ✓ tests/argon2.test.ts > KDF gate > gives up on a waiter after the limit and stays usable 82ms
+ ✓ tests/mixed-load.test.ts > no transaction is open > during the pause, and the place in the queue is free 852ms
+ ✓ tests/mixed-load.test.ts > a failed decision takes the fixed time too 459ms
+ ✓ tests/mixed-load.test.ts > 18 parallel logins for one account from two replicas: five failures count, and each decision stays far below the fixed time 432ms
+
+ Test Files  2 passed (2)
+      Tests  33 passed (33)
+   Start at  13:40:17
+   Duration  2.51s (tests 97%, transform 2%, import 1%)
+

@@ -145,6 +145,25 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect(last("/sessions/logout")!.origin).toBe("null");
       expect(server.sessions.at(-1)!.live).toBe(true);
     });
+    it("our header does not make up for the origin null or a missing origin", async () => {
+      await login();
+      server.cors = "reflects everything"; // so the browser lets the script send our header
+      const attacker = await at("https://evil.test");
+      const answers = await attacker.evaluate((to) => new Promise<unknown>((resolve) => {
+        addEventListener("message", (event) => { resolve(event.data); });
+        const frame = document.createElement("iframe");
+        frame.sandbox.add("allow-scripts");
+        frame.srcdoc = `<script>fetch("${to}",{method:"POST",credentials:"include",headers:{"X-Identity-CSRF":"1"}}).then(r=>parent.postMessage(r.status,"*"),()=>parent.postMessage("blocked","*"))</script>`;
+        document.body.append(frame);
+      }), `${API}/auth/login`);
+      expect(answers).toBe(403);
+      expect(last("/auth/login")).toMatchObject({ origin: "null", status: 403 });
+      // A browser always sends an origin with POST, so this request is made without one.
+      const sent = await context.request.post(`${API}/sessions/logout`, { headers: { "X-Identity-CSRF": "1" } });
+      expect(sent.status()).toBe(403);
+      expect(last("/sessions/logout")!.origin).toBeUndefined();
+      expect(server.sessions.at(-1)!.live).toBe(true);
+    });
     it("a native mount refuses every page", async () => {
       server.cors = "reflects everything";
       for (const origin of [APP, "https://evil.test"]) expect(status(await call(await at(origin), `${API}/native/auth/login`))).toBe(403);
