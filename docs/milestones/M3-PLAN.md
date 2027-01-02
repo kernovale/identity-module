@@ -1,5 +1,5 @@
 # M3 Plan: Login and Sessions
-**Status:** M3.1 to M3.4 done, M3.5 waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
+**Status:** M3.1 to M3.5 done, M3.6 waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
 
 Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
 
@@ -50,11 +50,11 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 | SES-005 **partial** | A raised version ends all sessions and devices. History kept 30 days | core, prisma | 3.3 | PostgreSQL, cleanup | A4 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [cleanup](../../packages/identity-prisma/test/cleanup.test.ts) | The changes that raise it: M4 to M6 |
 | SEC-001 | Login and refresh limits hold across replicas, before hashing | core, prisma | 3.2, 3.3 | Two replicas | A8 | [login](../../packages/identity-prisma/test/login.test.ts), [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [limits](../../packages/identity-prisma/test/limits.test.ts) | Global limit: M7 |
 | SEC-002 | P-256 ring, rotation, separation | node | 3.1, 3.3 | SP-005 tests | A5 | [tokens and keys](../../packages/identity-node/test/access-tokens.test.ts) | Key operations: M7 |
-| SEC-003 **partial** | No session, refresh or device secret in URLs or logs | all | 3.5 | Leak search | A9 | – | Other token purposes: M4, M5 |
-| SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | [HTTP](../../packages/identity-nestjs/test/transport.test.ts), [contract](../../tests/contract/openapi.test.ts), [everything real](../../tests/database/http.test.ts). Browsers: M3.5 | Workflow cookie: M4, M5 |
+| SEC-003 **partial** | No session, refresh or device secret in URLs or logs | all | 3.5 | Leak search | A9 | [database, answers, events](../../tests/database/leaks.test.ts), [addresses and output in real browsers](../../tests/browser/suite.ts) | Other token purposes: M4, M5 |
+| SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | [HTTP](../../packages/identity-nestjs/test/transport.test.ts), [contract](../../tests/contract/openapi.test.ts), [everything real](../../tests/database/http.test.ts), [Chromium and WebKit](../../tests/browser/suite.ts) | Workflow cookie: M4, M5 |
 | SEC-005 **partial** | Events and notice commit with the change. Refusals counted | core, prisma, node | 3.3 | PostgreSQL, flood | A9 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts) | Grant mismatch: M4. Denied permission: M6 |
-| SEC-006 | Database, key, queue or replica fault gives 503 and no access | all | 3.3 to 3.5 | Fault injection | A5, A6 | – | – |
-| API-001, API-003, API-004 | Public types, error codes and packed Host match the contract | all | 3.4, 3.5 | Contract, packed Host | A7 | – | – |
+| SEC-006 | Database, key, queue or replica fault gives 503 and no access | all | 3.3 to 3.5 | Fault injection | A5, A6 | [all profiles over HTTP](../../tests/database/faults.test.ts), [PostgreSQL](../../packages/identity-prisma/test/outages.test.ts) | – |
+| API-001, API-003, API-004 | Public types, error codes and packed Host match the contract | all | 3.4, 3.5 | Contract, packed Host | A7 | [contract](../../tests/contract/openapi.test.ts), [packed Host](../../tests/packed/host.test.ts) | – |
 
 Deferred work fails closed: the routes answer 404, and a start with a missing MFA mode is refused.
 
@@ -69,7 +69,22 @@ Measured on 2027-01-02 with `tests/timing/login.test.ts`, 150 refused logins for
 | Suspended | 0.98 | 0.47 |
 | Locked | 0.99 | 0.48 |
 
-These are direct calls of Core. M3.5 repeats the measurement over HTTP.
+These are direct calls of Core.
+
+**Over HTTP** (M3.5, `tests/timing/login-http.test.ts`, same machine, two API processes or two servers in one process). The range covers pending, active, suspended and locked accounts:
+
+| Situation | Typical answer | Samples each | Unknown, second sample | Existing accounts |
+|---|---|---|---|---|
+| Defaults, one login after the other | 513 ms | 60 | 0.58 | 0.50 to 0.53 |
+| Defaults, 8 others keep the hash queue busy | 508 ms | 60 | 0.56 | 0.47 to 0.56 |
+| Defaults, 12 others, queue often full | 507 ms | 60 | 0.51 | 0.51 to 0.56 |
+| Defaults, 8 logins at once for one account, on two replicas | 515 ms | 150 | 0.55 | 0.52 to 0.58 |
+| Minimum of 100 ms, which the work exceeds | 272 ms | 100 | 0.56 | 0.55 to 0.58 |
+| The same with 6 others | 256 ms | 100 | 0.51 | 0.42 to 0.50 |
+| Minimum of 256 ms, which the work just reaches, 6 others | 263 ms | 100 | 0.47 | 0.47 to 0.52 |
+| **Minimum of 100 ms, 8 logins at once for one account** | 368 ms | 200 | 0.48 | **0.55 to 0.62** |
+
+Single logins show nothing in any situation. **Many logins at once for one account do, when the work exceeds the minimum:** the slowest of 8 answers came 1 to 2 ms later for an existing account. The database work of the others then competes with the last hash, and the fixed time cannot hide that. With the defaults it was not visible on this machine, where a hash takes about 25 ms. A Host whose minimum is too short for its server is exposed. This waits for the [maintainer](#open-points-of-m35).
 
 ## Gates
 | Gate | Source | Closed by |
@@ -81,9 +96,9 @@ These are direct calls of Core. M3.5 repeats the measurement over HTTP.
 | Late password failure | M1 | **Done** in M3.2, with a direct change of the credential. Real reset: M4 |
 | Parallel sessions | M1 | List and documentation: **done** in M3.4. Revoking others: M4 (C2) |
 | Rejection events: limits and CSRF | M1 | **Done**: limits in M3.3, CSRF in M3.4 |
-| HTTP table, M3 rows | M1 | **Done** in M3.4, browsers in M3.5 |
+| HTTP table, M3 rows | M1 | **Done** in M3.4 and M3.5 |
 | M3 tables reviewed | M1, decision 1 | Checkpoint A, then M3.2 |
-| Login uses the minimum answer time | M2 | M3.2, M3.5 |
+| Login uses the minimum answer time | M2 | **Done** in M3.2, measured [over HTTP](#login-timing) in M3.5 |
 | Checkpoint B, Checkpoint C | M3 | Maintainer |
 
 ## Spikes in M3.1
@@ -187,6 +202,18 @@ The four P2: `@Authenticated()` did nothing in an application without `APP_GUARD
 | A late refusal of an old refresh can clear the cookie of a newer login in another tab | The server cannot tell the two apart. Rule for clients: login, refresh and logout one at a time over all tabs |
 | `Problem.code` is an open string in the OpenAPI files | On purpose: new codes come with M4 to M6, and a closed list would break older clients |
 | The example's removal of expired credentials from memory has no test | Accepted: it is for local use and ends with the process |
+
+### Results of M3.5
+- **Browsers.** The built example runs behind local HTTPS with the host names of a real setup. 28 tests in each browser cover the whole way of a user, every cookie attribute, and foreign, sibling, similar and sandboxed pages, also when the Host answers CORS for every origin.
+- **Faults.** In all three profiles the database is away or only reads, and each port fails with an outage and with an unexpected error. Nobody gets in, nothing changes, and the same credentials work afterwards.
+- **Update from M2.** The test builds the merge commit of M2 and lets its own API and worker fill the database. The API of M2 keeps serving after the migration. The worker of M3 then sends a mail that M2 had encrypted, and the API of M3 accepts proofs and passwords from before.
+- **Packed Host.** It compiles the example against the packed types only, and all three profiles answer as their OpenAPI file says.
+
+### Open points of M3.5
+| Point | State |
+|---|---|
+| Many logins at once for one account show by 1 to 2 ms whether it exists, when the work exceeds the minimum answer time | **Waits for the maintainer.** The README of `identity-nestjs` tells Hosts how to choose the minimum. A limit of parallel logins for each account would also help, but changes A8 |
+| WebKit of Playwright is not Safari, and Firefox was not tested | Known since [SP-009](../technical-spikes/SP-009.md#limitations) |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.
