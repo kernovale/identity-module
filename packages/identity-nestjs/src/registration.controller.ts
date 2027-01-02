@@ -1,25 +1,16 @@
 import type { IncomingMessage } from "node:http";
 import { Body, Controller, HttpCode, Inject, Post, Req, UseFilters, UseGuards, VERSION_NEUTRAL } from "@nestjs/common";
-import type { ConfirmationError, Result } from "@kernovale/identity-core";
 import { AccessGuard, Public } from "./access.js";
 import { contextOf } from "./context.js";
 import { OPTIONS, type IdentityHttpOptions } from "./options.js";
-import { ProblemFilter, Refusal } from "./problems.js";
+import { ProblemFilter } from "./problems.js";
 import { readConfirmation, readRegister, readResend } from "./requests.js";
+import { succeed } from "./results.js";
 
 /** The same for every address (AUTH-001). */
 const ACCEPTED = { message: "If eligible, further instructions will be sent." };
 
-function succeed(result: Result<void, ConfirmationError>, proof: "proofToken" | "code" = "proofToken"): void {
-  if (result.ok) return;
-  const { error } = result;
-  if (error.code === "VALIDATION_FAILED") {
-    throw new Refusal(error.code, { errors: error.issues.map(({ field, reason }) => ({ field: field === "proof" ? proof : field, reason })) });
-  }
-  throw new Refusal(error.code, error.code === "RATE_LIMIT_EXCEEDED" ? { retryAfterSeconds: error.retryAfterSeconds } : {});
-}
-
-/** AUTH-001, EMAIL-001 and EMAIL-002 over HTTP. Every path here must also be in ROUTES. */
+/** AUTH-001, EMAIL-001 and EMAIL-002 over HTTP. Every path here must also be in `routesOf`. */
 @Controller({ path: "auth", version: VERSION_NEUTRAL })
 @UseGuards(AccessGuard)
 @UseFilters(ProblemFilter)

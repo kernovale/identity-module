@@ -1,6 +1,6 @@
 import type { AccountState } from "../account/account.js";
 
-export type RevocationReason = "LOGOUT" | "REPLACED" | "REFRESH_REUSE" | "REVOKED_BY_OWNER" | "LOGOUT_ALL" | "SECURITY_CHANGE";
+export type RevocationReason = "LOGOUT" | "REPLACED" | "NOT_DELIVERED" | "REFRESH_REUSE" | "REVOKED_BY_OWNER" | "LOGOUT_ALL" | "SECURITY_CHANGE";
 
 export interface SessionState {
   readonly sessionId: string;

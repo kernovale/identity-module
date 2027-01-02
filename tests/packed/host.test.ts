@@ -1,4 +1,4 @@
-// API-004: a Host outside the workspace installs the packed packages, migrates, registers and activates.
+// API-004: a Host outside the workspace installs the packed packages, migrates, registers, activates and signs in.
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, inject, it } from "vitest";
 import { parse } from "yaml";
 import { createSmtpServer, readMail, type TestSmtpServer } from "../../packages/identity-node/test/smtp-server.js";
 import { at } from "../../packages/identity-node/test/support.js";
-import { CONFIRM, post, REGISTER } from "../../packages/identity-nestjs/test/support.js";
+import { CONFIRM, cookiesOf, FROM_PAGE, LOGIN, post, REFRESH, REGISTER, send } from "../../packages/identity-nestjs/test/support.js";
 import { admin, bootstrap, query, roleName, urlFor } from "../../packages/identity-prisma/test/server.js";
 import { exampleIn } from "../database/processes.js";
 
@@ -65,7 +65,7 @@ it("installs one copy of Core, and the patched packages of the Prisma CLI", asyn
   }
 });
 
-it("refuses another engine, migrates with the pinned one, and then registers and activates", async () => {
+it("refuses another engine, migrates with the pinned one, and then registers, activates and signs in", async () => {
   await expect(migrate(process.execPath)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("not the pinned one") as string });
   expect(await tables()).toEqual([]);
   await migrate(server.enginePath);
@@ -80,6 +80,11 @@ it("refuses another engine, migrates with the pinned one, and then registers and
   const proofToken = new URL(/http:\S+/.exec(readMail(at(smtp.mails, 0).data).text)?.[0] ?? "").hash.slice("#proof=".length);
   expect((await post(port, CONFIRM, { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", proofToken, password: PASSWORD })).status).toBe(204);
   expect(await query(urlFor(server, "admin", database), "SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
+  const page = { ...FROM_PAGE, origin: "http://localhost:3001" };
+  const login = await post(port, LOGIN, { email: "owner@example.test", password: PASSWORD }, page);
+  expect(login.status).toBe(200);
+  const next = await send(port, REFRESH, { headers: { ...page, cookie: cookiesOf(login).join("; ") } });
+  expect((await send(port, "/notes", { method: "GET", headers: { authorization: `Bearer ${String(next.json["accessToken"])}` } })).json).toEqual({ items: [] });
   for (const { child } of [api, worker]) child.kill("SIGTERM");
   expect(await Promise.all([api.ended, worker.ended])).toEqual([0, 0]);
 });

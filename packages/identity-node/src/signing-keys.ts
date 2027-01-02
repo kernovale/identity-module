@@ -12,7 +12,7 @@ export interface SigningKeyDefinition {
   readonly key: string;
   /** `signingKeyCheckValue(key)`, the same for both halves of a pair. Kept with the configuration and not with the secret. */
   readonly check: string;
-  /** Needed for VERIFICATION_ONLY and allowed only there. The lifetime of an access token, 5 seconds and the time of the rollout after the switch. */
+  /** Needed for VERIFICATION_ONLY and allowed only there. The end of the rollout of the switch, plus `accessTokens.lifetimeSeconds`, `sessions.idleTimeoutSeconds` and 5 seconds. */
   readonly usableUntil?: Date;
 }
 

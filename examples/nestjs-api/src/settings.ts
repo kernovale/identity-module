@@ -58,12 +58,15 @@ export function signingKeys(name: string): readonly SigningKeyDefinition[] {
   }
 }
 
-/** Undefined when no browser calls the API directly. */
-export function webOrigin(): string | undefined {
-  const text = optional("WEB_ORIGIN");
-  // Refuses "*", a path and a slash at the end, with which every browser would be let in or none.
-  if (text !== undefined && (!/^https?:/.test(text) || URL.parse(text)?.origin !== text)) throw new IdentityConfigurationError([{ path: "WEB_ORIGIN", reason: "INVALID" }]);
-  return text;
+export interface WebClient { readonly profile: "BROWSER_COOKIE" | "WEB_BFF"; readonly allowedOrigins: readonly string[] }
+/** Undefined when only native clients use this API, without either variable. The module checks the origin. */
+export function webClient(): WebClient | undefined {
+  const origin = optional("WEB_ORIGIN");
+  const given = optional("WEB_PROFILE");
+  const profile = given ?? "BROWSER_COOKIE";
+  if (profile !== "BROWSER_COOKIE" && profile !== "WEB_BFF") throw new IdentityConfigurationError([{ path: "WEB_PROFILE", reason: "INVALID" }]);
+  if (given !== undefined) required("WEB_ORIGIN");
+  return origin === undefined ? undefined : { profile, allowedOrigins: [origin] };
 }
 
 export function smtpSettings(): SmtpOptions {

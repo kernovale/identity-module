@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity } from "../../packages/identity-node/src/index.js";
 import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
-import { closeAll, CONFIRM, post, REGISTER, RESEND, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import { closeAll, CONFIRM, CURRENT, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import { clear, clearLimits, createDatabase, server, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { due, FAST, fail, TestSender } from "./support.js";
 
@@ -104,25 +104,37 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
   expect(await call(CONFIRM, { verificationAction: "RESTART_REGISTRATION", ...proof(), newPassword: PASSWORD })).toBe(204);
   expect(await db.query("SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
 
-  // No route yet, so directly.
-  const login = (password: string) => identity.authentication.login({ email: EMAIL, password, deviceName: "laptop-of-quentin" }, { ipAddress: IP });
-  expect(await login(STRANGER)).toMatchObject({ ok: false });
+  // The browser profile, where two secrets travel only in cookies.
+  const browse = (path: string, body: unknown, cookie = "", headers: Record<string, string> = FROM_PAGE) => post(port, path, body, { "x-forwarded-for": IP, cookie, ...headers });
+  const login = (password: string, headers?: Record<string, string>) => browse(LOGIN, { email: EMAIL, password, deviceName: "laptop-of-quentin" }, "", headers);
+  const cookieOf = ({ headers }: Answer, name: string) => new RegExp(`__Host-identity_${name}=([^;]+)`).exec((headers["set-cookie"] ?? []).join("\n"))?.[1] ?? "";
+  const accessOf = ({ json }: Answer) => ((json["session"] ?? json) as { accessToken: string }).accessToken;
+  for (const refused of [await login(STRANGER), await login(PASSWORD, { origin: "https://other.example.test", "x-identity-csrf": "1" })]) answers.push(refused);
   const signedIn = await login(PASSWORD);
-  if (!signedIn.ok || signedIn.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
-  known["refresh token"] = signedIn.value.session.refreshToken;
-  known["access token"] = signedIn.value.session.accessToken;
+  expect(signedIn.status).toBe(200);
+  known["refresh token"] = cookieOf(signedIn, "refresh");
+  known["access token"] = accessOf(signedIn);
   known["signing key"] = keys.accessToken[0]?.key.split("\n")[1] ?? "";
   known["device name"] = "laptop-of-quentin";
-  known["device token"] = signedIn.value.session.deviceToken;
+  known["device token"] = cookieOf(signedIn, "device");
   expect(await db.query("SELECT 1 FROM identity.refresh_tokens, identity.familiar_devices")).toHaveLength(1);
 
   // A refresh, a request with a broken token, and a reuse with its notice.
-  const refreshed = await identity.sessions.refresh({ refreshToken: known["refresh token"] }, { ipAddress: IP });
-  if (!refreshed.ok) throw new Error("expected a refresh");
-  known["second refresh token"] = refreshed.value.refreshToken;
-  known["second access token"] = refreshed.value.accessToken;
-  expect(await identity.sessions.authenticate(`${refreshed.value.accessToken}x`)).toMatchObject({ ok: false });
-  expect(await identity.sessions.refresh({ refreshToken: known["refresh token"] }, { ipAddress: IP })).toMatchObject({ ok: false });
+  const cookie = `__Host-identity_refresh=${known["refresh token"]}; __Host-identity_device=${known["device token"]}`;
+  const refreshed = await browse(REFRESH, {}, cookie);
+  expect(refreshed.status).toBe(200);
+  known["second refresh token"] = cookieOf(refreshed, "refresh");
+  known["second access token"] = accessOf(refreshed);
+  for (const value of Object.values(known)) expect(value.length).toBeGreaterThan(5);
+  // Each secret is where the browser needs it and nowhere else.
+  expect([signedIn, refreshed].map(({ text }) => search(text, known))).toEqual([["access token"], ["second access token"]]);
+  expect([signedIn, refreshed].map(({ headers }) => search(JSON.stringify(headers), known))).toEqual([["refresh token", "device token"], ["second refresh token"]]);
+  const session = await send(port, CURRENT, { method: "GET", headers: { authorization: `Bearer ${known["second access token"]}` } });
+  expect([session.status, search(JSON.stringify(session.headers) + session.text, known)]).toEqual([200, ["device name"]]);
+  const broken = { authorization: `Bearer ${known["second access token"]}x` };
+  const [invalid, reused] = [await send(port, CURRENT, { method: "GET", headers: broken }), await browse(REFRESH, {}, cookie)];
+  expect([invalid.status, reused.status]).toEqual([401, 401]);
+  for (const answer of [invalid, reused, await browse(LOGOUT, { refreshToken: known["refresh token"] }, cookie)]) expect(search(JSON.stringify(answer.headers) + answer.text, known)).toEqual([]);
   expect(await searchDatabase(known)).toEqual({ ...ADDRESSES, "sessions.device_name": ["device name"] });
   expect(await worker.runOnce()).toContain("DELIVERED");
   expect(sender.sent.at(-1)?.content).toEqual({ type: "REFRESH_TOKEN_REUSE_NOTICE", to: EMAIL });
@@ -138,7 +150,7 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
     expect(search(JSON.stringify(headers) + text, known)).toEqual([]);
     // No login by accident: nothing that a client could keep.
     expect(headers["set-cookie"]).toBeUndefined();
-    expect(text).not.toMatch(/token|session|accountId/i);
+    expect(text.replace("Session invalid", "")).not.toMatch(/token|session|accountId/i);
   }
   for (const spy of output) expect(search(JSON.stringify(spy.mock.calls), known)).toEqual([]);
 });

@@ -1,4 +1,4 @@
-export { createIdentity, type IdentityModule } from "./create-identity.js";
+export { createIdentity, type CsrfProtectedOperation, type IdentityModule } from "./create-identity.js";
 export type { AuthenticationChallenge, AuthenticationResult, LoginCommand, RefreshedCredentials, SessionCredentials } from "./application/login.js";
 export type { ConfirmEmailCommand, RegisterCommand, ResendCommand } from "./application/registration.js";
 export type { SessionPage, SessionSummary, VerifiedPrincipal } from "./application/sessions.js";

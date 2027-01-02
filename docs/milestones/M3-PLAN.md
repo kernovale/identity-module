@@ -161,7 +161,7 @@ The three P1, each with a test that failed before the correction:
 
 | Point | State |
 |---|---|
-| After the overlap of a key rotation, a client that was idle for longer gets `SESSION_INVALID`, although its session may still live. The [error catalog](../../specs/contracts/error-catalog.md) tells clients to ask for a login then | **Decision of the maintainer.** Recommended: make the overlap longer by the idle timeout. This changes only the formula in [A5](M3-CHECKPOINT-A.md#a5-access-tokens-and-keys), no client. An old key then verifies for up to an hour more, but signs nothing, and its tokens still end after their lifetime. The README describes today's rule and advises one refresh first |
+| After the overlap of a key rotation, a client that was idle for longer gets `SESSION_INVALID`, although its session may still live. The [error catalog](../../specs/contracts/error-catalog.md) tells clients to ask for a login then | **Solved.** On 2027-01-02 the maintainer accepted an overlap that is longer by the idle timeout ([A5](M3-CHECKPOINT-A.md#a5-access-tokens-and-keys)). The old key verifies for up to an hour more, but signs nothing, and its tokens still end after their lifetime. No client changes |
 | While the signing key is missing, a correct password gets 503 and a wrong one the normal refusal | Follows from "signing last" in A4, so that no session exists without its token. Documented in the README of `identity-nestjs` |
 | Of two cleanups at the same time, one can stop early and leave rows to the other | Accepted: the other one, or the next run, removes them |
 | The fixed order of counts inside one write has no test | Accepted: two processes that block each other are repeated by the transaction |

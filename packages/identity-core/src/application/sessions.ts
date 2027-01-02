@@ -98,7 +98,8 @@ export class SessionService {
       const at = token.issuedAt > now ? token.issuedAt : now;
       await tx.sessions.rotate(session.sessionId, token, { refreshTokenId: this.#ports.runtime.uuid(), digest: nextDigest }, at);
       const access = await issueAccess(this.#ports, session, times);
-      return { sessionId: session.sessionId, ...access, refreshToken: secret, absoluteExpiresAt: session.absoluteExpiresAt };
+      return { sessionId: session.sessionId, ...access, refreshToken: secret, absoluteExpiresAt: session.absoluteExpiresAt,
+        absoluteExpiresInSeconds: Math.floor((session.absoluteExpiresAt.getTime() - now.getTime()) / 1000) };
     });
     // A reuse has its own event.
     if (credentials === "REUSE") return SESSION_INVALID;
@@ -134,12 +135,17 @@ export class SessionService {
    * In its own transaction, because it can belong to another account. Never throws, because the login has succeeded.
    */
   async endReplaced(command: { readonly refreshToken: string }, context: RequestContext): Promise<void> {
-    try {
-      const seen = await this.#lookUp(command.refreshToken);
-      if (seen) await this.#endFound(seen, "REPLACED", context);
-    } catch {
-      this.#ports.observe({ code: "SESSION_NOT_REPLACED" });
-    }
+    await this.#endQuietly(command.refreshToken, "REPLACED", context).catch(() => { this.#ports.observe({ code: "SESSION_NOT_REPLACED" }); });
+  }
+
+  /** After a completed login whose credentials could not be handed over, so that no session stays that nobody holds. Never throws. */
+  async endUndelivered(command: { readonly refreshToken: string }, context: RequestContext): Promise<void> {
+    await this.#endQuietly(command.refreshToken, "NOT_DELIVERED", context).catch(() => { this.#ports.observe({ code: "UNDELIVERED_SESSION_NOT_ENDED" }); });
+  }
+
+  async #endQuietly(refreshToken: string, reason: RevocationReason, context: RequestContext): Promise<void> {
+    const seen = await this.#lookUp(refreshToken);
+    if (seen) await this.#endFound(seen, reason, context);
   }
 
   async current(principal: VerifiedPrincipal): Promise<Result<SessionSummary, AccessError>> {

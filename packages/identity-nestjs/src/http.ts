@@ -1,14 +1,15 @@
 import { Buffer } from "node:buffer";
+import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Inject, type INestApplication, type OnApplicationBootstrap } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
-import { setContext } from "./context.js";
+import type { CsrfProtectedOperation, RequestContext, VerifiedPrincipal } from "@kernovale/identity-core";
+import { contextOf, setContext, setRoute, traceIdOf } from "./context.js";
 import { OPTIONS, PATH, type IdentityHttpOptions } from "./options.js";
-import { answerProblem, Refusal } from "./problems.js";
+import { answerProblem, prepareProblem, Refusal, report, traceOf, type Problem } from "./problems.js";
 import { createClientAddress } from "./proxies.js";
+import { askHost, bearerOf, checkTransport, passesCsrf, routesOf, type Route, type TransportProfile } from "./transport.js";
 
-/** Everything else under the path is denied before its body is read. */
-const ROUTES: readonly string[] = ["/auth/register", "/auth/email-verification/resend", "/auth/email-verification/confirm"];
 /** The longest valid request needs about 14 KiB: 2,048 characters of password and 254 of address, each escaped as 6 bytes. */
 const BODY_LIMIT = 16_384;
 /** What a client may still send after a refusal. Ending at once could lose the answer. */
@@ -41,18 +42,74 @@ function parse(body: Buffer): unknown {
   }
 }
 
+/** No body at all, which is something else than an empty one. */
+const hasBody = ({ headers }: IncomingMessage) => headers["transfer-encoding"] !== undefined || Number(headers["content-length"] ?? 0) > 0;
+const SAFE: readonly unknown[] = ["GET", "HEAD", "OPTIONS"];
+
+/** One mount: a path with one transport profile. */
 export class IdentityHttp implements OnApplicationBootstrap {
   readonly #options: IdentityHttpOptions;
   readonly #path: string;
   readonly #host: HttpAdapterHost;
   readonly #clientAddress: (request: IncomingMessage) => string | undefined;
+  readonly #routes: readonly Route[];
+  readonly #received = new WeakSet<IncomingMessage>();
   #installed = false;
 
   constructor(@Inject(OPTIONS) options: IdentityHttpOptions, @Inject(PATH) path: string, @Inject(HttpAdapterHost) host: HttpAdapterHost) {
+    checkTransport(options.transport);
     this.#options = options;
+    this.#routes = routesOf(options.transport.profile);
     this.#path = path;
     this.#host = host;
     this.#clientAddress = createClientAddress(options.identity.configuration.trustedProxies);
+  }
+
+  get profile(): TransportProfile { return this.#options.transport.profile; }
+  get path(): string { return this.#path; }
+  get identity(): IdentityHttpOptions["identity"] { return this.#options.identity; }
+  /** True for a request under the path of this mount. */
+  received(request: IncomingMessage): boolean { return this.#received.has(request); }
+
+  /** SES-001, for the routes of this mount and of the product. Throws every refusal. */
+  async authenticate(request: IncomingMessage): Promise<VerifiedPrincipal> {
+    const { identity, transport } = this.#options;
+    const inBff = transport.profile === "WEB_BFF";
+    if (inBff && !SAFE.includes(request.method)) this.#requireCsrf(request, "PRODUCT");
+    const token = inBff ? await askHost(() => transport.sessions.accessToken(request, this.#contextFor(request))) : bearerOf(request);
+    const result = await identity.sessions.authenticate(token ?? "");
+    if (result.ok) return result.value;
+    // The browser of a BFF has nothing that it could refresh.
+    throw new Refusal(inBff ? "SESSION_INVALID" : result.error.code);
+  }
+
+  /** For a route of the product: everything but sending the answer. */
+  refuse(error: unknown, request: IncomingMessage, response: ServerResponse): Problem {
+    return prepareProblem(error, request, response, this.#options.observe);
+  }
+
+  /** Never throws, because the product has done its work. */
+  async recordActivity(principal: VerifiedPrincipal, request: IncomingMessage): Promise<void> {
+    try {
+      await this.#options.identity.sessions.recordActivity(principal);
+    } catch (error) {
+      report(this.#options.observe, { code: "ACTIVITY_NOT_RECORDED", traceId: traceIdOf(request), ...traceOf(error) });
+    }
+  }
+
+  /** The routes of the product do not pass `#receive`. */
+  #contextFor(request: IncomingMessage): RequestContext {
+    if (this.#received.has(request)) return contextOf(request);
+    const ipAddress = this.#clientAddress(request);
+    if (ipAddress === undefined) throw new Error("a request without a client address");
+    return { ipAddress, traceId: randomUUID() };
+  }
+
+  #requireCsrf(request: IncomingMessage, operation: CsrfProtectedOperation): void {
+    const { identity, transport } = this.#options;
+    if (transport.profile === "NATIVE_TOKEN" ? request.headers.origin === undefined : passesCsrf(request, transport.allowedOrigins)) return;
+    identity.audit.countCsrfRejection(operation);
+    throw new Refusal("CSRF_REJECTED");
   }
 
   install(app: INestApplication): void {
@@ -71,7 +128,7 @@ export class IdentityHttp implements OnApplicationBootstrap {
     if (!this.#installed) throw new Error("call useIdentityHttp(app) before the application starts");
     const { router } = adapter.getInstance<{ router?: { stack?: readonly { route?: { path?: unknown } }[] } }>();
     const served = new Set(router?.stack?.map(({ route }) => route?.path));
-    if (adapter.getType() !== "express" || !ROUTES.every((route) => served.has(this.#path + route))) {
+    if (adapter.getType() !== "express" || !this.#routes.every(({ path }) => served.has(this.#path + path))) {
       throw new Error(`the identity routes are not served at ${this.#path}. They need Express, and a global prefix must exclude them`);
     }
   }
@@ -87,7 +144,16 @@ export class IdentityHttp implements OnApplicationBootstrap {
       // Undefined when the client is gone already, or on a Unix socket, which has no address to count.
       if (address === undefined) { response.destroy(); return false; }
       setContext(request, address);
-      if (request.method !== "POST" || !ROUTES.includes((request.url ?? "").replace(/\?.*$/s, ""))) throw new Refusal("RESOURCE_NOT_FOUND");
+      this.#received.add(request);
+      const path = (request.url ?? "").replace(/\?.*$/s, "");
+      const route = this.#routes.find((item) => item.path === path && item.method === request.method);
+      if (!route) throw new Refusal("RESOURCE_NOT_FOUND");
+      setRoute(request, route);
+      // Before the body: a form of a foreign page would otherwise get 415 and never be counted. No browser belongs to a native mount.
+      if (this.profile === "NATIVE_TOKEN") this.#requireCsrf(request, "NATIVE");
+      else if (route.csrf) this.#requireCsrf(request, route.csrf);
+      if (route.body === "NONE") return true;
+      if (route.body === "OPTIONAL" && !hasBody(request)) { request.body = {}; return true; }
       if (!JSON_TYPE.test(request.headers["content-type"] ?? "") || (request.headers["content-encoding"] ?? "identity") !== "identity") {
         throw new Refusal("VALIDATION_FAILED", { status: 415 });
       }
@@ -114,5 +180,10 @@ export class IdentityHttp implements OnApplicationBootstrap {
  * `NestFactory.create`, after CORS and security headers, and before any body parser.
  */
 export function useIdentityHttp(app: INestApplication): void {
-  app.get(IdentityHttp).install(app);
+  const mounts = app.get<IdentityHttp, IdentityHttp>(IdentityHttp, { strict: false, each: true });
+  const paths = mounts.map(({ path }) => `${path.toLowerCase()}/`);
+  if (paths.some((path, at) => paths.some((other, index) => index !== at && other.startsWith(path)))) throw new Error("no identity path may lie inside another");
+  if (new Set(mounts.map(({ profile }) => profile)).size < mounts.length) throw new Error("every identity mount needs its own transport profile");
+  if (new Set(mounts.map(({ identity }) => identity)).size > 1) throw new Error("every identity mount needs the same identity");
+  for (const mount of mounts) mount.install(app);
 }

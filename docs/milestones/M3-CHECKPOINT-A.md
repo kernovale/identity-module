@@ -280,7 +280,7 @@ flowchart TD
 | Issuer, audience | New settings `accessTokens.issuer` (HTTPS URL without query or fragment) and `accessTokens.audience`. No default, part of the fingerprint. Every product and environment needs its own |
 | Clock | The database judges `iat`, `exp` and `usableUntil` as well as the session, with the 5 seconds tolerance of SP-005. The session deadlines have no tolerance |
 | Order | Sign inside the transaction as the last step, then commit, then release. Signing is local and short. If it fails, nothing commits |
-| Rotation | Distribute, switch, overlap, retire, as in SP-005. Overlap: access lifetime + 5 seconds + rollout time |
+| Rotation | Distribute, switch, overlap, retire, as in SP-005. Overlap: access lifetime + idle timeout + 5 seconds + rollout time. The maintainer added the idle timeout on 2027-01-02, so that a client that was idle is told to refresh and not to sign in |
 
 **Consequence for key managers.** A KMS that signs over the network is not supported, because no network call may run inside a transaction. Keys from a secret manager work.
 

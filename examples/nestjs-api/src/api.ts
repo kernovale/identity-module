@@ -7,7 +7,7 @@ import { useIdentityHttp } from "@kernovale/identity-nestjs";
 import { createNodeSecurity } from "@kernovale/identity-node";
 import { createPersistence } from "@kernovale/identity-prisma";
 import { AppModule } from "./app.module.js";
-import { identitySettings, keys, log, refuseStart, required, signingKeys, webOrigin } from "./settings.js";
+import { identitySettings, keys, log, refuseStart, required, signingKeys, webClient } from "./settings.js";
 
 async function start(): Promise<void> {
   const input = identitySettings();
@@ -21,11 +21,13 @@ async function start(): Promise<void> {
       workerFingerprint = security.workerFingerprint;
       return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, checks: [...security.checks, persistence.check], observe: log };
     });
-    const app = await NestFactory.create(AppModule.create(identity), { abortOnError: false, logger: ["warn", "error"] });
+    const web = webClient();
+    const app = await NestFactory.create(AppModule.create(identity, web), { abortOnError: false, logger: ["warn", "error"] });
     (app.getHttpAdapter().getInstance() as { disable(name: string): void }).disable("x-powered-by");
-    // Only for browsers that call this API directly. Never "*".
-    const origin = webOrigin();
-    if (origin !== undefined) app.enableCors({ origin, methods: ["POST"], exposedHeaders: ["Retry-After"] });
+    // Only for browsers that call this API directly. Never "*". The module checks the origin itself as well.
+    if (web?.profile === "BROWSER_COOKIE") {
+      app.enableCors({ origin: [...web.allowedOrigins], credentials: true, methods: ["GET", "POST"], allowedHeaders: ["Content-Type", "Authorization", "X-Identity-CSRF"], exposedHeaders: ["Retry-After"] });
+    }
     // CORS and security headers of the product come before this line, body parsers after it.
     useIdentityHttp(app);
     await app.listen(Number(required("PORT")), required("HOST"));

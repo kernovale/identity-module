@@ -1,0 +1,813 @@
+openapi: 3.1.2
+info:
+  title: Kernovale Identity Module API, profile NATIVE_TOKEN
+  version: 1.0.0-design.1
+  description: Made by scripts/openapi-profiles.ts, do not edit. Every other path or method under the server URL answers 404 RESOURCE_NOT_FOUND.
+servers:
+  - url: /api/v1/identity
+    description: Reference mount path; Host configurable
+paths:
+  /auth/register:
+    post:
+      operationId: register
+      summary: Submit registration
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Registration"
+      responses:
+        "202":
+          description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Accepted"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "429":
+          $ref: "#/components/responses/Problem429"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /auth/login:
+    post:
+      operationId: login
+      summary: Primary password authentication
+      tags:
+        - auth
+      security: []
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginNative"
+      responses:
+        "200":
+          description: Success / next authentication stage
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthenticationResult"
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "429":
+          $ref: "#/components/responses/Problem429"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /auth/email-verification/confirm:
+    post:
+      operationId: verifyEmail
+      summary: Confirm email ownership; no automatic login
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailProof"
+      responses:
+        "204":
+          description: No content
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "429":
+          $ref: "#/components/responses/Problem429"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /auth/email-verification/resend:
+    post:
+      operationId: resendVerification
+      summary: Request verification notification
+      tags:
+        - auth
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailRequest"
+      responses:
+        "202":
+          description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Accepted"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "429":
+          $ref: "#/components/responses/Problem429"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /sessions/refresh:
+    post:
+      operationId: refresh
+      summary: Strict refresh rotation
+      tags:
+        - sessions
+      security: []
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshNative"
+      responses:
+        "200":
+          description: New credentials. The refresh token that was sent works no more
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshedNativeCredentials"
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "401":
+          $ref: "#/components/responses/RefreshRefused"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "429":
+          $ref: "#/components/responses/Problem429"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/RefreshUnavailable"
+  /sessions/logout:
+    post:
+      operationId: logout
+      summary: Idempotent logout current session
+      tags:
+        - sessions
+      security:
+        - {}
+        - bearerAuth: []
+      parameters: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LogoutNative"
+      responses:
+        "204":
+          description: The session has ended, or had ended before
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "413":
+          $ref: "#/components/responses/Problem413"
+        "415":
+          $ref: "#/components/responses/Problem415"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /sessions/current:
+    get:
+      operationId: currentSession
+      summary: Read current session
+      tags:
+        - sessions
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The session of the caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionView"
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+  /sessions:
+    get:
+      operationId: listSessions
+      summary: List own sessions
+      tags:
+        - sessions
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Only live sessions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionPage"
+          headers:
+            Cache-Control:
+              description: Sensitive or identity user data must not be cached
+              schema:
+                type: string
+                const: no-store
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "500":
+          $ref: "#/components/responses/Problem500"
+        "503":
+          $ref: "#/components/responses/Problem503"
+components:
+  headers:
+    NoStore:
+      description: Sensitive or identity user data must not be cached
+      schema:
+        type: string
+        const: no-store
+  schemas:
+    Problem:
+      type: object
+      properties:
+        type:
+          type: string
+          format: uri
+        title:
+          type: string
+        status:
+          type: integer
+        code:
+          type: string
+        traceId:
+          type: string
+        retrySafe:
+          type: boolean
+          description: Only in the 503 of a refresh. True means that the same refresh token may be used again; missing means false
+        errors:
+          type: array
+          description: Only with VALIDATION_FAILED. Never repeats a value or a name that the client made up.
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                enum:
+                  - body
+                  - email
+                  - password
+                  - newPassword
+                  - proofToken
+                  - code
+                  - verificationAction
+                  - deviceName
+                  - deviceToken
+                  - refreshToken
+                  - limit
+                  - cursor
+              reason:
+                type: string
+                enum:
+                  - REQUIRED
+                  - UNKNOWN_FIELD
+                  - MALFORMED
+                  - WRONG_MODE
+                  - TOO_SHORT
+                  - TOO_LONG
+                  - TOO_PREDICTABLE
+                  - BLOCKLISTED
+            additionalProperties: false
+            required:
+              - field
+              - reason
+      additionalProperties: true
+      required:
+        - type
+        - title
+        - status
+        - code
+        - traceId
+    Accepted:
+      type: object
+      properties:
+        message:
+          type: string
+          example: If eligible, further instructions will be sent.
+      additionalProperties: false
+      required:
+        - message
+    Registration:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+          description: Raw limit only. The policy is 15 to 128 characters after Unicode NFC normalization, checked by the server.
+      additionalProperties: false
+      required:
+        - email
+        - password
+    LoginNative:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          format: password
+          writeOnly: true
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Shown in the session list, trusted for nothing
+        deviceToken:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: From the last login on this device. Gives no access; a wrong one is ignored
+      additionalProperties: false
+      required:
+        - email
+        - password
+    EmailRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+      additionalProperties: false
+      required:
+        - email
+    EmailProof:
+      oneOf:
+        - $ref: "#/components/schemas/ConfirmCredentialByLink"
+        - $ref: "#/components/schemas/RestartRegistrationByLink"
+        - $ref: "#/components/schemas/ConfirmCredentialByCode"
+        - $ref: "#/components/schemas/RestartRegistrationByCode"
+      description: The deployment uses either links or codes and refuses the other. A valid proof alone never activates an account. It needs the original password or a new one.
+    ConfirmCredentialByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        proofToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+        password:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+        - verificationAction
+        - proofToken
+        - password
+    RestartRegistrationByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        proofToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+          description: Raw limit only. The policy is 15 to 128 characters after Unicode NFC normalization, checked by the server.
+      additionalProperties: false
+      required:
+        - verificationAction
+        - proofToken
+        - newPassword
+    ConfirmCredentialByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          writeOnly: true
+        password:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+        - verificationAction
+        - email
+        - code
+        - password
+    RestartRegistrationByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        code:
+          type: string
+          pattern: ^[0-9]{6}$
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+          description: Raw limit only. The policy is 15 to 128 characters after Unicode NFC normalization, checked by the server.
+      additionalProperties: false
+      required:
+        - verificationAction
+        - email
+        - code
+        - newPassword
+    Challenge:
+      type: object
+      properties:
+        type:
+          type: string
+          enum:
+            - MFA_TOTP
+            - MFA_ENROLLMENT
+            - MFA_RECOVERY
+            - ACCOUNT_LINKING
+        challengeToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+      required:
+        - type
+        - expiresIn
+      description: Token omitted when protected workflow cookie transports it.
+    NativeCredentials:
+      type: object
+      description: After a login. Keep refreshToken and deviceToken in the secure storage of the system
+      properties:
+        transport:
+          const: NATIVE_TOKEN
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        deviceToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires
+      additionalProperties: false
+      required:
+        - transport
+        - accessToken
+        - refreshToken
+        - deviceToken
+        - expiresIn
+    RefreshedNativeCredentials:
+      type: object
+      description: After a refresh. Replace the stored refresh token before you use the new access token
+      properties:
+        transport:
+          const: NATIVE_TOKEN
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires
+      additionalProperties: false
+      required:
+        - transport
+        - accessToken
+        - refreshToken
+        - expiresIn
+    AuthenticatedNative:
+      type: object
+      properties:
+        kind:
+          const: AUTHENTICATED
+        session:
+          $ref: "#/components/schemas/NativeCredentials"
+      additionalProperties: false
+      required:
+        - kind
+        - session
+    ChallengeRequired:
+      type: object
+      description: Not sent before the second factor exists (M4). Clients should treat it as an unknown step until then.
+      properties:
+        kind:
+          const: CHALLENGE_REQUIRED
+        challenge:
+          $ref: "#/components/schemas/Challenge"
+      additionalProperties: false
+      required:
+        - kind
+        - challenge
+    AuthenticationResult:
+      oneOf:
+        - $ref: "#/components/schemas/AuthenticatedNative"
+        - $ref: "#/components/schemas/ChallengeRequired"
+      discriminator:
+        propertyName: kind
+        mapping:
+          AUTHENTICATED: "#/components/schemas/AuthenticatedNative"
+          CHALLENGE_REQUIRED: "#/components/schemas/ChallengeRequired"
+    RefreshNative:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+      additionalProperties: false
+      required:
+        - refreshToken
+    LogoutNative:
+      type: object
+      properties:
+        refreshToken:
+          type: string
+          minLength: 1
+          writeOnly: true
+      additionalProperties: false
+      description: The refresh token also ends the session when the access token has expired.
+    SessionView:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        current:
+          type: boolean
+        deviceName:
+          anyOf:
+            - type: string
+            - type: "null"
+        createdAt:
+          type: string
+          format: date-time
+        lastActivityAt:
+          type: string
+          format: date-time
+        idleExpiresAt:
+          type: string
+          format: date-time
+        absoluteExpiresAt:
+          type: string
+          format: date-time
+      additionalProperties: false
+      required:
+        - sessionId
+        - current
+        - deviceName
+        - createdAt
+        - lastActivityAt
+        - idleExpiresAt
+        - absoluteExpiresAt
+    SessionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SessionView"
+          maxItems: 100
+        nextCursor:
+          anyOf:
+            - type: string
+            - type: "null"
+        hasMore:
+          type: boolean
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+        - hasMore
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    Problem400:
+      description: Invalid request or generic authentication failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    Problem413:
+      description: Request body too large
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    Problem415:
+      description: Content type is not JSON
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    Problem401:
+      description: Invalid credentials
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        WWW-Authenticate:
+          schema:
+            type: string
+    Problem403:
+      description: Permission or reauthentication denied, or CSRF check failed (CSRF_REJECTED)
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    RefreshRefused:
+      description: SESSION_INVALID. The user must sign in again. In a browser the refresh cookie is cleared
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        WWW-Authenticate:
+          schema:
+            type: string
+    RefreshUnavailable:
+      description: Identity unavailable. Use the same refresh token again only when retrySafe is true. Otherwise the user must sign in again
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    Problem429:
+      description: Rate limit
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+        Retry-After:
+          schema:
+            type: string
+    Problem500:
+      description: Unexpected failure
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"
+    Problem503:
+      description: Identity unavailable
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/NoStore"

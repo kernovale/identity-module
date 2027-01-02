@@ -8,6 +8,9 @@ import type { Result } from "./contracts/result.js";
 import type { LimitDecision, RateLimits, RefusalCounts } from "./ports/persistence.js";
 import type { IdentityPorts, PortFactory } from "./ports/runtime.js";
 
+/** PRODUCT: a route of the Host behind a session cookie. NATIVE: any request of a browser to a mount for native clients. */
+export type CsrfProtectedOperation = "LOGIN" | "REFRESH" | "LOGOUT" | "PRODUCT" | "NATIVE";
+
 export interface IdentityModule {
   readonly authentication: {
     /** The result never says whether the address already has an account. */
@@ -29,10 +32,16 @@ export interface IdentityModule {
     logout(command: { readonly accessToken?: string; readonly refreshToken?: string }, context: RequestContext): Promise<Result<void, AccessError>>;
     /** After a completed login: ends the session that the same browser had before. Never throws. */
     endReplaced(command: { readonly refreshToken: string }, context: RequestContext): Promise<void>;
+    /** After a completed login whose credentials could not be handed over: ends that session. Never throws. */
+    endUndelivered(command: { readonly refreshToken: string }, context: RequestContext): Promise<void>;
     current(principal: VerifiedPrincipal): Promise<Result<SessionSummary, AccessError>>;
     list(principal: VerifiedPrincipal, query?: { readonly limit?: number; readonly cursor?: string }): Promise<Result<SessionPage, SessionListError>>;
     /** After something the user wanted and was allowed to do. Not for polling, lists or refresh. False when the session has ended. */
     recordActivity(principal: VerifiedPrincipal): Promise<boolean>;
+  };
+  readonly audit: {
+    /** For transport adapters: counts a request that failed the CSRF check (SEC-005). Returns at once and never throws. */
+    countCsrfRejection(operation: CsrfProtectedOperation): void;
   };
   /** Frozen copy. Contains no secrets. */
   readonly configuration: IdentityConfiguration;
@@ -66,10 +75,12 @@ export async function createIdentity(input: IdentityConfigurationInput, createPo
       refresh: sessions.refresh.bind(sessions),
       logout: sessions.logout.bind(sessions),
       endReplaced: sessions.endReplaced.bind(sessions),
+      endUndelivered: sessions.endUndelivered.bind(sessions),
       current: sessions.current.bind(sessions),
       list: sessions.list.bind(sessions),
       recordActivity: sessions.recordActivity.bind(sessions),
     }),
+    audit: Object.freeze({ countCsrfRejection: (operation: CsrfProtectedOperation) => { ports.refusals.add("CSRF_REJECTED", operation); } }),
     configuration,
     fingerprint: ports.runtime.sha256(canonicalText(configuration, ports.keyIds)),
   });

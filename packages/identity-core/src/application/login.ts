@@ -26,6 +26,8 @@ export interface RefreshedCredentials {
   /** Works once. Using it a second time ends the session. */
   readonly refreshToken: string;
   readonly absoluteExpiresAt: Date;
+  /** The same by the clock of the database, for the lifetime of a cookie. */
+  readonly absoluteExpiresInSeconds: number;
 }
 export interface SessionCredentials extends RefreshedCredentials {
   /** Marks the device as familiar. Gives no access. */
@@ -140,7 +142,7 @@ export class LoginService {
     const times = accessTimes(now, this.#config.accessTokens.lifetimeSeconds, absoluteExpiresAt);
     if (!times) throw new Error("a new session ends at once");
     const access = await issueAccess(this.#ports, { accountId, sessionId }, times);
-    return { kind: "AUTHENTICATED", session: { sessionId, ...access, refreshToken: refresh.secret, deviceToken, absoluteExpiresAt } };
+    return { kind: "AUTHENTICATED", session: { sessionId, ...access, refreshToken: refresh.secret, deviceToken, absoluteExpiresAt, absoluteExpiresInSeconds: absoluteLifetimeSeconds } };
   }
 
   async #keepDevice(tx: Transaction, account: AccountState, device: FamiliarDevice | undefined, given: string | undefined, now: Date): Promise<string> {

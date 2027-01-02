@@ -16,6 +16,7 @@
     "test": "vitest run --project unit",
     "test:database": "vitest run --project database",
     "test:packed": "vitest run --project packed",
+    "openapi": "node scripts/openapi-profiles.ts",
     "measure:timing": "vitest run --project timing --silent=false"
   },
   "devDependencies": {

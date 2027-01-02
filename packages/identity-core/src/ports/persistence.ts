@@ -216,5 +216,5 @@ export interface RateLimits {
 /** SEC-005 for refusals that anybody can cause without end: counted per minute, never written one by one (M3 decision A9). */
 export interface RefusalCounts {
   /** Returns at once and never throws. `scope` has up to 40 capital letters and underscores. No addresses, accounts or pseudonyms. */
-  add(type: "RATE_LIMIT_EXCEEDED" | "AUTHENTICATION_ATTEMPT", scope: string): void;
+  add(type: "RATE_LIMIT_EXCEEDED" | "AUTHENTICATION_ATTEMPT" | "CSRF_REJECTED", scope: string): void;
 }

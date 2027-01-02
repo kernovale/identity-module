@@ -3,7 +3,7 @@ import { connect } from "node:net";
 import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
 import { createSmtpServer, readMail, type TestSmtpServer } from "../../packages/identity-node/test/smtp-server.js";
 import { at } from "../../packages/identity-node/test/support.js";
-import { CONFIRM, post, REGISTER, send } from "../../packages/identity-nestjs/test/support.js";
+import { CONFIRM, cookiesOf, CURRENT, LOGIN, LOGOUT, post, REFRESH, REGISTER, send, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import { createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { exampleIn } from "./processes.js";
 
@@ -18,6 +18,8 @@ afterAll(async () => { await smtp.close(); await db.close(); });
 const example = exampleIn();
 const environment = () => example.environment(db.url("runtime"), smtp.port);
 const { run } = example;
+/** What the page of the web application sends. */
+const PAGE = { origin: "http://localhost:3001", "x-identity-csrf": "1" };
 
 it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   const env = await environment();
@@ -28,7 +30,7 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   const port = Number(started["port"]);
   expect(await send(port, "/health", { method: "GET" })).toMatchObject({ status: 200, json: { status: "ok" } });
   const preflight = await send(port, REGISTER, { method: "OPTIONS", headers: { origin: "http://localhost:3001", "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
-  expect(preflight).toMatchObject({ status: 204, headers: { "access-control-allow-origin": "http://localhost:3001", "access-control-allow-headers": "content-type" } });
+  expect(preflight).toMatchObject({ status: 204, headers: { "access-control-allow-origin": "http://localhost:3001", "access-control-allow-headers": "Content-Type,Authorization,X-Identity-CSRF", "access-control-allow-credentials": "true" } });
   const answer = await post(port, REGISTER, {}, { origin: "http://localhost:3001" });
   expect(answer.headers["access-control-expose-headers"]).toBe("Retry-After");
   expect(preflight.headers["x-powered-by"]).toBeUndefined();
@@ -37,10 +39,41 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   const proofToken = new URL(/http:\S+/.exec(readMail(at(smtp.mails, 0).data).text)?.[0] ?? "").hash.slice("#proof=".length);
   expect((await post(port, CONFIRM, { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", proofToken, password: PASSWORD })).status).toBe(204);
   expect(await db.query("SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
+
+  // The web application on another port, and a mobile application.
+  const secrets: string[] = [];
+  const bearer = ({ json }: Answer) => { const { accessToken } = (json["session"] ?? json) as { accessToken: string }; secrets.push(accessToken); return { authorization: `Bearer ${accessToken}` }; };
+  const web = await post(port, LOGIN, { email: EMAIL, password: PASSWORD }, PAGE);
+  expect(web).toMatchObject({ status: 200, headers: { "access-control-allow-origin": PAGE.origin, "access-control-allow-credentials": "true" } });
+  const next = await send(port, REFRESH, { headers: { ...PAGE, cookie: cookiesOf(web).join("; ") } });
+  expect(next.status).toBe(200);
+  const native = await post(port, LOGIN.replace("/api/", "/native/"), { email: EMAIL, password: PASSWORD });
+  expect(native.json).toMatchObject({ session: { transport: "NATIVE_TOKEN" } });
+  // Both are the same user, so both see the notes of this user.
+  expect(await post(port, "/notes", { text: "milk" }, bearer(next))).toMatchObject({ status: 201 });
+  expect((await send(port, "/notes", { method: "GET", headers: bearer(native) })).json).toEqual({ items: ["milk"] });
+  expect(await send(port, "/notes", { method: "GET" })).toMatchObject({ status: 401, json: { code: "SESSION_INVALID" } });
+  expect((await post(port, "/notes", { text: 1 }, bearer(next))).status).toBe(400);
+  secrets.push(...cookiesOf(web).map((cookie) => cookie.split("=")[1] ?? ""));
   await worker.event("DELIVERED");
   for (const { child } of [api, worker]) child.kill("SIGTERM");
   expect(await Promise.all([api.ended, worker.ended])).toEqual([0, 0]);
-  for (const { output } of [api, worker]) for (const secret of [EMAIL, PASSWORD, proofToken, env["IDENTITY_DATABASE_URL"] ?? "", env["IDENTITY_OUTBOX_KEYS"] ?? "", env["IDENTITY_ACCESS_TOKEN_KEYS"] ?? ""]) expect(output.text).not.toContain(secret);
+  for (const { output } of [api, worker]) for (const secret of [EMAIL, PASSWORD, proofToken, env["IDENTITY_DATABASE_URL"] ?? "", env["IDENTITY_OUTBOX_KEYS"] ?? "", env["IDENTITY_ACCESS_TOKEN_KEYS"] ?? "", ...secrets]) expect(output.text).not.toContain(secret);
+});
+
+it("as a BFF, gives the browser one cookie and no token", async () => {
+  const api = run("api", { ...await environment(), WEB_PROFILE: "WEB_BFF" });
+  const port = Number((await api.event("API_STARTED"))["port"]);
+  const login = await post(port, LOGIN, { email: EMAIL, password: PASSWORD }, PAGE);
+  expect(login.json).toEqual({ kind: "AUTHENTICATED", session: { transport: "WEB_BFF" } });
+  expect(login.headers["access-control-allow-origin"]).toBeUndefined();
+  const cookie = cookiesOf(login).find((item) => item.startsWith("__Host-identity_bff=")) ?? "";
+  expect((await send(port, CURRENT, { method: "GET", headers: { cookie } })).status).toBe(200);
+  expect(await post(port, "/notes", { text: "milk" }, { cookie })).toMatchObject({ status: 403, json: { code: "CSRF_REJECTED" } });
+  expect((await post(port, "/notes", { text: "milk" }, { ...PAGE, cookie })).status).toBe(201);
+  expect((await send(port, LOGOUT, { headers: { ...PAGE, cookie } })).status).toBe(204);
+  expect((await send(port, "/notes", { method: "GET", headers: { cookie } })).status).toBe(401);
+  expect((await send(port, LOGIN.replace("/api/", "/native/"))).status).toBe(404);
 });
 
 it("stops although a client sent only half a request", async () => {
@@ -54,7 +87,7 @@ it("stops although a client sent only half a request", async () => {
 });
 
 it.each([
-  ["api", "WEB_ORIGIN", "*", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "http://localhost:3001/", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "null", "WEB_ORIGIN INVALID"],
+  ["api", "WEB_ORIGIN", "*", "transport.allowedOrigins INVALID"], ["api", "WEB_ORIGIN", "http://localhost:3001/", "transport.allowedOrigins INVALID"], ["api", "WEB_ORIGIN", "null", "transport.allowedOrigins INVALID"], ["api", "WEB_PROFILE", "NATIVE_TOKEN", "WEB_PROFILE INVALID"],
   ["api", "IDENTITY_TRUSTED_PROXIES", undefined, "IDENTITY_TRUSTED_PROXIES MISSING"], ["api", "IDENTITY_TRUSTED_PROXIES", "0.0.0.0/0", "trustedProxies INVALID"],
   ["api", "IDENTITY_VERIFICATION_MODE", "NONE", "verification.mode INVALID"], ["api", "IDENTITY_OUTBOX_KEYS", "[{secret", "IDENTITY_OUTBOX_KEYS INVALID"],
   ["api", "IDENTITY_ACCESS_TOKEN_KEYS", "[{secret", "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_ACCESS_TOKEN_KEYS", '[{"usableUntil":null}]', "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_ACCESS_TOKEN_KEYS", '[{"usableUntil":"2027-01-01T00:00"}]', "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_ACCESS_TOKEN_KEYS", '[{"usableUntil":"2027-02-30T10:00:00Z"}]', "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_TOKEN_ISSUER", "http://identity.example.test", "accessTokens.issuer INVALID"], ["api", "IDENTITY_TOKEN_AUDIENCE", undefined, "IDENTITY_TOKEN_AUDIENCE MISSING"],

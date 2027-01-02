@@ -373,6 +373,49 @@ describe("a login over an existing session", () => {
   it("ignores an unknown token", async () => { await endReplaced("x"); expect([events(), world.observed]).toEqual([[], []]); });
 });
 
+describe("a login whose credentials could not be handed over", () => {
+  const endUndelivered = (refreshToken: string) => identity.sessions.endUndelivered({ refreshToken }, context);
+  it("leaves no session", async () => {
+    const [other, lost] = [await signIn(), await signIn()];
+    await endUndelivered(lost.refreshToken);
+    expect(world.state.sessions.map(({ reason }) => reason)).toEqual([null, "NOT_DELIVERED"]);
+    expect(events()).toEqual(["SESSION_REVOKED SUCCESS NOT_DELIVERED"]);
+    expect(await identity.sessions.authenticate(other.accessToken)).toMatchObject({ ok: true });
+  });
+  it("reports a failure of its own and never throws", async () => {
+    const lost = await signIn();
+    await rotated(lost.refreshToken);
+    world.sealing = noKey;
+    await endUndelivered(lost.refreshToken);
+    expect(world.observed.map(({ code }) => code)).toContain("UNDELIVERED_SESSION_NOT_ENDED");
+  });
+});
+
+it("gives the time until the absolute deadline by the clock of the database", async () => {
+  const session = await signIn();
+  expect(session.absoluteExpiresInSeconds).toBe(86_400);
+  world.advance(100.5);
+  expect((await rotated(session.refreshToken)).absoluteExpiresInSeconds).toBe(86_299);
+});
+
+it("counts a failed CSRF check for a transport adapter", () => {
+  identity.audit.countCsrfRejection("LOGIN");
+  expect(world.refusals).toEqual(["CSRF_REJECTED LOGIN"]);
+});
+
+it("after a key rotation, a token verifies for as long as its session can live (A5)", async () => {
+  // The last token of the old key, used once more in its last second. The key ends after lifetime, idle timeout and tolerance.
+  const from = world.now.getTime();
+  const session = await signIn();
+  world.claims = (claims) => ({ ...claims, keyUsableUntil: new Date(from + (300 + 1800 + 5) * 1000) });
+  world.advance(304);
+  await identity.sessions.recordActivity(await principalOf(session));
+  world.advance(1799);
+  expect(await identity.sessions.authenticate(session.accessToken)).toEqual(EXPIRED);
+  world.advance(1);
+  expect(await identity.sessions.authenticate(session.accessToken)).toEqual(INVALID);
+});
+
 describe("SES-002 activity", () => {
   it("extends once a minute, and nothing else ever does", async () => {
     const session = await signIn();
@@ -461,7 +504,7 @@ describe("the sessions of the owner", () => {
 
 describe("what needs a grant of M4", () => {
   it("is not on the public module", () => {
-    expect(Object.keys(identity.sessions).sort()).toEqual(["authenticate", "current", "endReplaced", "list", "logout", "recordActivity", "refresh"]);
+    expect(Object.keys(identity.sessions).sort()).toEqual(["authenticate", "current", "endReplaced", "endUndelivered", "list", "logout", "recordActivity", "refresh"]);
   });
   it("ends one other session of the caller, and says nothing about those of others", async () => {
     const [mine, other] = [await signIn(), await signIn()];

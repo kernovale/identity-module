@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccessGuard, IDENTITY, IdentityNestModule, Public, useIdentityHttp } from "../src/index.js";
 import { contextOf } from "../src/context.js";
 import { RegistrationController } from "../src/registration.controller.js";
-import { BASE, closeAll, CONFIRM, fakeIdentity, post, REGISTER, RESEND, running, send, start } from "./support.js";
+import { BASE, closeAll, CONFIRM, fakeIdentity, post, REGISTER, RESEND, running, send, start, transportOf } from "./support.js";
 
 afterEach(closeAll);
 const EMAIL = "owner@example.test";
@@ -284,7 +284,7 @@ describe("bodies", () => {
 
 describe("everything else under the path is denied", () => {
   it.each([["GET", REGISTER], ["GET", CONFIRM], ["GET", `${CONFIRM}?proofToken=x`], ["PUT", REGISTER], ["DELETE", REGISTER], ["PATCH", REGISTER], ["OPTIONS", REGISTER],
-    ["POST", BASE], ["POST", `${BASE}/`], ["POST", `${BASE}/auth`], ["POST", `${BASE}/auth/login`], ["GET", `${BASE}/me`], ["POST", `${REGISTER}/`], ["POST", `${REGISTER}/x`], ["POST", `${BASE}//auth/register`],
+    ["POST", BASE], ["POST", `${BASE}/`], ["POST", `${BASE}/auth`], ["GET", `${BASE}/auth/login`], ["POST", `${BASE}/sessions`], ["POST", `${BASE}/sessions/logout-all`], ["DELETE", `${BASE}/sessions/6f1c1c1e-7a52-4d0e-9d1b-0d9a4c2f5b11`], ["GET", `${BASE}/me`], ["POST", `${REGISTER}/`], ["POST", `${REGISTER}/x`], ["POST", `${BASE}//auth/register`],
     ["POST", `${BASE}/AUTH/register`], ["POST", `${BASE}/auth/%72egister`], ["POST", `${BASE}/auth/../auth/register`], ["POST", `${BASE}/constructor`]])("%s %s", async (method, path) => {
     const { identity, register, resend, confirm } = fakeIdentity();
     const { port } = await start(identity);
@@ -354,7 +354,7 @@ describe("inside a Host application", () => {
   it("loads in an application context, which serves nothing", async () => {
     const { identity } = fakeIdentity();
     class Command {}
-    Module({ imports: [IdentityNestModule.register({ identity, observe: vi.fn() })] })(Command);
+    Module({ imports: [IdentityNestModule.register({ identity, transport: transportOf("NATIVE_TOKEN"), observe: vi.fn() })] })(Command);
     const context = await NestFactory.createApplicationContext(Command, { logger: false, abortOnError: false });
     expect(context.get(IDENTITY)).toBe(identity);
     await context.close();
@@ -374,7 +374,7 @@ describe("inside a Host application", () => {
     class Settings {}
     Module({ providers: [{ provide: "identity", useValue: Promise.resolve(identity) }], exports: ["identity"] })(Settings);
     class Host {}
-    Module({ imports: [IdentityNestModule.registerAsync({ path: "/x", imports: [Settings], inject: ["identity"], useFactory: (value: IdentityModule) => ({ identity: value, observe: vi.fn() }) })] })(Host);
+    Module({ imports: [IdentityNestModule.registerAsync({ path: "/x", imports: [Settings], inject: ["identity"], useFactory: (value: IdentityModule) => ({ identity: value, transport: transportOf("BROWSER_COOKIE"), observe: vi.fn() }) })] })(Host);
     const app = await NestFactory.create(Host, { logger: false, abortOnError: false });
     running.push(app);
     useIdentityHttp(app);
