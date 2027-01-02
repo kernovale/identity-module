@@ -1,4 +1,4 @@
-import { constants, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign as signRaw, verify as verifyRaw, type KeyObject } from "node:crypto";
+import { constants, createECDH, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign as signRaw, verify as verifyRaw, type KeyObject } from "node:crypto";
 import { inspect } from "node:util";
 import { compactVerify, importJWK, jwtVerify } from "jose";
 import { describe, expect, it } from "vitest";
@@ -57,7 +57,14 @@ describe("issuing", () => {
   });
   it("gives each token its own ID", async () => {
     const subject = { accountId: randomUUID(), sessionId: randomUUID() };
-    expect(await issue(tokens, subject)).not.toBe(await issue(tokens, subject));
+    // Not the texts, which always differ because of their signature.
+    const ids = await Promise.all([1, 2, 3].map(async () => (JSON.parse(Buffer.from((await issue(tokens, subject)).split(".")[1] ?? "", "base64url").toString()) as { jti: string }).jti));
+    expect(new Set(ids).size).toBe(3);
+  });
+  it("fails as an outage when the key cannot sign", async () => {
+    const broken = ring(first);
+    Object.defineProperty(broken, "active", { value: { id: "k1", privateKey: createPublicKey(one.publicKey) } });
+    await expect(issue(createAccessTokens(broken, POLICY))).rejects.toMatchObject(unavailable);
   });
   it("fails as an outage without a key", async () => { await expect(issue(tokensOf())).rejects.toMatchObject(unavailable); });
 });
@@ -189,12 +196,31 @@ describe("signing keys", () => {
     const other = new Keyring("outbox-payload", "keys.outbox", [newKey("o1", "ACTIVE", secret)]);
     expect(keyProblems([other, ring(first)])).toEqual([{ path: "keys.accessToken", reason: "DUPLICATE" }]);
     expect(keyProblems([ring(first), other])).toEqual([{ path: "keys.outbox", reason: "DUPLICATE" }]);
+    // Also when only the public half is left.
+    expect(keyProblems([ring(newSigningKey("k2", two), revoked("k1", one)), other])).toEqual([{ path: "keys.outbox", reason: "DUPLICATE" }]);
     expect(keyProblems([new Keyring("outbox-payload", "keys.outbox", [newKey("o1")]), ring(first)])).toEqual([]);
   });
   it("have one check value for both halves", () => {
     expect(signingKeyCheckValue(one.privateKey)).toBe(signingKeyCheckValue(one.publicKey));
     expect(signingKeyCheckValue(one.privateKey)).not.toBe(signingKeyCheckValue(two.privateKey));
     for (const wrong of ["", "secret", newPair("P-384").privateKey]) expect(() => signingKeyCheckValue(wrong)).toThrow(TypeError);
+  });
+  it("recognise one pair in every spelling of its file", () => {
+    // LibreSSL, which is the openssl of macOS, writes the parameters of the curve and not its name.
+    const spki = (algorithm: string, point: Buffer) => {
+      const wrap = (tag: number, ...parts: Buffer[]) => { const body = Buffer.concat(parts); return Buffer.concat([Buffer.from(body.length < 128 ? [tag, body.length] : body.length < 256 ? [tag, 0x81, body.length] : [tag, 0x82, body.length >> 8, body.length & 255]), body]); };
+      return `-----BEGIN PUBLIC KEY-----\n${wrap(0x30, wrap(0x30, Buffer.from("06072a8648ce3d0201", "hex"), Buffer.from(algorithm, "hex")), wrap(0x03, Buffer.from([0]), point)).toString("base64")}\n-----END PUBLIC KEY-----\n`;
+    };
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(createPrivateKey(one.privateKey).export({ format: "jwk" }).d ?? "", "base64url"));
+    const named = "06082a8648ce3d030107";
+    const p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff";
+    const explicit = `3081e0020101302c06072a8648ce3d0101022100${p}30440420${p.slice(0, -1)}c04205ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b0441046b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c2964fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5022100ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551020101`;
+    for (const twin of [spki(named, ecdh.getPublicKey(null, "compressed")), spki(explicit, ecdh.getPublicKey())]) {
+      expect(twin).not.toBe(one.publicKey);
+      expect(signingKeyCheckValue(twin)).toBe(signingKeyCheckValue(one.publicKey));
+      expect(ring(newSigningKey("k2", one), revoked("k1", { publicKey: twin })).problems).toEqual([at(1, "key", "DUPLICATE")]);
+    }
   });
   it("keep their end when the caller changes the date", () => {
     const end = time(100);

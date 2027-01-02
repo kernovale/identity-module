@@ -57,7 +57,7 @@ it.each([
   ["api", "WEB_ORIGIN", "*", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "http://localhost:3001/", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "null", "WEB_ORIGIN INVALID"],
   ["api", "IDENTITY_TRUSTED_PROXIES", undefined, "IDENTITY_TRUSTED_PROXIES MISSING"], ["api", "IDENTITY_TRUSTED_PROXIES", "0.0.0.0/0", "trustedProxies INVALID"],
   ["api", "IDENTITY_VERIFICATION_MODE", "NONE", "verification.mode INVALID"], ["api", "IDENTITY_OUTBOX_KEYS", "[{secret", "IDENTITY_OUTBOX_KEYS INVALID"],
-  ["api", "IDENTITY_ACCESS_TOKEN_KEYS", "[{secret", "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_TOKEN_ISSUER", "http://identity.example.test", "accessTokens.issuer INVALID"], ["api", "IDENTITY_TOKEN_AUDIENCE", undefined, "IDENTITY_TOKEN_AUDIENCE MISSING"],
+  ["api", "IDENTITY_ACCESS_TOKEN_KEYS", "[{secret", "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_ACCESS_TOKEN_KEYS", '[{"usableUntil":null}]', "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_ACCESS_TOKEN_KEYS", '[{"usableUntil":"2027-01-01T00:00"}]', "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_TOKEN_ISSUER", "http://identity.example.test", "accessTokens.issuer INVALID"], ["api", "IDENTITY_TOKEN_AUDIENCE", undefined, "IDENTITY_TOKEN_AUDIENCE MISSING"],
   ["worker", "SMTP_HOST", "smtp.example.test", "mail.security INVALID"],
 ] as const)("%s refuses to start with %s=%s", async (name, variable, value, message) => {
   const env = await environment();

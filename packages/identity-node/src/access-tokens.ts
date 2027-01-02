@@ -5,7 +5,7 @@ import type { SigningKeyring } from "./signing-keys.js";
 
 const TYPE = "identity-access+jwt";
 const LONGEST_TOKEN = 4096;
-/** Decoders skip spaces and line breaks, so one token would have many spellings. An ES256 signature always has 86 characters. */
+/** Decoders skip spaces and line breaks. This does not make the text unique: ECDSA allows a second signature, so never use a token or its hash as an identifier. */
 const FORM = /^[\w-]+\.[\w-]+\.[\w-]{86}$/;
 /** The longest that a Host may choose. Not its current choice, or shortening it would refuse tokens that were issued a moment ago. */
 const LONGEST_LIFETIME = 600;

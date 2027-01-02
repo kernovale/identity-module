@@ -1,6 +1,6 @@
-import { createHash, createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign, verify, type KeyObject } from "node:crypto";
 import { IdentityUnavailableError, type ConfigurationProblem } from "@kernovale/identity-core";
-import { KEY_ID, type KeySource, type KeyState } from "./keys.js";
+import { KEY_ID, pointDigest, type KeySource, type KeyState } from "./keys.js";
 
 /** One key pair for access tokens: ES256, so an EC key on the curve P-256. */
 export interface SigningKeyDefinition {
@@ -12,7 +12,7 @@ export interface SigningKeyDefinition {
   readonly key: string;
   /** `signingKeyCheckValue(key)`, the same for both halves of a pair. Kept with the configuration and not with the secret. */
   readonly check: string;
-  /** Needed for VERIFICATION_ONLY and allowed only there. At least the lifetime of an access token, 5 seconds and the time of the rollout after the switch. */
+  /** Needed for VERIFICATION_ONLY and allowed only there. The lifetime of an access token, 5 seconds and the time of the rollout after the switch. */
   readonly usableUntil?: Date;
 }
 
@@ -22,8 +22,10 @@ const FIELDS: readonly string[] = ["id", "state", "key", "check", "usableUntil"]
 const pem = (label: string) => new RegExp(`^\\s*-----BEGIN ${label}-----[A-Za-z0-9+/=\\s]+-----END ${label}-----\\s*$`);
 const PRIVATE = pem("PRIVATE KEY");
 const PUBLIC = pem("PUBLIC KEY");
-const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const publicDigest = (key: KeyObject) => sha256(key.export({ type: "spki", format: "der" }));
+function publicDigest(key: KeyObject): string {
+  const { x = "", y = "" } = key.export({ format: "jwk" });
+  return pointDigest(Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]));
+}
 
 interface Pair { readonly publicKey: KeyObject; readonly privateKey: KeyObject | undefined }
 
@@ -83,9 +85,6 @@ export class SigningKeyring implements KeySource {
       if (check !== print.slice(0, 16)) report("check", "INVALID");
       if (fingerprints.includes(print)) report("key", "DUPLICATE");
       fingerprints.push(print);
-      // The 32 secret bytes in the same form as the other rings have them, so that one secret cannot serve two purposes.
-      const secret = pair.privateKey?.export({ format: "jwk" }).d;
-      if (secret !== undefined) fingerprints.push(sha256(Buffer.from(secret, "base64url")));
       if (!validId) continue;
       names.push(`access-token:${id}:${print.slice(0, 16)}`);
       this.#keys.set(id, { ...pair, id, state: state as KeyState, usableUntil: usableUntil instanceof Date ? new Date(usableUntil) : null });

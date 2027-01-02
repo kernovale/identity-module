@@ -82,9 +82,10 @@ describe("A3 host configuration", () => {
     expect(await problems(at("verification.confirmationPage", page))).toEqual([]);
   });
 
-  it.each(["a.example.test", "http://a.example.test", "http://localhost:3000", "https://a.example.test?x=1", "https://a.example.test#x", "https://user@a.example.test", "", 5])("refuses the issuer %j", async (issuer) => {
+  it.each(["a.example.test", "http://a.example.test", "http://localhost:3000", "https://a.example.test?x=1", "https://a.example.test#x", "https://user@a.example.test", `https://a.example.test/${"x".repeat(178)}`, "", 5])("refuses the issuer %j", async (issuer) => {
     expect(await problems(at("accessTokens.issuer", issuer))).toEqual(["accessTokens.issuer INVALID"]);
   });
+  it("accepts an issuer of 200 characters", async () => { expect(await problems(at("accessTokens.issuer", `https://a.example.test/${"x".repeat(177)}`))).toEqual([]); });
   it.each(["", "two words", "line\nbreak", "x".repeat(201), "ä", 5])("refuses the audience %j", async (audience) => {
     expect(await problems(at("accessTokens.audience", audience))).toEqual(["accessTokens.audience INVALID"]);
   });

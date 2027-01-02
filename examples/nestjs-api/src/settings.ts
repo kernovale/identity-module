@@ -44,7 +44,12 @@ export function keys(name: string): readonly KeyDefinition[] {
 export function signingKeys(name: string): readonly SigningKeyDefinition[] {
   const text = required(name);
   try {
-    return (JSON.parse(text) as (Omit<SigningKeyDefinition, "usableUntil"> & { usableUntil?: string })[]).map(({ usableUntil, ...item }) => ({ ...item, ...(usableUntil !== undefined && { usableUntil: new Date(usableUntil) }) }));
+    return (JSON.parse(text) as (Omit<SigningKeyDefinition, "usableUntil"> & { usableUntil?: unknown })[]).map(({ usableUntil, ...item }) => {
+      if (usableUntil === undefined) return item;
+      // With a zone, or every server would read its own local time.
+      if (typeof usableUntil !== "string" || !/^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/.test(usableUntil)) throw new TypeError("no time with a zone");
+      return { ...item, usableUntil: new Date(usableUntil) };
+    });
   } catch {
     throw new IdentityConfigurationError([{ path: name, reason: "INVALID" }]);
   }

@@ -94,7 +94,7 @@ export interface IdentityConfigurationInput {
   readonly verification?: Partial<Numbers<"verification">> & { readonly mode?: VerificationMode; readonly confirmationPage?: string };
   readonly limits?: Partial<Numbers<"limits">>;
   readonly sessions?: Partial<Numbers<"sessions">>;
-  /** `issuer` is an HTTPS URL without query or fragment, which nobody has to serve. `audience` is a name of up to 200 visible ASCII characters. */
+  /** `issuer` is an HTTPS URL of up to 200 characters without query or fragment, which nobody has to serve. `audience` is a name of up to 200 visible ASCII characters. */
   readonly accessTokens: Partial<Numbers<"accessTokens">> & { readonly issuer: string; readonly audience: string };
   /** A deliberate choice, so that nobody believes to have a second factor. `OPTIONAL` and `REQUIRED` follow in M4 and are refused until then. */
   readonly mfa: { readonly mode: "DISABLED" };
@@ -152,7 +152,7 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
 
   const accessTokens = section("accessTokens", ["issuer", "audience"]);
   const { issuer, audience } = accessTokens.raw;
-  if (typeof issuer !== "string" || !isPage(issuer) || !/^https:/i.test(issuer)) report("accessTokens.issuer", issuer === undefined ? "MISSING" : "INVALID");
+  if (typeof issuer !== "string" || issuer.length > 200 || !isPage(issuer) || !/^https:/i.test(issuer)) report("accessTokens.issuer", issuer === undefined ? "MISSING" : "INVALID");
   if (typeof audience !== "string" || !/^[!-~]{1,200}$/.test(audience)) report("accessTokens.audience", audience === undefined ? "MISSING" : "INVALID");
 
   const outbox = section("outbox").numbers;
