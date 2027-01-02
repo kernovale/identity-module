@@ -3,7 +3,7 @@ import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 
 export function exampleIn(directory = fileURLToPath(new URL("../../examples/nestjs-api", import.meta.url))) {
   const file = (name: string) => join(directory, "dist", `${name}.js`);
@@ -25,7 +25,8 @@ export function exampleIn(directory = fileURLToPath(new URL("../../examples/nest
       const ended = new Promise<number | null>((done) => { child.on("close", done); });
       const event = async (code: string): Promise<Record<string, unknown>> => {
         const find = () => output.text.split("\n").find((line) => line.includes(`"code":"${code}"`));
-        await expect.poll(find, { timeout: 15_000 }).toBeDefined();
+        // Also works in `beforeAll`, where `expect.poll` does not.
+        await vi.waitFor(() => { expect(find()).toBeDefined(); }, { timeout: 15_000 });
         return JSON.parse(find() ?? "") as Record<string, unknown>;
       };
       return { child, output, ended, event };

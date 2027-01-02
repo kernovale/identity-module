@@ -1,11 +1,11 @@
 import "reflect-metadata";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo, Server } from "node:net";
-import { Module, type INestApplication, type ModuleMetadata } from "@nestjs/common";
+import { Controller, Get, HttpCode, Module, Post, type INestApplication, type ModuleMetadata } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { checkConfiguration, type IdentityConfigurationInput, type IdentityModule, type SessionCredentials, type VerifiedPrincipal } from "@kernovale/identity-core";
 import { vi } from "vitest";
-import { IdentityNestModule, readBffCookie, setBffCookie, useIdentityHttp, type BffSessions, type IdentityHttpEvent, type IdentityHttpOptions, type IdentityTransport, type TransportProfile } from "../src/index.js";
+import { Authenticated, IdentityNestModule, MeaningfulActivity, readBffCookie, setBffCookie, useIdentityHttp, type BffSessions, type IdentityHttpEvent, type IdentityHttpOptions, type IdentityTransport, type TransportProfile } from "../src/index.js";
 
 export const BASE = "/api/v1/identity";
 export const REGISTER = `${BASE}/auth/register`;
@@ -120,5 +120,12 @@ export async function start(identity: IdentityModule, { path, transport = transp
   await app.listen(0, "127.0.0.1");
   const { port } = (app.getHttpServer() as Server).address() as AddressInfo;
   return { app, port, events };
+}
+/** Two protected routes of a product, which count how often they did their work. */
+@Controller("product")
+export class Product {
+  static handled = 0;
+  @Authenticated() @Get() read() { Product.handled++; return {}; }
+  @Authenticated() @MeaningfulActivity() @Post() @HttpCode(200) change() { Product.handled++; return {}; }
 }
 export const closeAll = async () => { for (const app of running.splice(0)) await app.close(); };

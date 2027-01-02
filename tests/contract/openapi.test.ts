@@ -1,57 +1,13 @@
 // Real answers of the adapter against the OpenAPI file of each profile, in both directions.
 import { readFileSync } from "node:fs";
-import { Ajv2020, type ValidateFunction } from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
-import { parse } from "yaml";
 import { IdentityUnavailableError, type ConfirmationError, type IdentityModule, type ValidationIssue } from "../../packages/identity-core/dist/index.js";
 import type { TransportProfile } from "../../packages/identity-nestjs/src/index.js";
-import { BASE, BEARER, closeAll, CONFIRM, cookiesOf, CREDENTIALS, CURRENT, fakeIdentity, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, SESSIONS, start, transportOf, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import { BASE, BEARER, closeAll, CONFIRM, cookiesOf, CREDENTIALS, CURRENT, fakeIdentity, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, SESSIONS, start, transportOf } from "../../packages/identity-nestjs/test/support.js";
 import { buildProfile, fileOf, PROFILES } from "../../scripts/openapi-profiles.js";
+import { contractOf, read } from "./contract.js";
 
-interface Response { readonly $ref?: string; readonly headers?: Record<string, { $ref?: string }>; readonly content?: Record<string, { schema: { $ref: string } }> }
-interface Operation {
-  readonly operationId: string; readonly security: Record<string, unknown>[]; readonly parameters?: { $ref?: string }[];
-  readonly requestBody?: { required: boolean; content: Record<string, { schema: { $ref: string } }> }; readonly responses: Record<string, Response>;
-}
-interface Document { readonly servers: { url: string }[]; readonly paths: Record<string, Record<string, Operation>>; readonly components: { schemas: Record<string, { properties?: Record<string, unknown> }>; responses: Record<string, Response>; securitySchemes: object } }
-const read = (file: URL) => parse(readFileSync(file, "utf8")) as Document;
 const design = read(new URL("../../docs/api/openapi.v1.yaml", import.meta.url));
-
-const ajv = new Ajv2020({ strict: false, allErrors: true, formats: { email: /^[^@\s]+@[^@\s]+$/, uri: (text: string) => URL.canParse(text), password: true, "date-time": true, uuid: true } });
-
-function contractOf(profile: TransportProfile) {
-  const document = read(fileOf(profile));
-  if (!ajv.getSchema(`${profile}#/components/schemas/Problem`)) ajv.addSchema(document, profile);
-  const schema = (reference: string): ValidateFunction => {
-    const found = ajv.getSchema(`${profile}${reference}`);
-    if (!found) throw new Error(`no schema ${reference}`);
-    return found;
-  };
-  const operation = (path: string, method = "post"): Operation => {
-    const found = document.paths[path.slice(document.servers[0]?.url.length)]?.[method];
-    if (!found) throw new Error(`${path} is not in the file of ${profile}`);
-    return found;
-  };
-  /** Status, type, body and headers must be described for this route. */
-  const expectDocumented = (path: string, answer: Answer, method = "post"): void => {
-    const listed = operation(path, method).responses[String(answer.status)];
-    expect(listed, `${profile} ${path} ${String(answer.status)}`).toBeDefined();
-    const response = listed?.$ref === undefined ? listed : document.components.responses[listed.$ref.split("/").at(-1) ?? ""];
-    const type = answer.headers["content-type"]?.split(";")[0];
-    expect(Object.keys(response?.content ?? {})).toEqual(type === undefined ? [] : [type]);
-    if (type !== undefined) {
-      const validate = schema(response?.content?.[type]?.schema.$ref ?? "");
-      expect(validate(answer.json), JSON.stringify([validate.errors, answer.json])).toBe(true);
-    }
-    const headers = Object.keys(response?.headers ?? {});
-    expect(headers).toContain("Cache-Control");
-    expect(answer.headers["cache-control"]).toBe("no-store");
-    for (const name of ["Retry-After", "WWW-Authenticate"]) expect(name.toLowerCase() in answer.headers, name).toBe(headers.includes(name));
-    // A refused refresh without a cookie has nothing to clear.
-    if (answer.headers["set-cookie"]) expect(headers).toContain("Set-Cookie");
-  };
-  return { document, schema, operation, expectDocumented };
-}
 
 describe.each(PROFILES)("the file of %s", (profile) => {
   it("is what scripts/openapi-profiles.ts makes. Run `pnpm openapi`", () => { expect(readFileSync(fileOf(profile), "utf8")).toBe(buildProfile(profile)); });
