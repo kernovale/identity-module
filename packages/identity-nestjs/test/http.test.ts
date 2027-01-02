@@ -317,8 +317,10 @@ describe("everything else under the path is denied", () => {
 describe("inside a Host application", () => {
   it("does nothing when the Host has answered already", async () => {
     const { identity, register } = fakeIdentity();
-    const { port } = await start(identity, { before: (app) => { app.use((_: unknown, response: { end(text: string): void }, next: () => void) => { response.end("mine"); next(); }); } });
+    const failed = vi.fn();
+    const { port } = await start(identity, { before: (app) => { app.use((_: unknown, response: { end(text: string): void }, next: () => void) => { response.end("mine"); next(); }); }, after: (app) => { app.use((_: unknown, __: unknown, ___: unknown, next: () => void) => { failed(); next(); }); } });
     expect((await post(port, REGISTER, { email: "owner@example.test", password: "violet harbour lantern" })).text).toBe("mine");
+    expect(failed).not.toHaveBeenCalled();
     expect(register).not.toHaveBeenCalled();
   });
   it("leaves the other routes alone, with their own body parser", async () => {

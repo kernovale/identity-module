@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { applyDecorators, createParamDecorator, Inject, UseGuards, UseInterceptors, type CallHandler, type CanActivate, type ExecutionContext, type NestInterceptor } from "@nestjs/common";
 import { ModuleRef, Reflector } from "@nestjs/core";
 import type { VerifiedPrincipal } from "@kernovale/identity-core";
-import { concat, defer, ignoreElements, type Observable } from "rxjs";
+import { concat, defer, ignoreElements, tap, type Observable } from "rxjs";
 import { IdentityHttp } from "./http.js";
 import { IdentityAccessException } from "./problems.js";
 import type { TransportProfile } from "./transport.js";
@@ -83,8 +83,9 @@ class ActivityInterceptor implements NestInterceptor {
     const { mount, principal } = accessOf(request);
     // The server sends those events, and not the user.
     if (Reflect.getMetadata("__sse__", context.getHandler()) === true) throw new Error("@MeaningfulActivity() does not work with @Sse()");
-    // Once, after the last value, and not at all after an error.
-    return concat(next.handle(), defer(async () => { if (response.statusCode < 400) await mount.recordActivity(principal, request); }).pipe(ignoreElements()));
+    // Once, after the last value, and not at all after an error or without a value, which Nest answers with 500.
+    let succeeded = false;
+    return concat(next.handle().pipe(tap(() => { succeeded = true; })), defer(async () => { if (succeeded && response.statusCode < 400) await mount.recordActivity(principal, request); }).pipe(ignoreElements()));
   }
 }
 /**

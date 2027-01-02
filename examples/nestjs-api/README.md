@@ -32,9 +32,9 @@ curl -i localhost:3000/notes -H 'content-type: application/json' -H 'authorizati
 | Settings | `/api/v1/identity` | `/native/v1/identity` |
 |---|---|---|
 | Neither | – | `NATIVE_TOKEN` |
-| `WEB_PROFILE=BROWSER_COOKIE` | `BROWSER_COOKIE` | `NATIVE_TOKEN` |
-| `WEB_PROFILE=WEB_BFF` | `WEB_BFF` | – |
+| `WEB_ORIGIN`, alone or with `WEB_PROFILE=BROWSER_COOKIE` | `BROWSER_COOKIE` | `NATIVE_TOKEN` |
+| `WEB_ORIGIN` and `WEB_PROFILE=WEB_BFF` | `WEB_BFF` | – |
 
-Browsers send the cookies only over HTTPS. Some also accept them on `localhost`; do not count on it in every browser.
+`WEB_PROFILE` without `WEB_ORIGIN` stops the start. Browsers send the cookies only over HTTPS. Some also accept them on `localhost`; do not count on it in every browser.
 
 Files: `settings.ts` reads the environment, `api.ts` and `worker.ts` are the two processes, `app.module.ts` is the product with its own routes, `bff-sessions.ts` keeps the tokens of a BFF.

@@ -165,7 +165,7 @@ export class IdentityHttp implements OnApplicationBootstrap {
       else if (route.csrf) this.#requireCsrf(request, route.csrf);
       if (route.body === "NONE") {
         // A parser of the Host would read it before anyone is signed in and answer its errors itself.
-        if (hasBody(request)) await discardBody(request);
+        if (hasBody(request) && !request.readableEnded) await discardBody(request);
         return true;
       }
       if (route.body === "OPTIONAL" && !hasBody(request)) { request.body = {}; return true; }

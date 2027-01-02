@@ -55,12 +55,12 @@ For a web and a native client, register the module twice with different paths an
 
 **CSRF.** Login, refresh and logout of both browser profiles need an `Origin` from `allowedOrigins`, compared exactly, and the header `X-Identity-CSRF: 1`. Otherwise they answer 403 `CSRF_REJECTED` and do nothing. With `WEB_BFF` the same holds for every route of yours behind `@Authenticated()`, except `GET`, `HEAD` and `OPTIONS`, **so these must never change anything**. A native mount refuses every request with an `Origin`. This check does not depend on your CORS setup.
 
-**Refresh one at a time.** Two uses of one refresh token look like theft: the session ends and the user gets a mail. So several tabs must do login, refresh and logout one at a time, for example with the Web Locks API. That also keeps the late refusal of an old refresh from clearing the cookie of a newer login. After a 503, use the same token again only if the answer says `"retrySafe": true`. Without an answer, or without that field, sign in again.
+**Refresh one at a time.** Two uses of one refresh token look like theft: the session ends and the user gets a mail. So several tabs must do login, refresh and logout one at a time, for example with the Web Locks API. That also keeps the late refusal of an old refresh from clearing the cookie of a newer login. After a 503, use the same token again only if the answer says `"retrySafe": true`. After any other failure, 500 and no answer included, sign in again. Refusals such as 403 and 429 leave the token as it was.
 
 ### A BFF
 Implement `BffSessions`: store the credentials on the server, encrypted, under the hash of a random secret that the browser gets with `setBffCookie`. The comments of the interface hold the rules. [`MemoryBffSessions`](../../examples/nestjs-api/src/bff-sessions.ts) follows them in memory; a real one needs a table and a row lock instead. When `store` fails after a login, the module ends the new session and answers 503.
 
-A BFF that runs on another server than this API uses a `NATIVE_TOKEN` mount over the internal network. List it in `trustedProxies`, or all its users share one limit.
+A BFF that runs on another server than this API uses a `NATIVE_TOKEN` mount over the internal network. It must send the address of the browser in `X-Forwarded-For` and be listed in `trustedProxies`, or all its users share one limit.
 
 ## Your own routes
 ```ts
@@ -73,7 +73,7 @@ class NotesController {
 ```
 
 - `AccessGuard` refuses every route that has neither `@Authenticated()` nor `@Public()`. The nearest one counts: a method before its controller.
-- `@Authenticated()` brings the guard along. A route **without any mark** is refused only when `AccessGuard` covers the whole application, so keep `APP_GUARD`.
+- `@Authenticated()` brings the guard along. A route **without any mark** is refused only when `AccessGuard` covers the whole application, so keep `APP_GUARD`. A guard of yours that needs the principal runs after ours with `APP_GUARD`. Without it, write `@Authenticated()` above `@UseGuards()`.
 - `@Authenticated()` proves who calls, and not what they may do. Check in your own code that the object belongs to `accountId`. Permissions come with M6.
 - **`@MeaningfulActivity()`** keeps a session alive, after the handler has succeeded. Without it on any route, every session ends 30 minutes after login, however busy the user is. Mark what a user does on purpose, never polling or background loading. With `@Sse()` the route answers 500. Do not use it on a handler that takes `@Res()` and answers later.
 - When one mount is a `WEB_BFF` and another is not, name the profile: `@Authenticated("WEB_BFF")`. Otherwise the route answers 500.

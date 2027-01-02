@@ -42,7 +42,7 @@ What a web or mobile client needs for login and sessions (M3). Contract: the Ope
 | Several tabs | Login, refresh and logout one at a time over all tabs, for example with one Web Lock. Otherwise the late refusal of an old refresh can clear the cookie of a newer login |
 | `SESSION_INVALID` | Forget the credentials, show the login |
 | 503 of a refresh with `retrySafe: true` | The same refresh again, later |
-| 503 of a refresh otherwise, or no answer | Show the login. Never the same refresh token again |
+| 503 of a refresh otherwise, 500, or no answer | Show the login. Never the same refresh token again |
 | Other 503 | Try again later, stay signed in |
 | 403 | Never refresh |
 | Start of a page (`BROWSER_COOKIE`) | Refresh to get an access token. 401 means: not signed in |

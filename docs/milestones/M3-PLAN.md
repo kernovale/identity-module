@@ -135,6 +135,8 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Sessions and refresh, second round | `cf69ca8` | Corrections confirmed. No P0 or P1, 1 P2 (tests), 6 P3 | All corrected |
 | Persistence and races, second round | `cf69ca8` | Corrections confirmed. No P0, 1 P1 older than M3, 1 P2 (tests), 4 P3 | P1, P2 and two P3 corrected, two P3 [below](#open-points-of-the-session-reviews) |
 | Persistence and races, third round | `dbacf39` | Corrections confirmed. No P0, P1 or P2, 1 P3 | Upgrade note added to the README of `identity-prisma` |
+| HTTP | `d36e9a3` | No P0 or P1, 4 P2, 9 P3 | P2 corrected, P3 corrected or [accepted](#open-points-of-the-http-review) |
+| HTTP, second round | `7308be2` | Corrections confirmed. No P0, P1 or P2, 6 P3 | Corrected, not reviewed again. The final review covers them |
 
 ### Open points of the login review
 The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The second round found ten more of the same kind, above all that counters and the administrator check were never tested with two accounts. Each of those fails a test now too.
@@ -175,6 +177,16 @@ Choices inside A7 and A8 that the text left open:
 - **Two mounts** need different profiles, different paths and the same `identity`. A product route must name its profile when one of them is a BFF, because nothing may guess it from the request.
 - **The `Origin` rule of a native mount** covers all its routes, also registration, but not the routes of the product.
 - **The `deviceToken` of a login** is not given to the `BffSessions` of the Host, which has no use for it.
+
+### Open points of the HTTP review
+The four P2: `@Authenticated()` did nothing in an application without `APP_GUARD`; a stream recorded activity for each value, without the user; and two gaps in the tests, in which planted faults passed unnoticed, among them the CSRF check of `PUT`, `PATCH` and `DELETE`.
+
+| Point | State |
+|---|---|
+| With a BFF and a second mount, a route without the name of its profile answers 500 at its first request, not at the start | Accepted: it fails closed and the README says it |
+| A late refusal of an old refresh can clear the cookie of a newer login in another tab | The server cannot tell the two apart. Rule for clients: login, refresh and logout one at a time over all tabs |
+| `Problem.code` is an open string in the OpenAPI files | On purpose: new codes come with M4 to M6, and a closed list would break older clients |
+| The example's removal of expired credentials from memory has no test | Accepted: it is for local use and ends with the process |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

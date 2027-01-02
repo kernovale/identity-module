@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Controller, Get, Post, RequestMapping, RequestMethod, Res, Sse, type ExecutionContext, type INestApplication, type Type } from "@nestjs/common";
 import { APP_GUARD, ModuleRef, Reflector } from "@nestjs/core";
 import { IdentityUnavailableError, type IdentityModule, type UnavailableReason } from "@kernovale/identity-core";
-import { from, of, throwError, concat as joined } from "rxjs";
+import { EMPTY, from, of, throwError, concat as joined } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccessGuard, Authenticated, CurrentPrincipal, IdentityNestModule, MeaningfulActivity, principalOf, Public, setBffCookie, type IdentityTransport, type TransportProfile } from "../src/index.js";
 import { BASE, BEARER, closeAll, cookiesOf, CREDENTIALS, CURRENT, FakeBff, fakeIdentity, FROM_PAGE, LOGIN, LOGOUT, NEXT, PAGE, post, PRINCIPAL, REFRESH, REGISTER, send, SESSIONS, start, SUMMARY, transportOf, type Answer } from "./support.js";
@@ -294,6 +294,14 @@ describe("the session routes", () => {
       expect((await send(port, path, { ...request, headers: { ...framing, ...BEARER, "content-type": "application/json; charset=x" } })).status).toBe(200);
     }
   });
+  it("answer although something of the Host read the body before", async () => {
+    const { port } = await open("NATIVE_TOKEN", { before: (app) => {
+      (app as INestApplication & { useBodyParser(type: string, options: object): void }).useBodyParser("urlencoded", { extended: false });
+      app.use((_: unknown, __: unknown, next: () => void) => { setTimeout(next, 5); });
+    } });
+    const headers = { ...BEARER, "content-type": "application/x-www-form-urlencoded", "content-length": "3" };
+    expect((await send(port, CURRENT, { method: "GET", headers, chunks: ["a=1"] })).status).toBe(200);
+  });
   it("end the connection for a body without an end", async () => {
     const { port, sessions, events } = await open("NATIVE_TOKEN");
     await expect(send(port, CURRENT, { method: "GET", headers: { ...BEARER, "transfer-encoding": "chunked" }, chunks: ["x".repeat(3_000_000)] })).rejects.toThrow();
@@ -482,7 +490,7 @@ describe("@MeaningfulActivity()", () => {
   it("extends after the handler has succeeded, and on no other route", async () => {
     const { order, product } = routes();
     const { port, sessions } = await open("NATIVE_TOKEN", guarded(product));
-    sessions.recordActivity.mockImplementation(() => { order.push("recorded"); return Promise.resolve(true); });
+    sessions.recordActivity.mockImplementation(() => new Promise((done) => { setTimeout(() => { order.push("recorded"); done(true); }, 50); }));
     expect(await send(port, "/product/act", { headers: BEARER })).toMatchObject({ status: 201, text: "done" });
     expect(order).toEqual(["handler", "recorded"]);
     expect(sessions.recordActivity).toHaveBeenCalledExactlyOnceWith(PRINCIPAL);
@@ -497,6 +505,7 @@ describe("@MeaningfulActivity()", () => {
     const product = controller("streams", {
       values: [[Post("values"), Authenticated(), MeaningfulActivity()], () => of(1, 2, 3)],
       broken: [[Post("broken"), Authenticated(), MeaningfulActivity()], () => joined(from([1]), throwError(() => new Error("x")))],
+      empty: [[Post("empty"), Authenticated(), MeaningfulActivity()], () => EMPTY],
       events: [[Sse("events"), Authenticated(), MeaningfulActivity()], handled],
       refused: [[Post("refused"), Authenticated(), MeaningfulActivity()], ((_: unknown, response: ServerResponse) => { response.statusCode = 403; return "no"; })],
     });
@@ -504,6 +513,7 @@ describe("@MeaningfulActivity()", () => {
     const { port, sessions } = await open("NATIVE_TOKEN", guarded(product));
     expect(await send(port, "/streams/values", { headers: BEARER })).toMatchObject({ status: 201, text: "3" });
     expect(sessions.recordActivity).toHaveBeenCalledOnce();
+    expect((await send(port, "/streams/empty", { headers: BEARER })).status).toBe(500);
     expect((await send(port, "/streams/broken", { headers: BEARER })).status).toBe(500);
     expect((await send(port, "/streams/refused", { headers: BEARER })).status).toBe(403);
     expect((await get(port, "/streams/events", BEARER)).status).toBe(500);
