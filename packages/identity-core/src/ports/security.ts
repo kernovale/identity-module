@@ -25,6 +25,22 @@ export interface OpaqueTokens {
   digest(secret: string): Uint8Array | undefined;
 }
 
+export interface AccessTokenSubject { readonly accountId: string; readonly sessionId: string }
+/** What an authentic token says. Its times are not judged yet, because only the clock of the database may do that. */
+export interface AccessClaims extends AccessTokenSubject {
+  readonly issuedAt: Date;
+  readonly expiresAt: Date;
+  /** When the key that signed it stops counting. Null for the active key. */
+  readonly keyUsableUntil: Date | null;
+}
+/** SES-001. A valid token is necessary and never sufficient: the session in the database decides. */
+export interface AccessTokens {
+  /** Runs inside a transaction, so the key must be local. Both times are whole seconds. Throws IdentityUnavailableError with KEY_UNAVAILABLE. */
+  issue(subject: AccessTokenSubject, issuedAt: Date, expiresAt: Date): Promise<string>;
+  /** Checks form, key, signature, issuer and audience. Undefined when it is not one of ours. A failing key throws KEY_UNAVAILABLE. */
+  verify(token: string): Promise<AccessClaims | undefined>;
+}
+
 export interface PasswordBlocklist {
   /** Gets the password in NFC and lower case. */
   contains(password: string): boolean | Promise<boolean>;
@@ -60,6 +76,8 @@ export type MailContent =
   | { readonly type: "EMAIL_VERIFICATION"; readonly to: string; readonly link: string }
   | { readonly type: "EMAIL_VERIFICATION"; readonly to: string; readonly code: string }
   | { readonly type: "ACCOUNT_EXISTS_NOTICE"; readonly to: string }
+  /** A used refresh token came back, so one session was ended (SES-003). */
+  | { readonly type: "REFRESH_TOKEN_REUSE_NOTICE"; readonly to: string }
   /** Never sent. It makes requests that send nothing do the same work. */
   | { readonly type: "DISCARDED" };
 export interface SealedMessage {

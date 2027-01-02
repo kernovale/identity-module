@@ -23,6 +23,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "jose": "6.3.1",
     "nodemailer": "11.4.1"
   },
   "devDependencies": {

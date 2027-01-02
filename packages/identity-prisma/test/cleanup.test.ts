@@ -10,7 +10,7 @@ afterEach(async () => { await db.endSessions(); await db.closeReplicas(); });
 afterAll(() => db.close());
 
 const run = (batch?: number) => cleanUp({ connectionString: db.url("maintenance") }, batch);
-const NOTHING = { registrations: 0, proofs: 0, messages: 0, rateLimits: 0, securityEvents: 0 };
+const NOTHING = { registrations: 0, proofs: 0, messages: 0, rateLimits: 0, securityEvents: 0, sessions: 0, familiarDevices: 0, refusalCounts: 0 };
 const account = async (status: string, age: string, activated: boolean) => {
   const id = randomUUID();
   await db.query("INSERT INTO identity.accounts (account_id, status, created_at, updated_at, activated_at, deleted_at) VALUES ($1, $2, now() - $3::interval, now(), CASE WHEN $4 THEN now() END, CASE WHEN $2 = 'DELETED' THEN now() END)", [id, status, age, activated]);
@@ -101,4 +101,41 @@ it.each([0, -1, 1.5, 10_001])("refuses a batch of %s", async (batch) => { await 
 it("fails with any other role", async () => {
   await account("PENDING_VERIFICATION", "25 hours", false);
   await expect(cleanUp({ connectionString: db.url("runtime") })).rejects.toMatchObject({ code: "42501" });
+});
+
+it("removes ended sessions with their tokens, expired devices and old counts after their period", async () => {
+  const owner = await account("ACTIVE", "400 days", true);
+  const session = async (idleEnd: string) => {
+    const [id, root] = [randomUUID(), randomUUID()];
+    await db.query("INSERT INTO identity.sessions (session_id, account_id, security_version, primary_method, created_at, last_activity_at, idle_timeout_seconds, idle_expires_at, absolute_expires_at) SELECT $1, $2, 1, 'PASSWORD', t - interval '1 hour', t - interval '1 hour', 1800, t, t + interval '1 hour' FROM (SELECT now() + $3::interval AS t)", [id, owner, idleEnd]);
+    await db.query("INSERT INTO identity.refresh_tokens (refresh_token_id, session_id, token_digest, issued_at, consumed_at) VALUES ($1, $2, $3, now(), now())", [root, id, randomBytes(32)]);
+    await db.query("INSERT INTO identity.refresh_tokens (refresh_token_id, session_id, token_digest, previous_token_id, issued_at) VALUES ($1, $2, $3, $4, now())", [randomUUID(), id, randomBytes(32), root]);
+    return id;
+  };
+  const device = async (end: string) => {
+    const id = randomUUID();
+    await db.query("INSERT INTO identity.familiar_devices (device_id, account_id, token_digest, security_version, created_at, last_used_at, expires_at) VALUES ($1, $2, $3, 1, now() - interval '100 days', now() - interval '100 days', now() + $4::interval)", [id, owner, randomBytes(32), end]);
+    await db.query("INSERT INTO identity.authentication_lockouts (lockout_id, account_id, category, device_id, updated_at) VALUES ($1, $2, 'PASSWORD', $3, now())", [randomUUID(), owner, id]);
+    return id;
+  };
+  const counted = (scope: string, age: string) => db.query("INSERT INTO identity.rejection_counts VALUES ('T', $1, date_trunc('minute', now()) - $2::interval, 1)", [scope, age]);
+  for (const scope of ["A", "B", "C"]) { await session("-30 days -1 minute"); await device("-1 minute"); await counted(scope, "90 days 2 minutes"); }
+  const kept = { sessions: [await session("-29 days -23 hours"), await session("20 minutes")], device: await device("1 minute") };
+  await counted("A", "89 days");
+
+  const reports = await Promise.all([run(2), run(2)]);
+  const total = (key: keyof typeof NOTHING) => reports.reduce((sum, report) => sum + report[key], 0);
+  expect([total("sessions"), total("familiarDevices"), total("refusalCounts")]).toEqual([3, 3, 3]);
+  expect(await ids("sessions", "session_id")).toEqual(kept.sessions.sort());
+  expect(await ids("refresh_tokens", "refresh_token_id")).toHaveLength(4);
+  expect(await ids("familiar_devices", "device_id")).toEqual([kept.device]);
+  expect(await ids("authentication_lockouts", "device_id")).toEqual([kept.device]);
+  expect(await ids("rejection_counts", "scope")).toEqual(["A"]);
+  expect(await run()).toEqual(NOTHING);
+});
+it("keeps a device that is renewed while the cleanup waits for it", async () => {
+  const owner = await account("ACTIVE", "1 day", true);
+  await db.query("INSERT INTO identity.familiar_devices (device_id, account_id, token_digest, security_version, created_at, last_used_at, expires_at) VALUES ($1, $2, $3, 1, now() - interval '9 days', now(), now() - interval '1 minute')", [randomUUID(), owner, randomBytes(32)]);
+  expect(await duringCleanUp("familiar_devices", "UPDATE identity.familiar_devices SET expires_at = now() + interval '1 day'")).toEqual(NOTHING);
+  expect(await ids("familiar_devices", "device_id")).toHaveLength(1);
 });

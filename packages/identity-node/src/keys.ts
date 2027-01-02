@@ -20,15 +20,17 @@ export type KeyPurpose = "outbox-payload" | "rate-limit-identifier" | "email-cod
 
 const STATES: readonly unknown[] = ["ACTIVE", "VERIFICATION_ONLY", "REVOKED"] satisfies KeyState[];
 const FIELDS: readonly string[] = ["id", "state", "key", "check"] satisfies (keyof KeyDefinition)[];
-const ID = /^[A-Za-z0-9._-]{1,64}$/;
+export const KEY_ID = /^[A-Za-z0-9._-]{1,64}$/;
 
 /** 64 bits that identify a key and do not help to find it. */
 export const keyCheckValue = (key: Uint8Array): string => createHmac("sha256", key).update(encode(...CONTEXT, "key-check")).digest("hex").slice(0, 16);
 
+/** What the checks across all purposes need. */
+export interface KeySource { readonly path: string; readonly problems: readonly ConfigurationProblem[]; readonly names: readonly string[]; readonly fingerprints: readonly string[] }
 interface VersionedKey { readonly id: string; readonly state: KeyState; readonly key: KeyObject }
 
 /** The keys of one purpose. With a problem it holds no key at all, so nothing can use half of a configuration. */
-export class Keyring {
+export class Keyring implements KeySource {
   readonly #keys = new Map<string, VersionedKey>();
   readonly problems: readonly ConfigurationProblem[];
   /** Purpose, ID and check value of every key. */
@@ -49,7 +51,7 @@ export class Keyring {
       // By position, because a secret can end up in any field by mistake.
       const report = (field: string, reason: ConfigurationProblem["reason"]) => { problems.push({ path: `${path}[${String(index)}].${field}`, reason }); };
       for (const field of Object.keys(given)) if (!FIELDS.includes(field)) report(field, "UNKNOWN_FIELD");
-      const validId = typeof id === "string" && ID.test(id) && !this.#keys.has(id);
+      const validId = typeof id === "string" && KEY_ID.test(id) && !this.#keys.has(id);
       if (!validId) report("id", typeof id === "string" && this.#keys.has(id) ? "DUPLICATE" : "INVALID");
       if (!STATES.includes(state)) report("state", "INVALID");
       // Equal bytes are never random: an empty buffer, or a placeholder.
@@ -92,7 +94,7 @@ export class Keyring {
 }
 
 /** Problems of each ring, and key material that serves two purposes. */
-export function keyProblems(rings: readonly Keyring[]): readonly ConfigurationProblem[] {
+export function keyProblems(rings: readonly KeySource[]): readonly ConfigurationProblem[] {
   const seen = new Set<string>();
   return rings.flatMap((ring) => {
     const shared = ring.fingerprints.some((print) => seen.has(print));

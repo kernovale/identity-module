@@ -8,6 +8,10 @@ export interface CleanUpReport {
   readonly messages: number;
   readonly rateLimits: number;
   readonly securityEvents: number;
+  /** With their refresh tokens, which are needed until then to recognise a reuse. */
+  readonly sessions: number;
+  readonly familiarDevices: number;
+  readonly refusalCounts: number;
 }
 
 /**
@@ -50,6 +54,16 @@ export async function cleanUp(options: DatabaseOptions, batch = 500): Promise<Cl
       securityEvents: await all((tx) => tx.$executeRaw`
         WITH old AS MATERIALIZED (SELECT event_id FROM identity.security_events WHERE occurred_at < statement_timestamp() - interval '90 days' ORDER BY event_id LIMIT ${batch})
         DELETE FROM identity.security_events e USING old WHERE e.event_id = old.event_id`),
+      // The time is checked again in all three, because a login can use a device while it is being chosen.
+      sessions: await all((tx) => tx.$executeRaw`
+        WITH old AS MATERIALIZED (SELECT session_id FROM identity.sessions WHERE idle_expires_at < statement_timestamp() - interval '30 days' ORDER BY session_id LIMIT ${batch})
+        DELETE FROM identity.sessions s USING old WHERE s.session_id = old.session_id AND s.idle_expires_at < statement_timestamp() - interval '30 days'`),
+      familiarDevices: await all((tx) => tx.$executeRaw`
+        WITH old AS MATERIALIZED (SELECT device_id FROM identity.familiar_devices WHERE expires_at < statement_timestamp() ORDER BY device_id LIMIT ${batch})
+        DELETE FROM identity.familiar_devices d USING old WHERE d.device_id = old.device_id AND d.expires_at < statement_timestamp()`),
+      refusalCounts: await all((tx) => tx.$executeRaw`
+        WITH old AS MATERIALIZED (SELECT event_type, scope, minute FROM identity.rejection_counts WHERE minute < statement_timestamp() - interval '90 days' ORDER BY event_type, scope, minute LIMIT ${batch})
+        DELETE FROM identity.rejection_counts c USING old WHERE (c.event_type, c.scope, c.minute) = (old.event_type, old.scope, old.minute)`),
     };
   } finally {
     await db.$disconnect();

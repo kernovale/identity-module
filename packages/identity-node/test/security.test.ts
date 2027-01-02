@@ -6,13 +6,13 @@ import { createIdentity, type IdentityConfigurationInput, type IdentityPorts } f
 import { describe, expect, it } from "vitest";
 import { addresses } from "../src/addresses.js";
 import { createNodeSecurity, createPasswordBlocklist, type IdentityKeys, type NodeSecurityOptions } from "../src/index.js";
-import { codeMode, linkMode, newKey, settings } from "./support.js";
+import { codeMode, linkMode, newKey, newSigningKey, settings } from "./support.js";
 
-const keys = (): IdentityKeys => ({ outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] });
+const keys = (): IdentityKeys => ({ outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] });
 const never = () => { throw new Error("no database here"); };
 /** Core with the real adapters of this package. Persistence is never reached. */
 const start = (input: IdentityConfigurationInput, options: NodeSecurityOptions) => createIdentity(input, (configuration) => ({
-  ...createNodeSecurity(configuration, options), unitOfWork: { run: never }, rateLimits: { takeFixed: never, takeSliding: never, giveBackSliding: never }, observe: never,
+  ...createNodeSecurity(configuration, options), unitOfWork: { run: never }, rateLimits: { takeFixed: never, peekFixed: never, takeSliding: never, giveBackSliding: never }, sessionAccess: { find: never }, refusals: { add: never }, observe: never,
 } satisfies IdentityPorts));
 
 it("waits at least as long as asked", async () => {
@@ -27,12 +27,12 @@ it("waits at least as long as asked", async () => {
 describe("startup", () => {
   it("accepts complete settings", async () => {
     await expect(start(codeMode, { keys: keys() })).resolves.toBeDefined();
-    await expect(start(linkMode, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")] } })).resolves.toBeDefined();
+    await expect(start(linkMode, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")] } })).resolves.toBeDefined();
   });
   it.each<[string, IdentityConfigurationInput, () => unknown, { path: string; reason: string }[]]>([
-    ["no keys", linkMode, () => undefined, [{ path: "keys.outbox", reason: "MISSING" }, { path: "keys.rateLimit", reason: "MISSING" }]],
+    ["no keys", linkMode, () => undefined, [{ path: "keys.outbox", reason: "MISSING" }, { path: "keys.rateLimit", reason: "MISSING" }, { path: "keys.accessToken", reason: "MISSING" }]],
     ["no key for codes in OTP mode", codeMode, () => ({ ...keys(), emailCode: undefined }), [{ path: "keys.emailCode", reason: "MISSING" }]],
-    ["a key for two purposes", linkMode, () => { const shared = newKey("same"); return { outbox: [shared], rateLimit: [shared] }; }, [{ path: "keys.rateLimit", reason: "DUPLICATE" }]],
+    ["a key for two purposes", linkMode, () => { const shared = newKey("same"); return { outbox: [shared], rateLimit: [shared], accessToken: [newSigningKey("a1")] }; }, [{ path: "keys.rateLimit", reason: "DUPLICATE" }]],
     ["an unknown purpose", linkMode, () => ({ ...keys(), emailCodes: [] }), [{ path: "keys.emailCodes", reason: "UNKNOWN_FIELD" }]],
     ["a page that is too long once stored", { ...linkMode, verification: { confirmationPage: `https://app.example.test/${"\"".repeat(1300)}` } }, keys, [{ path: "verification.confirmationPage", reason: "OUT_OF_RANGE" }]],
     ["a wrong key", linkMode, () => ({ ...keys(), outbox: [{ ...newKey("o1"), check: "0000000000000000" }] }), [{ path: "keys.outbox[0].check", reason: "INVALID" }]],
@@ -46,13 +46,13 @@ describe("startup", () => {
   });
   it("does not repeat a secret in the error", async () => {
     const secret = "my-secret-value-that-was-misplaced";
-    const error = await start(linkMode, { keys: { outbox: [{ ...newKey("o1"), id: `${secret} ` }], rateLimit: [newKey("r1")] } }).catch((reason: unknown) => reason);
+    const error = await start(linkMode, { keys: { outbox: [{ ...newKey("o1"), id: `${secret} ` }], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")] } }).catch((reason: unknown) => reason);
     expect(JSON.stringify(error) + String(error) + String((error as Error).stack)).not.toContain(secret);
   });
   it("gives each key a name for the fingerprint", () => {
     const given = keys();
-    const [outbox, limit, code] = [given.outbox[0], given.rateLimit[0], given.emailCode?.[0]];
-    expect(createNodeSecurity(settings(codeMode), { keys: given }).keyIds).toEqual([`outbox-payload:o1:${outbox?.check ?? ""}`, `rate-limit-identifier:r1:${limit?.check ?? ""}`, `email-code:c1:${code?.check ?? ""}`]);
+    const [outbox, limit, access, code] = [given.outbox[0], given.rateLimit[0], given.accessToken[0], given.emailCode?.[0]];
+    expect(createNodeSecurity(settings(codeMode), { keys: given }).keyIds).toEqual([`outbox-payload:o1:${outbox?.check ?? ""}`, `rate-limit-identifier:r1:${limit?.check ?? ""}`, `access-token:a1:${access?.check ?? ""}`, `email-code:c1:${code?.check ?? ""}`]);
   });
 });
 

@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity, type KeyDefinition } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
 import { closeAll, CONFIRM, post, REGISTER, RESEND, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import type { IdentityPersistence } from "../../packages/identity-prisma/src/index.js";
 import { admin } from "../../packages/identity-prisma/test/server.js";
@@ -17,14 +17,14 @@ afterAll(async () => { await db.close(); });
 
 const PASSWORD = "violet harbour lantern";
 const OTHER = "copper meadow telescope";
-const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
 const CODE: IdentityConfigurationInput = { ...LINK, verification: { mode: "OTP" } };
-const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
 
 async function open(input: IdentityConfigurationInput, emailCode: readonly KeyDefinition[] = ring.emailCode) {
   const identity = await createIdentity(input, (configuration) => {
     const security = createNodeSecurity(configuration, { keys: { ...ring, emailCode } });
-    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: () => undefined, checks: [...security.checks, persistence.check] };
   });
   const sender = new TestSender();
   const worker = await createMailWorker(checkConfiguration(input), { queue: persistence.outbox, keys: ring.outbox, checks: [], mail: sender });

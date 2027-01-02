@@ -1,4 +1,4 @@
-import { EmailClaimConflictError, IdentityUnavailableError, type AccountState, type AccountStatus, type Transaction, type VerificationMode } from "@kernovale/identity-core";
+import { EmailClaimConflictError, IdentityUnavailableError, type AccountState, type AccountStatus, type SessionState, type Transaction, type VerificationMode } from "@kernovale/identity-core";
 import { Prisma } from "./generated/client.js";
 import type { Tx } from "./transaction.js";
 
@@ -22,6 +22,22 @@ interface HolderRow {
   readonly expires_at: Date | null;
 }
 
+interface SessionRow {
+  readonly session_id: string;
+  readonly account_id: string;
+  readonly security_version: number;
+  readonly device_name: string | null;
+  readonly created_at: Date;
+  readonly last_activity_at: Date;
+  readonly idle_timeout_seconds: number;
+  readonly idle_expires_at: Date;
+  readonly absolute_expires_at: Date;
+  readonly revoked_at: Date | null;
+}
+export const sessionOf = (row: SessionRow): SessionState => ({
+  sessionId: row.session_id, accountId: row.account_id, securityVersion: row.security_version, deviceName: row.device_name, createdAt: row.created_at, lastActivityAt: row.last_activity_at,
+  idleTimeoutSeconds: row.idle_timeout_seconds, idleExpiresAt: row.idle_expires_at, absoluteExpiresAt: row.absolute_expires_at, revokedAt: row.revoked_at });
+
 /** The stores of one transaction. */
 export function createStores(tx: Tx): Transaction {
   // One statement: Prisma would read a relation with a second one, and the account can change or disappear in between.
@@ -38,6 +54,9 @@ export function createStores(tx: Tx): Transaction {
       pendingUntil: row.expires_at,
     };
   };
+  /** A time never precedes the one it follows, also after a failover to a server whose clock is behind. */
+  const end = (which: Prisma.Sql, reason: string, now: Date) => tx.$queryRaw<{ session_id: string }[]>`
+    UPDATE identity.sessions SET revoked_at = greatest(${now}::timestamptz, last_activity_at), revoked_reason = ${reason} WHERE revoked_at IS NULL AND ${which} RETURNING session_id`;
   const byEmail = (email: NormalizedEmail) => holder(Prisma.sql`c.normalized_email = ${email}`);
   const lockRow = async (accountId: string): Promise<void> => {
     await tx.$queryRaw`SELECT 1 FROM identity.accounts WHERE account_id = ${accountId}::uuid FOR UPDATE`;
@@ -71,6 +90,10 @@ export function createStores(tx: Tx): Transaction {
       async lock(accountId) {
         await lockRow(accountId);
         return holder(Prisma.sql`c.account_id = ${accountId}::uuid`);
+      },
+      find: (accountId) => holder(Prisma.sql`c.account_id = ${accountId}::uuid`),
+      async raiseSecurityVersion(accountId, now) {
+        await one(tx.accounts.updateMany({ where: { account_id: accountId }, data: { security_version: { increment: 1 }, updated_at: now } }), "raiseSecurityVersion");
       },
       async createPending({ accountId, email, passwordHash, now, pendingUntil }) {
         await tx.accounts.createMany({ data: { account_id: accountId, status: "PENDING_VERIFICATION", created_at: now, updated_at: now } });
@@ -146,6 +169,40 @@ export function createStores(tx: Tx): Transaction {
           session_id: session.sessionId, account_id: session.accountId, security_version: session.securityVersion, primary_method: "PASSWORD", device_name: session.deviceName,
           created_at: now, last_activity_at: now, idle_timeout_seconds: session.idleTimeoutSeconds, idle_expires_at: session.idleExpiresAt, absolute_expires_at: session.absoluteExpiresAt } });
         await tx.refresh_tokens.createMany({ data: { refresh_token_id: session.refreshTokenId, session_id: session.sessionId, token_digest: bytes(session.refreshDigest), issued_at: now } });
+      },
+      async find(sessionId) {
+        const row = await tx.sessions.findFirst({ where: { session_id: sessionId } });
+        return row ? sessionOf(row) : undefined;
+      },
+      async findByRefreshToken(digest) {
+        // One statement, so that token and session are of the same moment.
+        const [row] = await tx.$queryRaw<(SessionRow & { refresh_token_id: string; issued_at: Date; consumed_at: Date | null })[]>`
+          SELECT t.refresh_token_id, t.issued_at, t.consumed_at, s.* FROM identity.refresh_tokens t JOIN identity.sessions s USING (session_id) WHERE t.token_digest = ${bytes(digest)}`;
+        return row && { token: { refreshTokenId: row.refresh_token_id, issuedAt: row.issued_at, consumedAt: row.consumed_at }, session: sessionOf(row) };
+      },
+      async rotate(sessionId, { refreshTokenId }, next, at) {
+        await one(tx.refresh_tokens.updateMany({ where: { refresh_token_id: refreshTokenId, session_id: sessionId, consumed_at: null }, data: { consumed_at: at } }), "rotate");
+        await tx.refresh_tokens.createMany({ data: { refresh_token_id: next.refreshTokenId, session_id: sessionId, token_digest: bytes(next.digest), previous_token_id: refreshTokenId, issued_at: at } });
+      },
+      async revoke(sessionId, reason, now) {
+        return (await end(Prisma.sql`session_id = ${sessionId}::uuid`, reason, now)).length === 1;
+      },
+      async revokeAll(accountId, reason, now) {
+        // Its idle deadline is never later than the absolute one.
+        return (await end(Prisma.sql`account_id = ${accountId}::uuid AND idle_expires_at > ${now}`, reason, now)).map((row) => row.session_id);
+      },
+      async listLive({ accountId, securityVersion }, now, after, limit) {
+        const rows = await tx.sessions.findMany({
+          where: { account_id: accountId, security_version: securityVersion, revoked_at: null, idle_expires_at: { gt: now }, absolute_expires_at: { gt: now },
+            ...(after && { OR: [{ created_at: { lt: after.createdAt } }, { created_at: after.createdAt, session_id: { lt: after.sessionId } }] }) },
+          orderBy: [{ created_at: "desc" }, { session_id: "desc" }], take: limit });
+        return rows.map(sessionOf);
+      },
+      async lock(sessionId) {
+        await tx.$queryRaw`SELECT 1 FROM identity.sessions WHERE session_id = ${sessionId}::uuid FOR UPDATE`;
+      },
+      async recordActivity(sessionId, now, idleExpiresAt) {
+        await one(tx.sessions.updateMany({ where: { session_id: sessionId, revoked_at: null }, data: { last_activity_at: now, idle_expires_at: idleExpiresAt } }), "recordActivity");
       },
     },
 

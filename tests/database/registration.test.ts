@@ -6,7 +6,7 @@ import { checkConfiguration, createIdentity, type IdentityConfigurationInput } f
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { createMailWorker, createNodeSecurity, createSmtpSender, type WorkerEvent } from "../../packages/identity-node/src/index.js";
 import { createSmtpServer, readMail, type TestSmtpServer } from "../../packages/identity-node/test/smtp-server.js";
-import { at, newKey } from "../../packages/identity-node/test/support.js";
+import { at, newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
 import type { IdentityPersistence } from "../../packages/identity-prisma/src/index.js";
 import { clear, CONTEXT, createDatabase, DONE, INVALID, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { endLeases, enqueue, FAST, row, rows } from "./support.js";
@@ -20,18 +20,18 @@ afterEach(async () => { for (const child of children.splice(0)) child.kill("SIGK
 afterAll(async () => { await db.close(); });
 
 const outboxKey = newKey("o1");
-const keys = { outbox: [outboxKey], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+const keys = { outbox: [outboxKey], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
 const EMAIL = "Owner@example.test";
 const PASSWORD = "violet harbour lantern";
 
 async function start(verification: NonNullable<IdentityConfigurationInput["verification"]>) {
   smtp = await createSmtpServer();
-  const input: IdentityConfigurationInput = { verification, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } };
+  const input: IdentityConfigurationInput = { verification, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } };
   let workerFingerprint = "";
   const identity = await createIdentity({ ...input, outbox: FAST }, (configuration) => {
     const security = createNodeSecurity(configuration, { keys });
     workerFingerprint = security.workerFingerprint;
-    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: () => undefined, checks: [...security.checks, persistence.check] };
   });
   const events: WorkerEvent[] = [];
   const worker = await createMailWorker(checkConfiguration({ ...input, outbox: FAST }), { queue: persistence.outbox, checks: [persistence.check], keys: keys.outbox, observe: (event) => { events.push(event); },
@@ -76,6 +76,39 @@ describe("registration to activation", () => {
     const result = await identity.authentication.register({ email: EMAIL, password }, CONTEXT);
     expect(JSON.stringify(result)).toContain(reason);
     expect(await statuses()).toEqual([]);
+  });
+});
+
+describe("sessions with real tokens", () => {
+  it("log in, refresh, and end with a mail when a used token comes back", async () => {
+    const { identity, worker, text } = await start({ confirmationPage: "https://app.example.test/verify" });
+    await identity.authentication.register({ email: EMAIL, password: PASSWORD }, CONTEXT);
+    await worker.runOnce();
+    await identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", proofToken: /#proof=([\w-]{43})/.exec(text())?.[1] ?? "", password: PASSWORD }, CONTEXT);
+    const signedIn = await identity.authentication.login({ email: EMAIL, password: PASSWORD }, CONTEXT);
+    if (!signedIn.ok || signedIn.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
+    const { accessToken, refreshToken, sessionId } = signedIn.value.session;
+    expect(await identity.sessions.authenticate(accessToken)).toMatchObject({ ok: true, value: { sessionId } });
+    const next = await identity.sessions.refresh({ refreshToken }, CONTEXT);
+    if (!next.ok) throw new Error(next.error.code);
+    const SESSION_INVALID = { ok: false, error: { code: "SESSION_INVALID" } };
+    expect(await identity.sessions.refresh({ refreshToken }, CONTEXT)).toEqual(SESSION_INVALID);
+    for (const token of [accessToken, next.value.accessToken]) expect(await identity.sessions.authenticate(token)).toEqual(SESSION_INVALID);
+    expect(await worker.runOnce()).toEqual(["DELIVERED"]);
+    expect(at(smtp.mails, 1).to).toEqual([`<${EMAIL}>`]);
+    expect(text()).toMatch(/ended one of your sessions at Kernovale/);
+    // A mail about a theft must not teach anybody to follow links.
+    expect(text()).not.toMatch(/https?:/);
+  });
+  it("refuse the token of another product or environment, whose sessions are in the same database", async () => {
+    const { identity, worker, text } = await start({ confirmationPage: "https://app.example.test/verify" });
+    await identity.authentication.register({ email: EMAIL, password: PASSWORD }, CONTEXT);
+    await worker.runOnce();
+    await identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", proofToken: /#proof=([\w-]{43})/.exec(text())?.[1] ?? "", password: PASSWORD }, CONTEXT);
+    const signedIn = await identity.authentication.login({ email: EMAIL, password: PASSWORD }, CONTEXT);
+    if (!signedIn.ok || signedIn.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
+    const other = createNodeSecurity(checkConfiguration({ ...identity.configuration, accessTokens: { issuer: "https://identity.example.test", audience: "another" } } as IdentityConfigurationInput), { keys });
+    expect(await other.accessTokens.verify(signedIn.value.session.accessToken)).toBeUndefined();
   });
 });
 

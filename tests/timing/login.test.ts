@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createIdentity } from "../../packages/identity-core/dist/index.js";
 import { createNodeSecurity } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
 import { createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { quantile, separation } from "./statistics.js";
 
@@ -20,11 +20,11 @@ it("measures", { timeout: 900_000 }, async () => {
   const persistence = db.replica();
   let fixed = true;
   // The whole answer takes longer than its minimum, so only the fixed time of the database work can hide anything.
-  const identity = await createIdentity({ verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none",
+  const identity = await createIdentity({ verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none",
     limits: { minimumAnswerMs: 100, minimumDatabaseMs: 100 } }, (configuration) => {
-    const security = createNodeSecurity(configuration, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")] } });
+    const security = createNodeSecurity(configuration, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")] } });
     return { ...security, runtime: { ...security.runtime, delay: (ms) => (fixed ? security.runtime.delay(ms) : Promise.resolve()) },
-      unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+      unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: () => undefined, checks: [...security.checks, persistence.check] };
   });
   const context = { ipAddress: "192.0.2.1" };
   const forget = () => db.query("DELETE FROM identity.rate_limit_buckets");

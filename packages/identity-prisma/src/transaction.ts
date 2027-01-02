@@ -6,6 +6,19 @@ import type { Prisma, PrismaClient } from "./generated/client.js";
 export type Tx = Prisma.TransactionClient;
 const ROUNDS = 3;
 
+const unavailable = (reason: "CONTENTION" | "OUTCOME_UNKNOWN" | "DATABASE_UNAVAILABLE", error: unknown) => new IdentityUnavailableError(reason, { cause: sanitized(error) });
+
+/** One statement that only reads. It needs no transaction around it, which saves two round trips. */
+export async function readOnce<T>(db: PrismaClient, read: (db: Pick<PrismaClient, "$queryRaw">) => Promise<T>): Promise<T> {
+  try {
+    return await read(db);
+  } catch (error) {
+    const failure = classify(error);
+    if (failure === "FOREIGN") throw error;
+    throw failure === "DATABASE" ? sanitized(error) : unavailable(failure === "RETRY" ? "CONTENTION" : "DATABASE_UNAVAILABLE", error);
+  }
+}
+
 /**
  * The only place that opens transactions, which a lint rule checks.
  *
@@ -24,13 +37,13 @@ export async function inTransaction<T>(db: PrismaClient, work: (tx: Tx) => Promi
     } catch (error) {
       const failure = classify(error);
       if (failure === "RETRY") {
-        if (round === ROUNDS) throw new IdentityUnavailableError("CONTENTION", { cause: sanitized(error) });
+        if (round === ROUNDS) throw unavailable("CONTENTION", error);
         await sleep(round * (10 + Math.random() * 40));
         continue;
       }
       // Only COMMIT was left, and its answer is missing. It may have worked, so nobody may repeat it blindly.
-      if (state.finished) throw new IdentityUnavailableError("OUTCOME_UNKNOWN", { cause: sanitized(error) });
-      if (failure === "UNAVAILABLE") throw new IdentityUnavailableError("DATABASE_UNAVAILABLE", { cause: sanitized(error) });
+      if (state.finished) throw unavailable("OUTCOME_UNKNOWN", error);
+      if (failure === "UNAVAILABLE") throw unavailable("DATABASE_UNAVAILABLE", error);
       throw failure === "DATABASE" ? sanitized(error) : error;
     }
   }

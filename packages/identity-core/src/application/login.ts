@@ -5,9 +5,9 @@ import type { AccountState } from "../domain/account/account.js";
 import { normalizePassword, type NormalizedPassword } from "../domain/credential/password-policy.js";
 import { parseEmailAddress } from "../domain/email/email-address.js";
 import { isLocked, NO_FAILURES, withFailure } from "../domain/lockout/lockout.js";
-import type { FamiliarDevice, SecurityEvent, Transaction } from "../ports/persistence.js";
+import type { FamiliarDevice, Transaction } from "../ports/persistence.js";
 import type { IdentityPorts } from "../ports/runtime.js";
-import { after, atLeast, invalid, limited, takePerIp, traceIdOf, type RequestContext } from "./shared.js";
+import { accessTimes, after, atLeast, invalid, issueAccess, limited, record, takePerIp, type RequestContext } from "./shared.js";
 
 export interface LoginCommand {
   readonly email: string;
@@ -19,12 +19,17 @@ export interface LoginCommand {
 }
 
 /** Secrets, released only after the commit. Never log them or send them to another client. */
-export interface SessionCredentials {
+export interface RefreshedCredentials {
   readonly sessionId: string;
+  readonly accessToken: string;
+  readonly accessTokenExpiresInSeconds: number;
+  /** Works once. Using it a second time ends the session. */
   readonly refreshToken: string;
+  readonly absoluteExpiresAt: Date;
+}
+export interface SessionCredentials extends RefreshedCredentials {
   /** Marks the device as familiar. Gives no access. */
   readonly deviceToken: string;
-  readonly absoluteExpiresAt: Date;
 }
 export interface AuthenticationChallenge {
   readonly type: "MFA_TOTP" | "MFA_ENROLLMENT" | "MFA_RECOVERY" | "ACCOUNT_LINKING";
@@ -41,8 +46,8 @@ const DEVICE_TOKEN_DAYS = 180;
 
 /** Read before the hash, without a lock. Everything in it is checked again. */
 interface Evidence { readonly accountId: string; readonly passwordHash: string; readonly revision: number; readonly securityVersion: number }
-type Decision = { readonly kind: "AUTHENTICATED"; readonly session: SessionCredentials } | { readonly kind: "REFUSED" } | { readonly kind: "MFA_UNAVAILABLE" };
-const REFUSED: Decision = { kind: "REFUSED" };
+type Decision = { readonly kind: "AUTHENTICATED"; readonly session: SessionCredentials } | { readonly kind: "REFUSED" | "MFA_UNAVAILABLE"; /** Has its own event. Every other refusal is only counted. */ readonly recorded: boolean };
+const REFUSED: Decision = { kind: "REFUSED", recorded: false };
 
 /** AUTH-002 and AUTH-004 for passwords. */
 export class LoginService {
@@ -73,6 +78,7 @@ export class LoginService {
       const decision = await atLeast(this.#ports, minimumDatabaseMs, async () =>
         evidence ? this.#ports.unitOfWork.run((tx) => this.#decide(tx, evidence, matches, command, context)) : REFUSED);
       if (decision.kind === "MFA_UNAVAILABLE") this.#ports.observe({ code: "MFA_UNAVAILABLE" });
+      if (decision.kind !== "AUTHENTICATED" && !decision.recorded) this.#ports.refusals.add("AUTHENTICATION_ATTEMPT", "LOGIN");
       if (!evidence || decision.kind !== "AUTHENTICATED") return fail({ code: "AUTHENTICATION_FAILED" });
       // Only now: before the decision, a second hash would show a right password on a locked account.
       await this.#renewHash(evidence, password);
@@ -106,9 +112,9 @@ export class LoginService {
     if (!matches) {
       const next = withFailure(counter ?? NO_FAILURES, now);
       await tx.lockouts.save({ ...counterOf, newId: this.#ports.runtime.uuid() }, next, now);
-      await this.#event(tx, "AUTHENTICATION_ATTEMPT", accountId, now, context, { outcome: "FAILURE", reason: "WRONG_PASSWORD" });
-      if (next.lockedUntil) await this.#event(tx, "AUTHENTICATION_LOCKED", accountId, now, context);
-      return REFUSED;
+      await record(this.#ports, tx, "AUTHENTICATION_ATTEMPT", accountId, now, context, { outcome: "FAILURE", reason: "WRONG_PASSWORD" });
+      if (next.lockedUntil) await record(this.#ports, tx, "AUTHENTICATION_LOCKED", accountId, now, context);
+      return { kind: "REFUSED", recorded: true };
     }
     return this.#complete(tx, account, device, command, now, context);
   }
@@ -117,7 +123,7 @@ export class LoginService {
   async #complete(tx: Transaction, account: AccountState, device: FamiliarDevice | undefined, command: LoginCommand, now: Date, context: RequestContext): Promise<Decision> {
     const { accountId } = account;
     // ADMIN-001. No second step exists before M4, so an administrator cannot sign in.
-    if (await tx.roles.givesIdentityPermission(accountId)) return { kind: "MFA_UNAVAILABLE" };
+    if (await tx.roles.givesIdentityPermission(accountId)) return { kind: "MFA_UNAVAILABLE", recorded: false };
 
     const counterOf = { accountId, deviceId: device?.deviceId ?? null };
     if (await tx.lockouts.find(counterOf)) await tx.lockouts.save({ ...counterOf, newId: this.#ports.runtime.uuid() }, NO_FAILURES, now);
@@ -129,9 +135,12 @@ export class LoginService {
     const absoluteExpiresAt = after(now, absoluteLifetimeSeconds);
     await tx.sessions.create({ sessionId, accountId, securityVersion: account.securityVersion, deviceName: command.deviceName ?? null,
       idleTimeoutSeconds, idleExpiresAt: after(now, idleTimeoutSeconds), absoluteExpiresAt, refreshTokenId: this.#ports.runtime.uuid(), refreshDigest: refresh.digest }, now);
-    await this.#event(tx, "AUTHENTICATION_ATTEMPT", accountId, now, context, { sessionId });
-    await this.#event(tx, "SESSION_CREATED", accountId, now, context, { sessionId });
-    return { kind: "AUTHENTICATED", session: { sessionId, refreshToken: refresh.secret, deviceToken, absoluteExpiresAt } };
+    await record(this.#ports, tx, "AUTHENTICATION_ATTEMPT", accountId, now, context, { sessionId });
+    await record(this.#ports, tx, "SESSION_CREATED", accountId, now, context, { sessionId });
+    const times = accessTimes(now, this.#config.accessTokens.lifetimeSeconds, absoluteExpiresAt);
+    if (!times) throw new Error("a new session ends at once");
+    const access = await issueAccess(this.#ports, { accountId, sessionId }, times);
+    return { kind: "AUTHENTICATED", session: { sessionId, ...access, refreshToken: refresh.secret, deviceToken, absoluteExpiresAt } };
   }
 
   async #keepDevice(tx: Transaction, account: AccountState, device: FamiliarDevice | undefined, given: string | undefined, now: Date): Promise<string> {
@@ -159,11 +168,6 @@ export class LoginService {
     } catch {
       this.#ports.observe({ code: "PASSWORD_REHASH_FAILED" });
     }
-  }
-
-  async #event(tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext,
-    more: Partial<Pick<SecurityEvent, "outcome" | "reason" | "sessionId">> = {}): Promise<void> {
-    await tx.events.append({ eventId: this.#ports.runtime.uuid(), type, outcome: "SUCCESS", accountId, occurredAt, traceId: traceIdOf(context), ...more });
   }
 }
 

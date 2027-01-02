@@ -2,7 +2,7 @@
 import { Buffer } from "node:buffer";
 import process from "node:process";
 import { IdentityConfigurationError, type IdentityConfigurationInput } from "@kernovale/identity-core";
-import type { KeyDefinition, SmtpOptions } from "@kernovale/identity-node";
+import type { KeyDefinition, SigningKeyDefinition, SmtpOptions } from "@kernovale/identity-node";
 
 const optional = (name: string): string | undefined => process.env[name] || undefined;
 export function required(name: string): string {
@@ -22,6 +22,7 @@ export function identitySettings(): IdentityConfigurationInput {
     verification: { mode: (optional("IDENTITY_VERIFICATION_MODE") ?? "LINK") as "LINK" | "OTP", ...(confirmationPage && { confirmationPage }) },
     // No second factor before M4. Administrators cannot sign in until then.
     mfa: { mode: "DISABLED" },
+    accessTokens: { issuer: required("IDENTITY_TOKEN_ISSUER"), audience: required("IDENTITY_TOKEN_AUDIENCE") },
     productWords: list(required("IDENTITY_PRODUCT_WORDS")),
     trustedProxies: proxies === "none" ? "none" : list(proxies),
     ...(defaultRole && { defaultRole }),
@@ -35,6 +36,16 @@ export function keys(name: string): readonly KeyDefinition[] {
     return (JSON.parse(text) as (Omit<KeyDefinition, "key"> & { key: string })[]).map((item) => ({ ...item, key: Buffer.from(item.key, "base64") }));
   } catch {
     // Without the cause: its message repeats the text, which holds a key.
+    throw new IdentityConfigurationError([{ path: name, reason: "INVALID" }]);
+  }
+}
+
+/** The same for the keys of access tokens, which are PEM texts. A key that only verifies also has an end. */
+export function signingKeys(name: string): readonly SigningKeyDefinition[] {
+  const text = required(name);
+  try {
+    return (JSON.parse(text) as (Omit<SigningKeyDefinition, "usableUntil"> & { usableUntil?: string })[]).map(({ usableUntil, ...item }) => ({ ...item, ...(usableUntil !== undefined && { usableUntil: new Date(usableUntil) }) }));
+  } catch {
     throw new IdentityConfigurationError([{ path: name, reason: "INVALID" }]);
   }
 }

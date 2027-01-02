@@ -1,7 +1,8 @@
 import type { ValidationIssue } from "../contracts/errors.js";
 import { fail } from "../contracts/result.js";
-import type { LimitDecision } from "../ports/persistence.js";
+import type { LimitDecision, SecurityEvent, Transaction } from "../ports/persistence.js";
 import type { IdentityPorts } from "../ports/runtime.js";
+import type { AccessTokenSubject } from "../ports/security.js";
 
 export interface RequestContext {
   /** Of the client, after trusted proxies were evaluated. */
@@ -17,6 +18,22 @@ export const limited = (decision: LimitDecision) => fail({ code: "RATE_LIMIT_EXC
 /** Often comes from a request header. Anything the database could refuse would end the transaction it is written in. */
 export const traceIdOf = (context: RequestContext): string | null =>
   context.traceId !== undefined && /^[A-Za-z0-9._-]{1,64}$/.test(context.traceId) ? context.traceId : null;
+
+export async function record(ports: IdentityPorts, tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext,
+  more: Partial<Pick<SecurityEvent, "outcome" | "reason" | "sessionId">> = {}): Promise<void> {
+  await tx.events.append({ eventId: ports.runtime.uuid(), type, outcome: "SUCCESS", accountId, occurredAt, traceId: traceIdOf(context), ...more });
+}
+
+const wholeSecond = (time: Date) => Math.floor(time.getTime() / 1000);
+/** Times of an access token, in whole seconds. Undefined in the last second before the absolute deadline, which no token may outlive. */
+export function accessTimes(now: Date, lifetimeSeconds: number, absoluteExpiresAt: Date): { readonly issued: number; readonly expires: number } | undefined {
+  const issued = wholeSecond(now);
+  const expires = Math.min(issued + lifetimeSeconds, wholeSecond(absoluteExpiresAt));
+  return expires > issued ? { issued, expires } : undefined;
+}
+/** Call it last in a transaction: when it fails, nothing commits. */
+export const issueAccess = async (ports: IdentityPorts, subject: AccessTokenSubject, { issued, expires }: { readonly issued: number; readonly expires: number }) => ({
+  accessToken: await ports.accessTokens.issue(subject, new Date(issued * 1000), new Date(expires * 1000)), accessTokenExpiresInSeconds: expires - issued });
 
 /** Commits before the business transaction (SEC-001). */
 export function takePerIp(ports: IdentityPorts, scope: string, context: RequestContext, limit: number, windowSeconds: number): Promise<LimitDecision> {

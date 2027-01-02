@@ -13,7 +13,7 @@ export function exampleIn(directory = fileURLToPath(new URL("../../examples/nest
       const { stdout } = await promisify(execFile)(process.execPath, [file("create-keys")]);
       return {
         ...Object.fromEntries(stdout.trim().split("\n").map((line) => { const [, name = "", value = ""] = /^(\w+)='(.+)'$/.exec(line) ?? []; return [name, value]; })),
-        IDENTITY_DATABASE_URL: databaseUrl, IDENTITY_CONFIRMATION_PAGE: "http://localhost:3001/verify", IDENTITY_PRODUCT_WORDS: "Kernovale", IDENTITY_TRUSTED_PROXIES: "none",
+        IDENTITY_DATABASE_URL: databaseUrl, IDENTITY_CONFIRMATION_PAGE: "http://localhost:3001/verify", IDENTITY_TOKEN_ISSUER: "https://identity.example.test", IDENTITY_TOKEN_AUDIENCE: "example-api", IDENTITY_PRODUCT_WORDS: "Kernovale", IDENTITY_TRUSTED_PROXIES: "none",
         WEB_ORIGIN: "http://localhost:3001", HOST: "127.0.0.1", PORT: "0", SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtpPort), SMTP_SECURITY: "NONE", MAIL_FROM_NAME: "Kernovale", MAIL_FROM_ADDRESS: "no-reply@kernovale.test",
       };
     },

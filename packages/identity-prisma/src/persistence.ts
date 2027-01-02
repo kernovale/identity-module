@@ -1,30 +1,42 @@
-import type { ConfigurationProblem, OutboxQueue, RateLimits, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
+import type { ConfigurationProblem, OutboxQueue, RateLimits, RefusalCounts, SessionAccess, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
 import { connect, type DatabaseOptions } from "./client.js";
 import type { PrismaClient } from "./generated/client.js";
 import { createOutboxQueue } from "./outbox.js";
 import { createRateLimits } from "./rate-limits.js";
+import { createRefusalCounts } from "./refusal-counts.js";
+import { createSessionAccess } from "./session-access.js";
 import { createStores } from "./stores.js";
 import { inTransaction } from "./transaction.js";
 
 export interface IdentityPersistence {
   readonly unitOfWork: UnitOfWork;
   readonly rateLimits: RateLimits;
+  readonly sessionAccess: SessionAccess;
+  readonly refusals: RefusalCounts;
   /** For the delivery worker. */
   readonly outbox: OutboxQueue;
   /** Belongs into `checks` of the ports. */
   readonly check: StartupCheck;
+  /** Writes the last counts of refusals and ends the connections. Call it after the last request. */
   close(): Promise<void>;
 }
 
 /** Uses the runtime role. Never migrates: `identity-migrate` does that before the start. */
 export function createPersistence(options: DatabaseOptions): IdentityPersistence {
   const db = connect(options);
+  const refusals = createRefusalCounts(db);
   return {
     unitOfWork: { run: (work) => inTransaction(db, (tx) => work(createStores(tx))) },
     rateLimits: createRateLimits(db),
+    sessionAccess: createSessionAccess(db),
+    refusals,
     outbox: createOutboxQueue(db),
     check: { check: () => checkDatabase(db) },
-    close: () => db.$disconnect(),
+    async close() {
+      // A database that is away must not stop the process from ending.
+      await refusals.flush().catch(() => undefined);
+      await db.$disconnect();
+    },
   };
 }
 

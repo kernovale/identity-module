@@ -7,11 +7,11 @@ import { useIdentityHttp } from "@kernovale/identity-nestjs";
 import { createNodeSecurity } from "@kernovale/identity-node";
 import { createPersistence } from "@kernovale/identity-prisma";
 import { AppModule } from "./app.module.js";
-import { identitySettings, keys, log, refuseStart, required, webOrigin } from "./settings.js";
+import { identitySettings, keys, log, refuseStart, required, signingKeys, webOrigin } from "./settings.js";
 
 async function start(): Promise<void> {
   const input = identitySettings();
-  const ring = { outbox: keys("IDENTITY_OUTBOX_KEYS"), rateLimit: keys("IDENTITY_RATE_LIMIT_KEYS"), ...(input.verification?.mode === "OTP" && { emailCode: keys("IDENTITY_EMAIL_CODE_KEYS") }) };
+  const ring = { outbox: keys("IDENTITY_OUTBOX_KEYS"), rateLimit: keys("IDENTITY_RATE_LIMIT_KEYS"), accessToken: signingKeys("IDENTITY_ACCESS_TOKEN_KEYS"), ...(input.verification?.mode === "OTP" && { emailCode: keys("IDENTITY_EMAIL_CODE_KEYS") }) };
   // Never migrates. The README names the steps that come before.
   const persistence = createPersistence({ connectionString: required("IDENTITY_DATABASE_URL") });
   try {
@@ -19,7 +19,7 @@ async function start(): Promise<void> {
     const identity = await createIdentity(input, (configuration) => {
       const security = createNodeSecurity(configuration, { keys: ring });
       workerFingerprint = security.workerFingerprint;
-      return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, checks: [...security.checks, persistence.check], observe: log };
+      return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, checks: [...security.checks, persistence.check], observe: log };
     });
     const app = await NestFactory.create(AppModule.create(identity), { abortOnError: false, logger: ["warn", "error"] });
     (app.getHttpAdapter().getInstance() as { disable(name: string): void }).disable("x-powered-by");

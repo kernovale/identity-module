@@ -40,7 +40,7 @@ it("registers, sends the mail, activates, and stops on SIGTERM", async () => {
   await worker.event("DELIVERED");
   for (const { child } of [api, worker]) child.kill("SIGTERM");
   expect(await Promise.all([api.ended, worker.ended])).toEqual([0, 0]);
-  for (const { output } of [api, worker]) for (const secret of [EMAIL, PASSWORD, proofToken, env["IDENTITY_DATABASE_URL"] ?? "", env["IDENTITY_OUTBOX_KEYS"] ?? ""]) expect(output.text).not.toContain(secret);
+  for (const { output } of [api, worker]) for (const secret of [EMAIL, PASSWORD, proofToken, env["IDENTITY_DATABASE_URL"] ?? "", env["IDENTITY_OUTBOX_KEYS"] ?? "", env["IDENTITY_ACCESS_TOKEN_KEYS"] ?? ""]) expect(output.text).not.toContain(secret);
 });
 
 it("stops although a client sent only half a request", async () => {
@@ -56,7 +56,9 @@ it("stops although a client sent only half a request", async () => {
 it.each([
   ["api", "WEB_ORIGIN", "*", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "http://localhost:3001/", "WEB_ORIGIN INVALID"], ["api", "WEB_ORIGIN", "null", "WEB_ORIGIN INVALID"],
   ["api", "IDENTITY_TRUSTED_PROXIES", undefined, "IDENTITY_TRUSTED_PROXIES MISSING"], ["api", "IDENTITY_TRUSTED_PROXIES", "0.0.0.0/0", "trustedProxies INVALID"],
-  ["api", "IDENTITY_VERIFICATION_MODE", "NONE", "verification.mode INVALID"], ["api", "IDENTITY_OUTBOX_KEYS", "[{secret", "IDENTITY_OUTBOX_KEYS INVALID"], ["worker", "SMTP_HOST", "smtp.example.test", "mail.security INVALID"],
+  ["api", "IDENTITY_VERIFICATION_MODE", "NONE", "verification.mode INVALID"], ["api", "IDENTITY_OUTBOX_KEYS", "[{secret", "IDENTITY_OUTBOX_KEYS INVALID"],
+  ["api", "IDENTITY_ACCESS_TOKEN_KEYS", "[{secret", "IDENTITY_ACCESS_TOKEN_KEYS INVALID"], ["api", "IDENTITY_TOKEN_ISSUER", "http://identity.example.test", "accessTokens.issuer INVALID"], ["api", "IDENTITY_TOKEN_AUDIENCE", undefined, "IDENTITY_TOKEN_AUDIENCE MISSING"],
+  ["worker", "SMTP_HOST", "smtp.example.test", "mail.security INVALID"],
 ] as const)("%s refuses to start with %s=%s", async (name, variable, value, message) => {
   const env = await environment();
   if (value === undefined) Reflect.deleteProperty(env, variable); else env[variable] = value;

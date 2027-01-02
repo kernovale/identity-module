@@ -8,7 +8,7 @@ import { createPersistence } from "../../packages/identity-prisma/dist/index.js"
 
 const { connectionString, port, key, outbox } = JSON.parse(process.env.WORKER_SETTINGS);
 const persistence = createPersistence({ connectionString });
-const worker = await createMailWorker(checkConfiguration({ verification: { mode: "OTP" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none", outbox }), {
+const worker = await createMailWorker(checkConfiguration({ verification: { mode: "OTP" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none", outbox }), {
   queue: persistence.outbox, checks: [persistence.check], keys: [{ ...key, key: Buffer.from(key.key, "hex") }],
   mail: createSmtpSender({ host: "127.0.0.1", port, security: "NONE", sender: { name: "Kernovale", address: "no-reply@kernovale.test" } }),
   observe: ({ code }) => { console.log(code); },

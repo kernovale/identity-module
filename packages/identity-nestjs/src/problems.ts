@@ -6,7 +6,7 @@ import { OPTIONS, type IdentityHttpEvent, type IdentityHttpOptions } from "./opt
 
 /** `field` is never a name that the client made up, and no value is ever repeated. */
 export interface FieldError {
-  readonly field: "body" | "email" | "password" | "newPassword" | "proofToken" | "code" | "verificationAction" | "deviceName";
+  readonly field: "body" | "email" | "password" | "newPassword" | "proofToken" | "code" | "verificationAction" | "deviceName" | "limit" | "cursor";
   readonly reason: "REQUIRED" | "UNKNOWN_FIELD" | ValidationIssue["reason"];
 }
 

@@ -1,7 +1,7 @@
 import type { RateLimits } from "@kernovale/identity-core";
 import type { PrismaClient } from "./generated/client.js";
 import { bytes } from "./stores.js";
-import { inTransaction } from "./transaction.js";
+import { inTransaction, readOnce } from "./transaction.js";
 
 const secondsUntil = (end: Date, now: Date): number => Math.max(1, Math.ceil((end.getTime() - now.getTime()) / 1000));
 
@@ -21,6 +21,14 @@ export const createRateLimits = (db: PrismaClient): RateLimits => ({
     if (!row) throw new Error("no rate limit decision");
     return { allowed: row.allowed, now: row.now, retryAfterSeconds: row.allowed ? 0 : secondsUntil(row.window_end, row.now) };
   }),
+
+  peekFixed: async (scope, identifier, { limit }) => {
+    const [row] = await readOnce(db, (on) => on.$queryRaw<{ now: Date; window_end: Date | null }[]>`
+      SELECT clock_timestamp() AS now, (SELECT max(window_end) FROM identity.rate_limit_buckets
+        WHERE scope = ${scope} AND identifier_digest = ${bytes(identifier)} AND window_end > statement_timestamp() AND count >= ${limit}::integer) AS window_end`);
+    if (!row) throw new Error("no rate limit decision");
+    return { allowed: row.window_end === null, now: row.now, retryAfterSeconds: row.window_end === null ? 0 : secondsUntil(row.window_end, row.now) };
+  },
 
   takeSliding: (scope, identifier, { limit, windowSeconds, intervalSeconds }) => inTransaction(db, async (tx) => {
     const key = bytes(identifier);

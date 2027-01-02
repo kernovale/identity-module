@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createNodeSecurity } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
 import { closeAll, CONFIRM, post, REGISTER, RESEND, start } from "../../packages/identity-nestjs/test/support.js";
 import { createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { quantile, separation } from "./statistics.js";
@@ -20,12 +20,12 @@ beforeAll(async () => { db = await createDatabase(); });
 afterAll(async () => { await closeAll(); await db.close(); });
 
 it("measures", { timeout: 900_000 }, async () => {
-  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const open = async (verification: NonNullable<IdentityConfigurationInput["verification"]>) => (await start(await createIdentity(
-    { verification, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: MINIMUM } }, (configuration) => {
+    { verification, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: MINIMUM } }, (configuration) => {
       const security = createNodeSecurity(configuration, { keys });
-      return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+      return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: () => undefined, checks: [...security.checks, persistence.check] };
     }))).port;
   const [link, otp] = [await open({ confirmationPage: "https://app.example.test/verify" }), await open({ mode: "OTP" })];
   const forget = () => db.query("DELETE FROM identity.rate_limit_buckets");

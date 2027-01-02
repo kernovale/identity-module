@@ -2,7 +2,7 @@ import type { PasswordRejection } from "../domain/credential/password-policy.js"
 
 /** Depends only on the caller's own input, or on a proof the caller holds. */
 export interface ValidationIssue {
-  readonly field: "email" | "password" | "newPassword" | "proof" | "deviceName";
+  readonly field: "email" | "password" | "newPassword" | "proof" | "deviceName" | "limit" | "cursor";
   readonly reason: "MALFORMED" | "WRONG_MODE" | PasswordRejection;
 }
 
@@ -21,6 +21,14 @@ export type LoginError =
   | RegistrationError
   /** Unknown address, wrong password, locked, not active, or a missing step. Never says which. */
   | { readonly code: "AUTHENTICATION_FAILED" };
+
+/** Unknown, used, ended or not ours. Never says which. */
+type SessionInvalid = { readonly code: "SESSION_INVALID" };
+/** The token is authentic, and a refresh can replace it. */
+type AccessTokenExpired = { readonly code: "ACCESS_TOKEN_EXPIRED" };
+export type AccessError = SessionInvalid | AccessTokenExpired;
+export type RefreshError = SessionInvalid | { readonly code: "RATE_LIMIT_EXCEEDED"; readonly retryAfterSeconds: number };
+export type SessionListError = SessionInvalid | { readonly code: "VALIDATION_FAILED"; readonly issues: readonly ValidationIssue[] };
 
 export type UnavailableReason =
   | "DATABASE_UNAVAILABLE"

@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
 import { closeAll, CONFIRM, post, REGISTER, RESEND, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import { clear, clearLimits, createDatabase, server, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { due, FAST, fail, TestSender } from "./support.js";
@@ -42,14 +42,14 @@ async function searchDatabase(secrets: Readonly<Record<string, string>>): Promis
 
 it.each(["LINK", "OTP"] as const)("only the three address columns hold anything readable, and no event or answer does, in %s mode", async (mode) => {
   const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
-  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
-  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const events: unknown[] = [];
   const observe = (event: unknown) => { events.push(event); };
   const identity = await createIdentity(input, (configuration) => {
     const security = createNodeSecurity(configuration, { keys });
-    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe, checks: [...security.checks, persistence.check] };
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe, checks: [...security.checks, persistence.check] };
   });
   const sender = new TestSender();
   const worker = await createMailWorker(checkConfiguration(input), { queue: persistence.outbox, keys: keys.outbox, checks: [], mail: sender, observe });
@@ -105,15 +105,32 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
   expect(await db.query("SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
 
   // No route yet, so directly.
-  const login = (password: string) => identity.authentication.login({ email: EMAIL, password, deviceName: "laptop" }, { ipAddress: IP });
+  const login = (password: string) => identity.authentication.login({ email: EMAIL, password, deviceName: "laptop-of-quentin" }, { ipAddress: IP });
   expect(await login(STRANGER)).toMatchObject({ ok: false });
   const signedIn = await login(PASSWORD);
   if (!signedIn.ok || signedIn.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
   known["refresh token"] = signedIn.value.session.refreshToken;
+  known["access token"] = signedIn.value.session.accessToken;
+  known["signing key"] = keys.accessToken[0]?.key.split("\n")[1] ?? "";
+  known["device name"] = "laptop-of-quentin";
   known["device token"] = signedIn.value.session.deviceToken;
   expect(await db.query("SELECT 1 FROM identity.refresh_tokens, identity.familiar_devices")).toHaveLength(1);
 
-  expect(await searchDatabase(known)).toEqual(ADDRESSES);
+  // A refresh, a request with a broken token, and a reuse with its notice.
+  const refreshed = await identity.sessions.refresh({ refreshToken: known["refresh token"] }, { ipAddress: IP });
+  if (!refreshed.ok) throw new Error("expected a refresh");
+  known["second refresh token"] = refreshed.value.refreshToken;
+  known["second access token"] = refreshed.value.accessToken;
+  expect(await identity.sessions.authenticate(`${refreshed.value.accessToken}x`)).toMatchObject({ ok: false });
+  expect(await identity.sessions.refresh({ refreshToken: known["refresh token"] }, { ipAddress: IP })).toMatchObject({ ok: false });
+  expect(await searchDatabase(known)).toEqual({ ...ADDRESSES, "sessions.device_name": ["device name"] });
+  expect(await worker.runOnce()).toContain("DELIVERED");
+  expect(sender.sent.at(-1)?.content).toEqual({ type: "REFRESH_TOKEN_REUSE_NOTICE", to: EMAIL });
+  // Writes the counts of refused requests.
+  await db.closeReplicas();
+  expect(await db.query("SELECT 1 FROM identity.rejection_counts")).not.toEqual([]);
+
+  expect(await searchDatabase(known)).toEqual({ ...ADDRESSES, "sessions.device_name": ["device name"] });
   expect(events.length).toBeGreaterThan(1);
   expect(http.map(({ code }) => code)).toContain("INTERNAL_ERROR");
   expect(search(JSON.stringify([events, http]), known)).toEqual([]);

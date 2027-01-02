@@ -1,6 +1,6 @@
 import type { ConfigurationProblem, IdentityConfiguration } from "../configuration/configuration.js";
-import type { RateLimits, UnitOfWork } from "./persistence.js";
-import type { AddressStandards, MessageSealer, OpaqueTokens, PasswordBlocklist, PasswordHasher, Pseudonyms, VerificationProofs } from "./security.js";
+import type { RateLimits, RefusalCounts, SessionAccess, UnitOfWork } from "./persistence.js";
+import type { AccessTokens, AddressStandards, MessageSealer, OpaqueTokens, PasswordBlocklist, PasswordHasher, Pseudonyms, VerificationProofs } from "./security.js";
 
 export interface RuntimeTools {
   /** UUID version 4 from a cryptographic source. */
@@ -17,7 +17,8 @@ export interface StartupCheck { check(): Promise<readonly ConfigurationProblem[]
 /** For metrics and alerts. Must not throw and must not wait. */
 export interface OperationalEvent {
   /** `MFA_UNAVAILABLE`: an administrator with the right password was refused, because no second step exists yet. */
-  readonly code: "DEFAULT_ROLE_UNSAFE" | "MFA_UNAVAILABLE" | "PASSWORD_REHASH_FAILED";
+  /** `SESSION_NOT_REPLACED`: the session that a browser had before its new login still lives. */
+  readonly code: "DEFAULT_ROLE_UNSAFE" | "MFA_UNAVAILABLE" | "PASSWORD_REHASH_FAILED" | "SESSION_NOT_REPLACED";
 }
 
 export interface IdentityPorts {
@@ -27,10 +28,13 @@ export interface IdentityPorts {
   readonly blocklist: PasswordBlocklist;
   readonly proofs: VerificationProofs;
   readonly tokens: OpaqueTokens;
+  readonly accessTokens: AccessTokens;
   readonly pseudonyms: Pseudonyms;
   readonly sealer: MessageSealer;
   readonly unitOfWork: UnitOfWork;
   readonly rateLimits: RateLimits;
+  readonly sessionAccess: SessionAccess;
+  readonly refusals: RefusalCounts;
   /** One per adapter that can be misconfigured: key rings, blocklist, database. */
   readonly checks: readonly StartupCheck[];
   /** Names every key for the fingerprint: purpose, ID and a check value. Never key material. */
