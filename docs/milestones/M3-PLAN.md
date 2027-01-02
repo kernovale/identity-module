@@ -139,7 +139,7 @@ The minor findings:
 | Finding | Result |
 |---|---|
 | After `familiarDeviceSeconds` is lowered, the expiry no longer shows which device was used last (B1) | Solved by the column `last_used_at`, which the maintainer accepted on 2027-01-02 |
-| If the database work after the hash fails for an existing account only (its row is locked for about 9 seconds, or one insert is refused), it answers 503 or 500, and an unknown address still gets the normal refusal | Open. A8 names only time as a remaining signal. We found no practical way for an outsider to cause it. **Maintainer decides** whether to accept it |
+| If the database work after the hash fails for an existing account only (its row is locked for about 9 seconds, or one insert is refused), it answers 503 or 500, and an unknown address still gets the normal refusal | Accepted by the maintainer on 2027-01-02 as a remaining risk, see [A8](M3-CHECKPOINT-A.md#a8-limits-hashing-and-timing). We found no practical way for an outsider to cause it |
 | The migration can deadlock with an email confirmation or with a registration after an expired one | Documented. Another order would deadlock with new registrations instead, as the reviewer reproduced. Nothing stays half done |
 | A retired role or permission does not make an administrator | Kept: it grants nothing ([RBAC](../../specs/authorization/rbac.md)). If M6 activates one again, sessions from before have no MFA evidence. [A2](M3-CHECKPOINT-A.md#a2-login-results-and-challenges) leaves that check to M6 |
 | README incomplete about answer times | Corrected |
