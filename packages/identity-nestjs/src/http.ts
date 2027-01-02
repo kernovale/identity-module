@@ -1,10 +1,9 @@
 import { Buffer } from "node:buffer";
-import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Inject, type INestApplication, type OnApplicationBootstrap } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
 import type { CsrfProtectedOperation, RequestContext, VerifiedPrincipal } from "@kernovale/identity-core";
-import { contextOf, setContext, setRoute, traceIdOf } from "./context.js";
+import { contextOf, hasContext, setContext, setRoute, traceIdOf } from "./context.js";
 import { OPTIONS, PATH, type IdentityHttpOptions } from "./options.js";
 import { answerProblem, prepareProblem, Refusal, report, traceOf, type Problem } from "./problems.js";
 import { createClientAddress } from "./proxies.js";
@@ -30,6 +29,16 @@ function readBody(request: IncomingMessage): Promise<Buffer | undefined> {
     });
     request.on("end", () => { done(Buffer.concat(chunks)); });
     request.on("error", fail);
+  });
+}
+
+/** Waits for the end, because an answer before it can get lost. */
+function discardBody(request: IncomingMessage): Promise<void> {
+  return new Promise((done, fail) => {
+    let size = 0;
+    request.on("data", (chunk: Buffer) => { size += chunk.length; if (size > REST_LIMIT) request.destroy(); });
+    request.on("end", done);
+    request.on("close", () => { fail(new Error("the request did not end")); });
   });
 }
 
@@ -99,10 +108,12 @@ export class IdentityHttp implements OnApplicationBootstrap {
 
   /** The routes of the product do not pass `#receive`. */
   #contextFor(request: IncomingMessage): RequestContext {
-    if (this.#received.has(request)) return contextOf(request);
+    if (hasContext(request)) return contextOf(request);
     const ipAddress = this.#clientAddress(request);
     if (ipAddress === undefined) throw new Error("a request without a client address");
-    return { ipAddress, traceId: randomUUID() };
+    // Kept, so that the answer and the events carry the same trace ID.
+    setContext(request, ipAddress);
+    return contextOf(request);
   }
 
   #requireCsrf(request: IncomingMessage, operation: CsrfProtectedOperation): void {
@@ -152,7 +163,11 @@ export class IdentityHttp implements OnApplicationBootstrap {
       // Before the body: a form of a foreign page would otherwise get 415 and never be counted. No browser belongs to a native mount.
       if (this.profile === "NATIVE_TOKEN") this.#requireCsrf(request, "NATIVE");
       else if (route.csrf) this.#requireCsrf(request, route.csrf);
-      if (route.body === "NONE") return true;
+      if (route.body === "NONE") {
+        // A parser of the Host would read it before anyone is signed in and answer its errors itself.
+        if (hasBody(request)) await discardBody(request);
+        return true;
+      }
       if (route.body === "OPTIONAL" && !hasBody(request)) { request.body = {}; return true; }
       if (!JSON_TYPE.test(request.headers["content-type"] ?? "") || (request.headers["content-encoding"] ?? "identity") !== "identity") {
         throw new Refusal("VALIDATION_FAILED", { status: 415 });

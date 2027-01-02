@@ -1,19 +1,21 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { applyDecorators, createParamDecorator, Inject, UseInterceptors, type CallHandler, type CanActivate, type ExecutionContext, type NestInterceptor } from "@nestjs/common";
+import { applyDecorators, createParamDecorator, Inject, UseGuards, UseInterceptors, type CallHandler, type CanActivate, type ExecutionContext, type NestInterceptor } from "@nestjs/common";
 import { ModuleRef, Reflector } from "@nestjs/core";
 import type { VerifiedPrincipal } from "@kernovale/identity-core";
-import { concatMap, type Observable } from "rxjs";
+import { concat, defer, ignoreElements, type Observable } from "rxjs";
 import { IdentityHttp } from "./http.js";
 import { IdentityAccessException } from "./problems.js";
 import type { TransportProfile } from "./transport.js";
 
 /** Anyone may call this route, or every route of this controller, without an account. */
 export const Public = Reflector.createDecorator<undefined, true>({ transform: () => true });
+const NeedsSession = Reflector.createDecorator<TransportProfile | undefined, { readonly profile: TransportProfile | undefined }>({ transform: (profile) => ({ profile }) });
 /**
  * Only with a live session, which is read from the database for every request. Says nothing about what the caller may do.
  * The caller proves the session as the mount of this application wants it. Name the profile when one mount is a BFF and another is not.
+ * Brings the guard along, so that it also protects in an application that forgot `APP_GUARD`.
  */
-export const Authenticated = Reflector.createDecorator<TransportProfile | undefined, { readonly profile: TransportProfile | undefined }>({ transform: (profile) => ({ profile }) });
+export const Authenticated = (profile?: TransportProfile) => applyDecorators(UseGuards(AccessGuard), NeedsSession(profile));
 
 const accesses = new WeakMap<IncomingMessage, { readonly mount: IdentityHttp; readonly principal: VerifiedPrincipal }>();
 function accessOf(request: IncomingMessage) {
@@ -39,7 +41,7 @@ export class AccessGuard implements CanActivate {
     // The nearest declaration counts, so @Authenticated() on a method wins over @Public() on its controller. Both at one place refuse more.
     for (const target of [context.getHandler(), context.getClass()]) {
       // Undefined without the decorator, which the types do not say.
-      const authenticated = this.#reflector.get(Authenticated, target) as { readonly profile: TransportProfile | undefined } | undefined;
+      const authenticated = this.#reflector.get(NeedsSession, target) as { readonly profile: TransportProfile | undefined } | undefined;
       if (authenticated) return context.getType() === "http" && this.#authenticate(context, authenticated.profile);
       if (this.#reflector.get<unknown>(Public, target) === true) return true;
     }
@@ -49,7 +51,7 @@ export class AccessGuard implements CanActivate {
   async #authenticate(context: ExecutionContext, profile: TransportProfile | undefined): Promise<boolean> {
     const http = context.switchToHttp();
     const [request, response] = [http.getRequest<IncomingMessage>(), http.getResponse<ServerResponse>()];
-    // On the identity routes this guard runs twice when the Host uses it for everything.
+    // This guard runs twice when the Host also uses it for everything.
     if (accesses.has(request)) return true;
     const mounts = this.#modules.get<IdentityHttp, IdentityHttp>(IdentityHttp, { strict: false, each: true });
     const own = mounts.find((mount) => mount.received(request));
@@ -79,14 +81,15 @@ class ActivityInterceptor implements NestInterceptor {
     const [request, response] = [http.getRequest<IncomingMessage>(), http.getResponse<ServerResponse>()];
     // Before the handler, so that a forgotten @Authenticated() shows at the first request.
     const { mount, principal } = accessOf(request);
-    return next.handle().pipe(concatMap(async (value: unknown) => {
-      if (response.statusCode < 400) await mount.recordActivity(principal, request);
-      return value;
-    }));
+    // The server sends those events, and not the user.
+    if (Reflect.getMetadata("__sse__", context.getHandler()) === true) throw new Error("@MeaningfulActivity() does not work with @Sse()");
+    // Once, after the last value, and not at all after an error.
+    return concat(next.handle(), defer(async () => { if (response.statusCode < 400) await mount.recordActivity(principal, request); }).pipe(ignoreElements()));
   }
 }
 /**
  * SES-002: keeps the session alive when the handler succeeds. Only for something the user did on purpose, never for polling or loading a list.
+ * Not for `@Sse()`, nor for a handler that takes `@Res()` and answers later: its refusal would count as a success.
  * Other routes do not extend a session. Writes at most once a minute.
  */
 export const MeaningfulActivity = () => applyDecorators(UseInterceptors(ActivityInterceptor));

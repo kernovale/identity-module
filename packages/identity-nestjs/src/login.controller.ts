@@ -53,7 +53,8 @@ export class LoginController {
   }
 
   async #store(sessions: BffSessions, credentials: RefreshedCredentials, response: ServerResponse, context: RequestContext): Promise<void> {
-    const before = response.getHeader("Set-Cookie");
+    // A copy, because appendHeader of Node.js changes the list in place.
+    const before = response.getHeader("Set-Cookie") === undefined ? undefined : [response.getHeader("Set-Cookie") ?? []].flat().map(String);
     try {
       await askHost(() => sessions.store(response, credentials));
     } catch (error) {

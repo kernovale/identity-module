@@ -1,10 +1,11 @@
 // SEC-004 and API-002: how each profile hands over credentials, and what it refuses. Core is replaced.
-import type { IncomingMessage } from "node:http";
-import { Controller, Get, Post, type INestApplication, type Type } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { Controller, Get, Post, RequestMapping, RequestMethod, Res, Sse, type ExecutionContext, type INestApplication, type Type } from "@nestjs/common";
+import { APP_GUARD, ModuleRef, Reflector } from "@nestjs/core";
 import { IdentityUnavailableError, type IdentityModule, type UnavailableReason } from "@kernovale/identity-core";
+import { from, of, throwError, concat as joined } from "rxjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AccessGuard, Authenticated, CurrentPrincipal, IdentityNestModule, MeaningfulActivity, principalOf, Public, type IdentityTransport, type TransportProfile } from "../src/index.js";
+import { AccessGuard, Authenticated, CurrentPrincipal, IdentityNestModule, MeaningfulActivity, principalOf, Public, setBffCookie, type IdentityTransport, type TransportProfile } from "../src/index.js";
 import { BASE, BEARER, closeAll, cookiesOf, CREDENTIALS, CURRENT, FakeBff, fakeIdentity, FROM_PAGE, LOGIN, LOGOUT, NEXT, PAGE, post, PRINCIPAL, REFRESH, REGISTER, send, SESSIONS, start, SUMMARY, transportOf, type Answer } from "./support.js";
 
 afterEach(closeAll);
@@ -88,6 +89,28 @@ describe("login", () => {
     expect(sessions.endReplaced).not.toHaveBeenCalled();
     expect(events).toMatchObject([{ code: "IDENTITY_UNAVAILABLE", reason: "HOST", error: "TypeError", errorCode: "ECONNREFUSED" }]);
     expect(JSON.stringify(events)).not.toContain(CREDENTIALS.refreshToken);
+  });
+  it("WEB_BFF: removes the cookie of a failed store, however the Host set it", async () => {
+    for (const earlier of [false, true]) {
+      const { port, bff } = await open("WEB_BFF", { before: (app) => { app.use((_: unknown, response: ServerResponse, next: () => void) => { if (earlier) response.setHeader("Set-Cookie", ["product=1"]); next(); }); } });
+      bff.store = (response) => { response.appendHeader("Set-Cookie", "__Host-identity_bff=x"); return Promise.reject(new Error("x")); };
+      const answer = await post(port, LOGIN, ACCOUNT, FROM_PAGE);
+      expect([answer.status, answer.headers["set-cookie"]]).toEqual([503, earlier ? ["product=1"] : undefined]);
+    }
+  });
+  it("WEB_BFF: refuses a secret that would change the cookie", async () => {
+    const { port, bff, sessions } = await open("WEB_BFF");
+    bff.store = (response) => { setBffCookie(response, "x; Domain=example.test", 60); return Promise.resolve(); };
+    const answer = await post(port, LOGIN, ACCOUNT, FROM_PAGE);
+    expect([answer.status, answer.headers["set-cookie"]]).toEqual([503, undefined]);
+    expect(sessions.endUndelivered).toHaveBeenCalledOnce();
+  });
+  it("BROWSER_COOKIE: answers only when the session before has ended", async () => {
+    const { port, sessions } = await open("BROWSER_COOKIE");
+    let ended = false;
+    sessions.endReplaced.mockImplementation(() => new Promise((done) => { setTimeout(() => { ended = true; done(); }, 100); }));
+    await post(port, LOGIN, ACCOUNT, { ...FROM_PAGE, cookie: signedIn });
+    expect(ended).toBe(true);
   });
   it("WEB_BFF: a failure to end the old session is only reported", async () => {
     const { port, bff, events } = await open("WEB_BFF");
@@ -217,6 +240,13 @@ describe("logout", () => {
     expect(bff.stored.size).toBe(0);
     expect((await empty(port, LOGOUT, { ...FROM_PAGE, cookie })).status).toBe(204);
   });
+  it("WEB_BFF: succeeds when the Host tried again and the session has ended", async () => {
+    const { port, bff, sessions } = await open("WEB_BFF");
+    sessions.logout.mockRejectedValueOnce(new IdentityUnavailableError("CONTENTION"));
+    bff.forget = async (_, revoke) => { await revoke("x").catch(() => revoke("x")); };
+    expect((await empty(port, LOGOUT, FROM_PAGE)).status).toBe(204);
+    expect(sessions.logout).toHaveBeenCalledTimes(2);
+  });
   it("WEB_BFF: no success when the Host hides that the session still lives, or fails itself", async () => {
     const { port, bff, sessions } = await open("WEB_BFF");
     sessions.logout.mockRejectedValue(new IdentityUnavailableError("KEY_UNAVAILABLE"));
@@ -255,6 +285,19 @@ describe("the session routes", () => {
     expect(code(await get(port, CURRENT, { cookie }))).toEqual([401, "SESSION_INVALID"]);
     bff.accessToken = () => Promise.reject(new IdentityUnavailableError("DATABASE_UNAVAILABLE"));
     expect(code(await get(port, CURRENT, { cookie }))).toEqual([503, "IDENTITY_UNAVAILABLE"]);
+  });
+  it("never give a body to a parser of the Host", async () => {
+    const { port } = await open("NATIVE_TOKEN", { after: (app) => { (app as INestApplication & { useBodyParser(type: string): void }).useBodyParser("json"); } });
+    for (const body of ["{hunter2", "x".repeat(200_000)]) for (const framing of [{ "content-length": String(body.length) }, { "transfer-encoding": "chunked" }] as Record<string, string>[]) for (const path of [CURRENT, SESSIONS]) {
+      const request = { method: "GET", chunks: [body] };
+      expect(code(await send(port, path, { ...request, headers: { ...framing, "content-type": "application/json" } }))).toEqual([401, "SESSION_INVALID"]);
+      expect((await send(port, path, { ...request, headers: { ...framing, ...BEARER, "content-type": "application/json; charset=x" } })).status).toBe(200);
+    }
+  });
+  it("end the connection for a body without an end", async () => {
+    const { port, sessions, events } = await open("NATIVE_TOKEN");
+    await expect(send(port, CURRENT, { method: "GET", headers: { ...BEARER, "transfer-encoding": "chunked" }, chunks: ["x".repeat(3_000_000)] })).rejects.toThrow();
+    expect([sessions.authenticate.mock.calls, events]).toEqual([[], []]);
   });
   it("pass on the page, and refuse one that is no plain value", async () => {
     const { port, sessions } = await open("NATIVE_TOKEN");
@@ -333,6 +376,46 @@ const answerPrincipal: Handler = (principal: unknown) => principal;
 const guarded = (...controllers: Type[]) => ({ host: { controllers, providers: [{ provide: APP_GUARD, useClass: AccessGuard }] } });
 
 describe("routes of the product", () => {
+  it.each(["BROWSER_COOKIE", "WEB_BFF"] as const)("%s: @Authenticated() protects also when the Host forgot the guard", async (profile) => {
+    const handler = vi.fn(() => "secret");
+    const onMethod = controller("one", { read: [[Get(), Authenticated()], handler] });
+    const onClass = controller("two", { read: [[Get()], handler], change: [[Post()], handler] }, [Authenticated()]);
+    for (const type of [onMethod, onClass]) for (const name of ["read", "change"]) Reflect.deleteMetadata("__routeArguments__", type, name);
+    const { port } = await open(profile, { host: { controllers: [onMethod, onClass] } });
+    for (const path of ["/one", "/two"]) expect(code(await get(port, path))).toEqual([401, "SESSION_INVALID"]);
+    expect((await send(port, "/two")).status).toBe(profile === "WEB_BFF" ? 403 : 401);
+    expect(handler).not.toHaveBeenCalled();
+    const headers: Record<string, string> = profile === "WEB_BFF" ? { cookie: await bffLogin(port) } : BEARER;
+    expect((await get(port, "/one", headers)).text).toBe("secret");
+  });
+  it("behind a BFF, every method but GET, HEAD and OPTIONS needs the page, before the Host is asked for a token", async () => {
+    const all = controller("all", { any: [[RequestMapping({ method: RequestMethod.ALL }), Authenticated()], answerPrincipal] });
+    const { port, bff } = await open("WEB_BFF", guarded(all));
+    const cookie = await bffLogin(port);
+    for (const method of ["POST", "PUT", "PATCH", "DELETE", "PROPFIND", "TRACE"]) {
+      expect([method, (await send(port, "/all", { method, headers: { cookie } })).status]).toEqual([method, 403]);
+      expect(bff.contexts).toEqual([]);
+      if (method !== "TRACE") expect([method, (await send(port, "/all", { method, headers: { ...FROM_PAGE, cookie } })).status < 300]).toEqual([method, true]);
+      bff.contexts.length = 0;
+    }
+    for (const method of ["GET", "HEAD", "OPTIONS"]) expect([method, (await send(port, "/all", { method, headers: { cookie } })).status]).toEqual([method, 200]);
+  });
+  it("behind a BFF and a proxy, the Host gets the address of the client, and the trace ID of the answer", async () => {
+    const { identity, sessions } = fakeIdentity({ trustedProxies: ["127.0.0.1"] });
+    const bff = new FakeBff();
+    const { port, events } = await start(identity, { transport: transportOf("WEB_BFF", bff), ...guarded(product()) });
+    const cookie = await bffLogin(port);
+    sessions.authenticate.mockRejectedValue(new IdentityUnavailableError("DATABASE_UNAVAILABLE"));
+    const { json: { traceId } } = await get(port, "/product/mine", { cookie, "x-forwarded-for": "203.0.113.9" });
+    expect(bff.contexts).toEqual([{ ipAddress: "203.0.113.9", traceId }]);
+    expect(events).toMatchObject([{ traceId }]);
+  });
+  it("no context but HTTP passes", async () => {
+    const type = controller("product", { mine: [[Get(), Authenticated()], answerPrincipal] });
+    const { app } = await open("NATIVE_TOKEN", guarded(type));
+    const context = { getType: () => "ws", getClass: () => type, getHandler: () => (type.prototype as Record<string, unknown>)["mine"] } as unknown as ExecutionContext;
+    expect(await new AccessGuard(app.get(Reflector), app.get(ModuleRef)).canActivate(context)).toBe(false);
+  });
   const product = () => controller("product", { mine: [[Get("mine"), Authenticated()], answerPrincipal], change: [[Post("change"), Authenticated()], answerPrincipal] });
   it("get the principal of a live session, and a problem that their own filter can answer", async () => {
     const { port, sessions, events } = await open("BROWSER_COOKIE", guarded(product()));
@@ -409,6 +492,24 @@ describe("@MeaningfulActivity()", () => {
     for (const path of [CURRENT, SESSIONS]) await get(port, path, BEARER);
     expect(sessions.recordActivity).toHaveBeenCalledOnce();
   });
+  it("records once for a stream, and not after an error, a refusal or for server-sent events", async () => {
+    const handled = vi.fn(() => of({ data: 1 }, { data: 2 }));
+    const product = controller("streams", {
+      values: [[Post("values"), Authenticated(), MeaningfulActivity()], () => of(1, 2, 3)],
+      broken: [[Post("broken"), Authenticated(), MeaningfulActivity()], () => joined(from([1]), throwError(() => new Error("x")))],
+      events: [[Sse("events"), Authenticated(), MeaningfulActivity()], handled],
+      refused: [[Post("refused"), Authenticated(), MeaningfulActivity()], ((_: unknown, response: ServerResponse) => { response.statusCode = 403; return "no"; })],
+    });
+    Res({ passthrough: true })(product.prototype as object, "refused", 1);
+    const { port, sessions } = await open("NATIVE_TOKEN", guarded(product));
+    expect(await send(port, "/streams/values", { headers: BEARER })).toMatchObject({ status: 201, text: "3" });
+    expect(sessions.recordActivity).toHaveBeenCalledOnce();
+    expect((await send(port, "/streams/broken", { headers: BEARER })).status).toBe(500);
+    expect((await send(port, "/streams/refused", { headers: BEARER })).status).toBe(403);
+    expect((await get(port, "/streams/events", BEARER)).status).toBe(500);
+    expect(handled).not.toHaveBeenCalled();
+    expect(sessions.recordActivity).toHaveBeenCalledOnce();
+  });
   it("a failure keeps the answer of the product and is reported", async () => {
     const { port, sessions, events } = await open("NATIVE_TOKEN", guarded(routes().product));
     sessions.recordActivity.mockRejectedValue(new IdentityUnavailableError("CONTENTION"));
@@ -463,7 +564,7 @@ describe("the start refuses", () => {
   it.each<[string, unknown, object[]]>([
     ["no profile", {}, [{ path: "transport.profile", reason: "MISSING" }]], ["an unknown profile", { profile: "constructor" }, [{ path: "transport.profile", reason: "INVALID" }]],
     ["no origins", { profile: "BROWSER_COOKIE" }, [{ path: "transport.allowedOrigins", reason: "MISSING" }]],
-    ...[[], ["*"], "https://app.example.test", [`${PAGE}/`], ["http://app.example.test"], ["null"], [PAGE, ""], ["https://APP.example.test"], ["http://localhost.example.test"], [/app/], ["https://*.example.test"], Array(1)]
+    ...[[], ["*"], "https://app.example.test", [`${PAGE}/`], ["http://app.example.test"], ["null"], [PAGE, ""], ["https://APP.example.test"], ["http://localhost.example.test"], ["http://127.0.0.1"], [/app/], ["https://*.example.test"], Array(1)]
       .map((allowedOrigins): [string, unknown, object[]] => [`the origins ${JSON.stringify(allowedOrigins)}`, { profile: "BROWSER_COOKIE", allowedOrigins }, [{ path: "transport.allowedOrigins", reason: "INVALID" }]]),
     ["a native mount with origins", { profile: "NATIVE_TOKEN", allowedOrigins: [PAGE] }, [{ path: "transport.allowedOrigins", reason: "UNKNOWN_FIELD" }]],
     ["a BFF without sessions", { profile: "WEB_BFF", allowedOrigins: [PAGE] }, [{ path: "transport.sessions", reason: "MISSING" }]], ["a BFF with half a port", { profile: "WEB_BFF", allowedOrigins: [PAGE], sessions: { store: sessions.store } }, [{ path: "transport.sessions", reason: "INVALID" }]],

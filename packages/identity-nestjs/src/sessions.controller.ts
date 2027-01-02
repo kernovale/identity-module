@@ -80,6 +80,8 @@ export class SessionsController {
     await askHost(() => sessions.forget(request, async (refreshToken) => {
       try {
         succeed(await this.#options.identity.sessions.logout({ refreshToken }, context));
+        // The Host tried again after an error.
+        failure = undefined;
       } catch (error) {
         failure = { error };
         throw error;

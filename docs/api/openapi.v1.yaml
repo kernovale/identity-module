@@ -2379,6 +2379,7 @@ components:
         password:
           type: string
           minLength: 1
+          maxLength: 2048
           format: password
           writeOnly: true
         deviceName:
@@ -2397,6 +2398,7 @@ components:
         password:
           type: string
           minLength: 1
+          maxLength: 2048
           format: password
           writeOnly: true
         deviceName:
@@ -2602,6 +2604,7 @@ components:
       description: After a login. Keep refreshToken and deviceToken in the secure storage of the system
       properties:
         transport:
+          type: string
           const: NATIVE_TOKEN
         accessToken:
           type: string
@@ -2625,6 +2628,7 @@ components:
       description: After a refresh. Replace the stored refresh token before you use the new access token
       properties:
         transport:
+          type: string
           const: NATIVE_TOKEN
         accessToken:
           type: string
@@ -2645,6 +2649,7 @@ components:
       description: Keep the access token in memory only. The refresh token is in a cookie that scripts cannot read
       properties:
         transport:
+          type: string
           const: BROWSER_COOKIE
         accessToken:
           type: string
@@ -2662,6 +2667,7 @@ components:
       description: The browser gets a cookie and no token
       properties:
         transport:
+          type: string
           const: WEB_BFF
       additionalProperties: false
       required:
@@ -2677,6 +2683,7 @@ components:
       type: object
       properties:
         kind:
+          type: string
           const: AUTHENTICATED
         session:
           $ref: '#/components/schemas/NativeCredentials'
@@ -2688,6 +2695,7 @@ components:
       type: object
       properties:
         kind:
+          type: string
           const: AUTHENTICATED
         session:
           $ref: '#/components/schemas/BrowserCredentials'
@@ -2699,6 +2707,7 @@ components:
       type: object
       properties:
         kind:
+          type: string
           const: AUTHENTICATED
         session:
           $ref: '#/components/schemas/BffCredentials'
@@ -2711,6 +2720,7 @@ components:
       description: Not sent before the second factor exists (M4). Clients should treat it as an unknown step until then.
       properties:
         kind:
+          type: string
           const: CHALLENGE_REQUIRED
         challenge:
           $ref: '#/components/schemas/Challenge'
@@ -3298,6 +3308,7 @@ components:
       - type: object
         properties:
           kind:
+            type: string
             const: CHALLENGE_REQUIRED
           challenge:
             $ref: '#/components/schemas/ReauthChallenge'
@@ -3308,6 +3319,7 @@ components:
       - type: object
         properties:
           kind:
+            type: string
             const: REAUTHENTICATED
           result:
             $ref: '#/components/schemas/ReauthResult'
@@ -3383,7 +3395,7 @@ components:
           schema:
             type: string
     Problem403:
-      description: Permission or reauthentication denied, or CSRF check failed (CSRF_REJECTED)
+      description: Permission or reauthentication denied, or CSRF check failed (CSRF_REJECTED). A native mount answers this to every request with an Origin header
       content:
         application/problem+json:
           schema:

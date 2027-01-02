@@ -39,6 +39,7 @@ What a web or mobile client needs for login and sessions (M3). Contract: the Ope
 |---|---|
 | Any change in a browser | `X-Identity-CSRF: 1`, and `credentials: "include"` when the API is on another host |
 | `ACCESS_TOKEN_EXPIRED` | One refresh for the whole client, then the request once more. A BFF client never sees this code |
+| Several tabs | Login, refresh and logout one at a time over all tabs, for example with one Web Lock. Otherwise the late refusal of an old refresh can clear the cookie of a newer login |
 | `SESSION_INVALID` | Forget the credentials, show the login |
 | 503 of a refresh with `retrySafe: true` | The same refresh again, later |
 | 503 of a refresh otherwise, or no answer | Show the login. Never the same refresh token again |

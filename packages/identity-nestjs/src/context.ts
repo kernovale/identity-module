@@ -13,6 +13,7 @@ export function setRoute(request: IncomingMessage, route: Route): void {
   const context = contexts.get(request);
   if (context) context.route = route;
 }
+export const hasContext = (request: IncomingMessage): boolean => contexts.has(request);
 /** Undefined outside the identity routes. */
 export const routeOf = (request: IncomingMessage): Route | undefined => contexts.get(request)?.route;
 /** Without it the request did not pass the checks of `useIdentityHttp`. */
