@@ -199,11 +199,15 @@ describe("signing keys", () => {
     // Also when only the public half is left.
     expect(keyProblems([ring(newSigningKey("k2", two), revoked("k1", one)), other])).toEqual([{ path: "keys.outbox", reason: "DUPLICATE" }]);
     expect(keyProblems([new Keyring("outbox-payload", "keys.outbox", [newKey("o1")]), ring(first)])).toEqual([]);
+    // No private key of any pair, because it is above the order of the group. Still a good secret.
+    expect(keyProblems([new Keyring("outbox-payload", "keys.outbox", [newKey("o1", "ACTIVE", Buffer.alloc(32, 255).fill(254, 31))]), ring(first)])).toEqual([]);
   });
   it("have one check value for both halves", () => {
     expect(signingKeyCheckValue(one.privateKey)).toBe(signingKeyCheckValue(one.publicKey));
     expect(signingKeyCheckValue(one.privateKey)).not.toBe(signingKeyCheckValue(two.privateKey));
-    for (const wrong of ["", "secret", newPair("P-384").privateKey]) expect(() => signingKeyCheckValue(wrong)).toThrow(TypeError);
+    const infinity = "-----BEGIN PUBLIC KEY-----\nMBkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDAgAA\n-----END PUBLIC KEY-----";
+    expect(ring(first, { ...older("k2", two), key: infinity }).problems).toEqual([{ path: "keys.accessToken[1].key", reason: "INVALID" }]);
+    for (const wrong of ["", "secret", infinity, newPair("P-384").privateKey]) expect(() => signingKeyCheckValue(wrong)).toThrow(TypeError);
   });
   it("recognise one pair in every spelling of its file", () => {
     // LibreSSL, which is the openssl of macOS, writes the parameters of the curve and not its name.

@@ -27,7 +27,7 @@ function publicDigest(key: KeyObject): string {
   return pointDigest(Buffer.concat([Buffer.from([4]), Buffer.from(x, "base64url"), Buffer.from(y, "base64url")]));
 }
 
-interface Pair { readonly publicKey: KeyObject; readonly privateKey: KeyObject | undefined }
+interface Pair { readonly publicKey: KeyObject; readonly privateKey: KeyObject | undefined; readonly print: string }
 
 /** Undefined for anything but a P-256 key of the expected half. Never says why, because the reason could quote the key. */
 function parse(text: unknown, isPrivate: boolean): Pair | undefined {
@@ -39,7 +39,8 @@ function parse(text: unknown, isPrivate: boolean): Pair | undefined {
     // The file of a private key repeats the public key, and nothing but a signature shows whether the two belong together.
     const probe = Buffer.from("kernovale-identity startup check");
     if (privateKey && !verify("sha256", probe, publicKey, sign("sha256", probe, privateKey))) return undefined;
-    return { publicKey, privateKey };
+    // In here, because Node.js reads the point at infinity but cannot export it.
+    return { publicKey, privateKey, print: publicDigest(publicKey) };
   } catch {
     return undefined;
   }
@@ -49,7 +50,7 @@ function parse(text: unknown, isPrivate: boolean): Pair | undefined {
 export function signingKeyCheckValue(key: string): string {
   const pair = parse(key, PRIVATE.test(key));
   if (!pair) throw new TypeError("expected one P-256 key in PEM: PKCS #8 or SPKI");
-  return publicDigest(pair.publicKey).slice(0, 16);
+  return pair.print.slice(0, 16);
 }
 
 interface SigningKey extends Pair { readonly id: string; readonly state: KeyState; readonly usableUntil: Date | null }
@@ -81,7 +82,7 @@ export class SigningKeyring implements KeySource {
       if (state === "VERIFICATION_ONLY" ? !(usableUntil instanceof Date) || Number.isNaN(usableUntil.getTime()) : usableUntil !== undefined) report("usableUntil", usableUntil === undefined ? "MISSING" : "INVALID");
       const pair = parse(key, state === "ACTIVE");
       if (!pair) { report("key", "INVALID"); continue; }
-      const print = publicDigest(pair.publicKey);
+      const { print } = pair;
       if (check !== print.slice(0, 16)) report("check", "INVALID");
       if (fingerprints.includes(print)) report("key", "DUPLICATE");
       fingerprints.push(print);

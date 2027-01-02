@@ -48,6 +48,9 @@ export function signingKeys(name: string): readonly SigningKeyDefinition[] {
       if (usableUntil === undefined) return item;
       // With a zone, or every server would read its own local time.
       if (typeof usableUntil !== "string" || !/^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/.test(usableUntil)) throw new TypeError("no time with a zone");
+      // JavaScript takes 30 February for 2 March.
+      const day = usableUntil.slice(0, 10);
+      if (!new Date(day).toISOString().startsWith(day)) throw new TypeError("no such day");
       return { ...item, usableUntil: new Date(usableUntil) };
     });
   } catch {
