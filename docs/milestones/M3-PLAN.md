@@ -128,6 +128,13 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Spikes, third round | `66ae339` | No P0, P1 or P2, 4 P3 | Corrected, not reviewed again |
 | Login and lockout | `370a6d9` | No P0 or P1, 1 P2, 6 P3 | P2 corrected, P3 [below](#open-points-of-the-login-review) |
 | Login and lockout, second round | `282d95f` | First P2 closed. No P0 or P1, 1 P2, 3 P3 | All corrected |
+| Tokens and keys | `2a35b1f` | No P0, 1 P1, 2 P2, 5 P3 | All corrected, except one P2 that [waits for the maintainer](#open-points-of-the-session-reviews) |
+| Sessions and refresh | `2a35b1f` | No P0, 1 P1, 3 P2, 5 P3 | All corrected |
+| Persistence and races | `2a35b1f` | No P0 or P1, 3 P2, 4 P3 | P2 corrected, P3 corrected except one [below](#open-points-of-the-session-reviews) |
+| Tokens and keys, second round | `cf69ca8` | Corrections confirmed. No P0, P1 or P2, 3 P3 | All corrected |
+| Sessions and refresh, second round | `cf69ca8` | Corrections confirmed. No P0 or P1, 1 P2 (tests), 6 P3 | All corrected |
+| Persistence and races, second round | `cf69ca8` | Corrections confirmed. No P0, 1 P1 older than M3, 1 P2 (tests), 4 P3 | P1, P2 and two P3 corrected, two P3 [below](#open-points-of-the-session-reviews) |
+| Persistence and races, third round | `dbacf39` | Corrections confirmed. No P0, P1 or P2, 1 P3 | Upgrade note added to the README of `identity-prisma` |
 
 ### Open points of the login review
 The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The second round found ten more of the same kind, above all that counters and the administrator check were never tested with two accounts. Each of those fails a test now too.
@@ -144,6 +151,20 @@ The minor findings:
 | A retired role or permission does not make an administrator | Kept: it grants nothing ([RBAC](../../specs/authorization/rbac.md)). If M6 activates one again, sessions from before have no MFA evidence. [A2](M3-CHECKPOINT-A.md#a2-login-results-and-challenges) leaves that check to M6 |
 | README incomplete about answer times | Corrected |
 | A later change of the hash parameters could be undone by old processes during an update | Noted in the code. No effect today |
+
+### Open points of the session reviews
+The three P1, each with a test that failed before the correction:
+
+- **One key pair passed as two.** macOS writes the curve of a key in another way than OpenSSL. The same pair then had two check values, so a revoked key could stay active under another name.
+- **Core accepted a copied principal**, although [A7](M3-CHECKPOINT-A.md#a7-transport-and-http) forbids it. It now remembers the objects it created.
+- **A server with another time zone shifted every time by hours**, because Prisma drops the zone. This comes from M2. Times that were only stored and compared inside the database were right, but the end of an old signing key, the times in tokens and answers, and dates in emails were not. The connection now always uses UTC.
+
+| Point | State |
+|---|---|
+| After the overlap of a key rotation, a client that was idle for longer gets `SESSION_INVALID`, although its session may still live. The [error catalog](../../specs/contracts/error-catalog.md) tells clients to ask for a login then | **Decision of the maintainer.** Recommended: make the overlap longer by the idle timeout. This changes only the formula in [A5](M3-CHECKPOINT-A.md#a5-access-tokens-and-keys), no client. An old key then verifies for up to an hour more, but signs nothing, and its tokens still end after their lifetime. The README describes today's rule and advises one refresh first |
+| While the signing key is missing, a correct password gets 503 and a wrong one the normal refusal | Follows from "signing last" in A4, so that no session exists without its token. Documented in the README of `identity-nestjs` |
+| Of two cleanups at the same time, one can stop early and leave rows to the other | Accepted: the other one, or the next run, removes them |
+| The fixed order of counts inside one write has no test | Accepted: two processes that block each other are repeated by the transaction |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.
