@@ -75,6 +75,12 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -1266,6 +1272,10 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -1276,10 +1286,6 @@ paths:
           $ref: '#/components/responses/Problem401'
         '403':
           $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
       x-transport-proof: Native needs valid body refresh (logout may use current access);
         direct browser uses cookie + CSRF; BFF invokes on trusted server. Idempotent
         logout returns 204 even if already terminal.
@@ -1307,8 +1313,14 @@ paths:
           description: No content
         '400':
           $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
@@ -1364,22 +1376,12 @@ paths:
               schema:
                 type: string
                 const: no-store
-        '400':
-          $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
         '401':
           $ref: '#/components/responses/Problem401'
-        '403':
-          $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
   /sessions:
     get:
       operationId: listSessions
@@ -1415,20 +1417,12 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
         '401':
           $ref: '#/components/responses/Problem401'
-        '403':
-          $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
   /sessions/{sessionId}:
     delete:
       operationId: revokeOwnSession
@@ -2246,6 +2240,9 @@ components:
           type: string
         traceId:
           type: string
+        retrySafe:
+          type: boolean
+          description: Only in the 503 of a refresh. True means that the same refresh token may be used again; missing means false
         errors:
           type: array
           description: Only with VALIDATION_FAILED. Never repeats a value or a name that the client made up.
@@ -2302,6 +2299,15 @@ components:
           type: string
           format: password
           writeOnly: true
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Shown in the session list, trusted for nothing
+        deviceToken:
+          type: string
+          writeOnly: true
+          description: Only NATIVE_TOKEN. Browsers use the cookie __Host-identity_device
       additionalProperties: false
       required:
       - email
@@ -2479,7 +2485,6 @@ components:
           - MFA_TOTP
           - MFA_ENROLLMENT
           - MFA_RECOVERY
-          - EMAIL_VERIFICATION
           - ACCOUNT_LINKING
         challengeToken:
           type: string
@@ -2501,6 +2506,9 @@ components:
             type: string
           refreshToken:
             type: string
+          deviceToken:
+            type: string
+            description: Only after a login
           expiresIn:
             type: integer
         additionalProperties: false
@@ -3234,9 +3242,10 @@ components:
 x-design-notes:
   status: candidate wire schema; approved route/behavior baseline, no implementation
     claims
-  csrf: Required for cookie-based login, refresh, logout and mutation; verify origin
-    and CSRF token per trusted profile. Never allow caller profile selection. Cookie
-    names and grant header pending freeze.
+  csrf: Required for cookie-based login, refresh, logout and mutation; exactly listed
+    Origin and X-Identity-CSRF 1. Never allow caller profile selection. Cookies are
+    __Host-identity_bff, __Host-identity_refresh and __Host-identity_device. Grant header
+    pending freeze.
   cache: No-store on sensitive responses
   restricted: Open security item in restricted / native-body operations means proof
     is in body or selected protected workflow, not anonymous authority. Mandatory

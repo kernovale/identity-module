@@ -1,7 +1,7 @@
 # M3 Checkpoint A: Decisions
-**Status: proposed, waiting for the maintainer.** Nothing here is approved yet, and no M3 production code exists. Scope, phases and requirements are in the [plan](M3-PLAN.md).
+**Status: accepted by the maintainer on 2027-01-02, without changes:** A1 to A9, C1 to C6, and the two dependencies. Production code waits for Checkpoint B. Scope, phases and requirements are in the [plan](M3-PLAN.md).
 
-"Accepted when" lists the tests that must pass later. Names of tables, fields and types are proposals.
+"Accepted when" lists the tests that must pass later. The text below is the accepted proposal; the specifications now contain the rules.
 
 | # | Question | Recommendation |
 |---|---|---|
