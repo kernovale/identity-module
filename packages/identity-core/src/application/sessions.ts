@@ -143,6 +143,7 @@ export class SessionService {
   }
 
   async current(principal: VerifiedPrincipal): Promise<Result<SessionSummary, AccessError>> {
+    assertIssued(principal);
     return this.#ports.unitOfWork.run(async (tx) => {
       const own = await this.#own(tx, principal, await tx.accounts.find(principal.accountId));
       return own ? ok(summaryOf(own.session, principal)) : SESSION_INVALID;
@@ -151,6 +152,7 @@ export class SessionService {
 
   /** Live sessions of the caller, newest first. `limit` from 1 to 100, 20 by default. */
   async list(principal: VerifiedPrincipal, query: { readonly limit?: number; readonly cursor?: string } = {}): Promise<Result<SessionPage, SessionListError>> {
+    assertIssued(principal);
     const limit = query.limit ?? 20;
     const position = query.cursor === undefined ? undefined : positionOf(query.cursor);
     const limitIsValid = Number.isSafeInteger(limit) && limit >= 1 && limit <= 100;
@@ -181,9 +183,9 @@ export class SessionService {
         const live = session !== undefined && isLive(session, await tx.accounts.find(accountId), now);
         return { now, live, idleExpiresAt: live ? idleDeadlineAfterActivity(session, now) : undefined };
       };
-      // Most calls end here, without a lock. That a write is due only counts once the row is locked.
+      // Most calls end here, without a lock. Anything else only counts once the row is locked: another request may be extending the session.
       const first = await judge();
-      if (!first.idleExpiresAt) return first.live;
+      if (first.live && !first.idleExpiresAt) return true;
       await tx.sessions.lock(sessionId);
       const { now, live, idleExpiresAt } = await judge();
       if (idleExpiresAt) await tx.sessions.recordActivity(sessionId, now, idleExpiresAt);
@@ -195,6 +197,7 @@ export class SessionService {
 
   /** True when it ended a live session of the caller. Says nothing about sessions of others. */
   async revokeOther(principal: VerifiedPrincipal, sessionId: string, context: RequestContext): Promise<boolean> {
+    assertIssued(principal);
     return this.#ports.unitOfWork.run(async (tx) => {
       const own = await this.#own(tx, principal, await tx.accounts.lock(principal.accountId));
       const other = own && await tx.sessions.find(sessionId);
@@ -204,6 +207,7 @@ export class SessionService {
   }
 
   async logoutAll(principal: VerifiedPrincipal, context: RequestContext): Promise<boolean> {
+    assertIssued(principal);
     return this.#ports.unitOfWork.run(async (tx) => {
       const own = await this.#own(tx, principal, await tx.accounts.lock(principal.accountId));
       if (own) await endEverySession(this.#ports, tx, own.account.accountId, "LOGOUT_ALL", own.now, context);
@@ -215,7 +219,6 @@ export class SessionService {
 
   /** Account, clock and session of the caller, if the session is live at this moment. */
   async #own(tx: Transaction, principal: VerifiedPrincipal, account: AccountState | undefined) {
-    assertIssued(principal);
     const now = await tx.now();
     const session = await tx.sessions.find(principal.sessionId);
     return account && session && isLive(session, account, now) ? { account, session, now } : undefined;
@@ -252,8 +255,8 @@ export class SessionService {
         return "REUSE";
       });
     } catch (error) {
-      // For example, the notice could not be encrypted. Nothing was committed, and the next use finds the reuse again.
-      // Until then a thief may keep the session, so somebody has to hear of it.
+      // For example, the notice could not be encrypted. Then nothing was committed, and the next use finds the reuse again.
+      // Until then a thief may keep the session, so somebody has to hear of it. Also when only the answer to COMMIT was lost.
       if (seenNow.reuse) {
         this.#ports.observe({ code: "REUSE_NOT_RECORDED" });
         await this.#ports.rateLimits.takeFixed(FAILED_REUSE_SCOPE, this.#failedReuseId(seen.session.sessionId), FAILED_REUSE).catch(() => undefined);
@@ -275,7 +278,10 @@ export class SessionService {
   }
 
   async #endFound(seen: Found, reason: RevocationReason, context: RequestContext): Promise<void> {
-    if (seen.token.consumedAt && !(await this.#failedReuse(seen.session.sessionId)).allowed) throw new IdentityUnavailableError("KEY_UNAVAILABLE");
+    if (seen.token.consumedAt && !(await this.#failedReuse(seen.session.sessionId)).allowed) {
+      // The most likely cause. The ten errors before this one named the real one.
+      throw new IdentityUnavailableError("KEY_UNAVAILABLE");
+    }
     await this.#underLock(seen, context, (tx, { session }, now) => this.#revoke(tx, session, reason, now, context));
   }
 

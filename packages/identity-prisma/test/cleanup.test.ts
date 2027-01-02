@@ -145,6 +145,17 @@ async function withSlowSessions(body: string, check: () => Promise<void>) {
 it("halves a batch that takes too long, because the next run would meet the same rows", () => withSlowSessions("PERFORM pg_sleep(2.5);", async () => {
   expect(await run(2)).toEqual({ ...NOTHING, sessions: 2, familiarDevices: 1 });
 }), 30_000);
+it("says so when even one row takes too long, and cleans the other tables", () => withSlowSessions("PERFORM pg_sleep(4.5);", async () => {
+  await expect(run(1)).rejects.toMatchObject({ reason: "DATABASE_UNAVAILABLE" });
+  expect([(await ids("sessions", "session_id")).length, await ids("familiar_devices", "device_id")]).toEqual([2, []]);
+}), 30_000);
+it("does not try ever smaller batches against a lock", () => withSlowSessions("", async () => {
+  const other = await db.session();
+  await other.query("SELECT 1 FROM identity.sessions FOR UPDATE");
+  await expect(run()).rejects.toMatchObject({ reason: "CONTENTION" });
+  await other.query("COMMIT");
+  expect(await ids("familiar_devices", "device_id")).toEqual([]);
+}), 20_000);
 it("cleans the other tables when one fails, and still fails", () => withSlowSessions("RAISE EXCEPTION 'no';", async () => {
   await expect(run()).rejects.toMatchObject({ name: "IdentityDatabaseError" });
   expect([await ids("sessions", "session_id"), await ids("familiar_devices", "device_id")]).toEqual([[expect.any(String), expect.any(String)], []]);

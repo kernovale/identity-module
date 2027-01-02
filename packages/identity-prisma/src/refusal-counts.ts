@@ -37,7 +37,8 @@ export function createRefusalCounts(db: PrismaClient, failed: () => void): Refus
     } catch {
       // After a lost answer to COMMIT they can be counted twice. Better than not at all.
       for (const [key, count] of batch) waiting.set(key, (waiting.get(key) ?? 0) + count);
-      if (!failing) failed();
+      // After `close` they are lost, so it is said again.
+      if (!failing || closed) failed();
       failing = true;
     }
   };

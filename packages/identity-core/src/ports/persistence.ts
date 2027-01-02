@@ -18,8 +18,10 @@ export interface UnitOfWork {
 
 /** Callers lock the account before they read or change anything that belongs to it, except where a method says otherwise. */
 export interface Transaction {
-  /** The database clock at this moment, not at the start of the transaction. */
-  /** Throws IdentityUnavailableError on a server that only reads. It can lag behind, so what it does not know may exist. */
+  /**
+   * The database clock at this moment, not at the start of the transaction.
+   * Throws IdentityUnavailableError on a server that only reads. It can lag behind, so what it does not know may exist.
+   */
   now(): Promise<Date>;
   readonly accounts: AccountStore;
   readonly credentials: CredentialStore;

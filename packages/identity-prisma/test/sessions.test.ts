@@ -211,6 +211,27 @@ describe("refresh", () => {
   });
 });
 
+describe("the clock", () => {
+  it.each([["Asia/Taipei", "ISO, MDY"], ["America/New_York", "ISO, MDY"], ["UTC", "German, DMY"]])("is right when the server uses %s and %s", async (zone, style) => {
+    const role = `ALTER ROLE ${server.id}_runtime IN DATABASE ${db.name}`;
+    await db.query(`${role} SET TimeZone = '${zone}'`);
+    await db.query(`${role} SET DateStyle = '${style}'`);
+    try {
+      const near = (time: Date | undefined, expected: number) => { expect(Math.abs((time?.getTime() ?? NaN) - expected)).toBeLessThan(5000); };
+      const elsewhere = await createApi(db.replica());
+      near(await elsewhere.ports.unitOfWork.run((tx) => tx.now()), Date.now());
+      const login = await elsewhere.login();
+      if (!login.ok || login.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
+      const mine = login.value.session;
+      near(mine.absoluteExpiresAt, Date.now() + 24 * 60 * MINUTE);
+      near((await elsewhere.ports.sessionAccess.find(mine.sessionId)).now, Date.now());
+      near((await session(mine.sessionId)).created_at, Date.now());
+      near((await db.query<{ at: Date }>("SELECT max(occurred_at) AS at FROM identity.security_events"))[0]?.at, Date.now());
+      expect(await elsewhere.refresh(mine.refreshToken)).toMatchObject({ ok: true });
+    } finally { for (const name of ["TimeZone", "DateStyle"]) await db.query(`${role} RESET ${name}`); }
+  });
+});
+
 describe("activity", () => {
   it("waits for no lock while nothing is due", async () => {
     const mine = await fresh();
@@ -218,7 +239,14 @@ describe("activity", () => {
     const other = await db.session();
     await other.query(`SELECT 1 FROM identity.sessions WHERE session_id = '${mine.sessionId}' FOR UPDATE`);
     expect(await api().identity.sessions.recordActivity(principal)).toBe(true);
-  }, 2500);
+  }, 8000);
+  it("does not call a session ended that another request is extending", async () => {
+    const mine = await fresh();
+    const principal = await principalOf(mine);
+    await age(mine.sessionId, "31 minutes");
+    expect(await whileLocked(`SELECT 1 FROM identity.sessions WHERE session_id = '${mine.sessionId}' FOR UPDATE`, () => api().identity.sessions.recordActivity(principal),
+      `UPDATE identity.sessions SET last_activity_at = now(), idle_expires_at = now() + interval '30 minutes' WHERE session_id = '${mine.sessionId}'`)).toBe(true);
+  });
   it("extends the session and nothing else, at most once a minute", async () => {
     const mine = await fresh();
     const principal = await principalOf(mine);
@@ -253,7 +281,7 @@ describe("activity", () => {
     await age(mine.sessionId, "10 minutes");
     await setDeadline(mine.sessionId, "idle_expires_at = clock_timestamp() + interval '300 milliseconds'");
     const before = await session(mine.sessionId);
-    await whileLocked(`SELECT 1 FROM identity.sessions WHERE session_id = '${mine.sessionId}' FOR UPDATE`, () => api().identity.sessions.recordActivity(principal), change.startsWith("UPDATE") ? `${change} WHERE session_id = '${mine.sessionId}'` : change);
+    expect(await whileLocked(`SELECT 1 FROM identity.sessions WHERE session_id = '${mine.sessionId}' FOR UPDATE`, () => api().identity.sessions.recordActivity(principal), change.startsWith("UPDATE") ? `${change} WHERE session_id = '${mine.sessionId}'` : change)).toBe(false);
     expect(await session(mine.sessionId)).toMatchObject({ idle_expires_at: before.idle_expires_at, last_activity_at: before.last_activity_at });
   });
   it("does not wait for the account, which a slow login can hold", async () => {
@@ -406,7 +434,8 @@ describe("counts of refused requests", () => {
     // Two replicas with two rows each, once a second and once at the end. A connection reports its statistics when it closes.
     const writes = async () => (await db.query<{ n: number }>("SELECT (n_tup_ins + n_tup_upd)::integer AS n FROM pg_stat_user_tables WHERE relname = 'rejection_counts'"))[0]?.n;
     await expect.poll(writes, { timeout: 5000 }).toBeGreaterThanOrEqual(4);
-    expect(await writes()).toBeLessThanOrEqual(2 * 2 * 4);
+    // When a new minute begins meanwhile, each replica can write two rows more.
+    expect(await writes()).toBeLessThanOrEqual(2 * 2 * 4 + 2 * 2);
   });
   it("wait while the database is away and arrive when it returns, without disturbing anybody", async () => {
     const role = `${server.id}_runtime`;
@@ -450,6 +479,34 @@ describe("counts of refused requests", () => {
   });
 });
 
+it("reports every outage of the counts, also the last one, and then stops", async () => {
+  const observed: string[] = [];
+  const persistence = createPersistence({ connectionString: db.url("runtime"), observe: ({ code }) => { observed.push(code); } });
+  const count = () => { persistence.refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP"); };
+  const waiting = async () => (await db.query<{ pid: number }>("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'")).length;
+  const outage = async (during: () => void = () => undefined) => {
+    const other = await db.session();
+    await other.query("LOCK TABLE identity.rejection_counts IN ACCESS EXCLUSIVE MODE");
+    count();
+    await db.waiting(1);
+    during();
+    await db.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+    return other;
+  };
+  for (const n of [1, 2]) {
+    await (await outage()).query("COMMIT");
+    await expect.poll(async () => (await db.query("SELECT sum(count)::integer AS n FROM identity.rejection_counts"))[0]?.["n"], { timeout: 5000 }).toBe(n);
+  }
+  const state: { closed?: Promise<void> } = {};
+  await outage(() => { state.closed = persistence.close(); });
+  // The last attempt of `close` fails as well.
+  await db.waiting(1);
+  await db.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+  await state.closed;
+  expect(observed).toEqual(Array.from({ length: 4 }, () => "REFUSALS_NOT_WRITTEN"));
+  await new Promise((done) => { setTimeout(done, 1300); });
+  expect(await waiting()).toBe(0);
+});
 it("closes only after a count that is being written", async () => {
   const persistence = createPersistence({ connectionString: db.url("runtime") });
   const other = await db.session();

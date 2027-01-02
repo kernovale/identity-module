@@ -236,6 +236,18 @@ describe("limits of refresh", () => {
     expect([await refresh(a.refreshToken), await refresh(b.refreshToken)]).toEqual([limited(), INVALID]);
     expect(events()).toEqual(REUSE);
   });
+  it("never takes an ordinary outage for a reuse", async () => {
+    const { refreshToken } = await signIn();
+    world.signing = noKey;
+    for (let i = 0; i < 10; i++) await expect(refresh(refreshToken)).rejects.toMatchObject({ reason: "KEY_UNAVAILABLE" });
+    expect(world.observed).toEqual([]);
+    world.signing = () => undefined;
+    world.advance(61);
+    await rotated(refreshToken);
+    // Nor has it used up the attempts of a real one.
+    expect(await refresh(refreshToken)).toEqual(INVALID);
+    expect(events()).toEqual(REUSE);
+  });
   it("finds a reuse also when both limits are used up (C5)", async () => {
     const session = await signIn();
     let { refreshToken } = await rotated(session.refreshToken);
@@ -301,6 +313,12 @@ describe("SES-004 logout", () => {
     world.sealing = noKey;
     for (const { accessToken } of [next, a]) await expect(logout({ accessToken, refreshToken: b.refreshToken })).rejects.toMatchObject({ reason: "KEY_UNAVAILABLE" });
     expect(world.state.sessions.map(({ reason }) => reason)).toEqual(["LOGOUT", null]);
+  });
+  it("fails when an access token cannot end its session", async () => {
+    const { accessToken } = await signIn();
+    world.recording = () => { throw new Error("no insert"); };
+    await expect(logout({ accessToken })).rejects.toThrow("no insert");
+    expect([row().revokedAt, world.observed]).toEqual([null, []]);
   });
   it("counts only what it refuses", async () => {
     await logout({ refreshToken: "x" });
@@ -389,8 +407,9 @@ describe("a principal", () => {
     expect(Object.isFrozen(principal)).toBe(true);
     world.advance(120);
     const before = row().idleExpiresAt;
+    world.databaseIsAway = true;
     for (const copy of [{ ...principal }, JSON.parse(JSON.stringify(principal)) as VerifiedPrincipal]) {
-      for (const use of [() => identity.sessions.current(copy), () => identity.sessions.list(copy), () => identity.sessions.recordActivity(copy), () => internal.revokeOther(copy, principal.sessionId, context), () => internal.logoutAll(copy, context)]) await expect(use()).rejects.toThrow(TypeError);
+      for (const use of [() => identity.sessions.current(copy), () => identity.sessions.list(copy, { limit: 0 }), () => identity.sessions.recordActivity(copy), () => internal.revokeOther(copy, principal.sessionId, context), () => internal.logoutAll(copy, context)]) await expect(use()).rejects.toThrow(TypeError);
     }
     expect([row().idleExpiresAt, row().revokedAt, events()]).toEqual([before, null, []]);
   });

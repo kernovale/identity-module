@@ -36,10 +36,11 @@ export async function cleanUp(options: DatabaseOptions, batch = 500): Promise<Cl
         total += count;
         if (count === 0) return total;
       } catch (error) {
-        const tooSlow = error instanceof IdentityUnavailableError;
+        const reason = error instanceof IdentityUnavailableError ? error.reason : undefined;
         // Ends the whole run when the database is away. Otherwise only this statement was too slow, and the next run would fail at the same rows.
-        if (tooSlow) await inTransaction(db, (tx) => tx.$queryRaw`SELECT 1`);
-        if (!tooSlow || size === 1) {
+        if (reason === "DATABASE_UNAVAILABLE") await inTransaction(db, (tx) => tx.$queryRaw`SELECT 1`);
+        // A smaller batch does not help against somebody else's lock. The next run does.
+        if (reason !== "DATABASE_UNAVAILABLE" || size === 1) {
           failures.push(error);
           return total;
         }

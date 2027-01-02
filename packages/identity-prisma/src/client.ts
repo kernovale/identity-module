@@ -13,8 +13,10 @@ export interface DatabaseOptions {
 /**
  * SP-008: a client that stalls inside a transaction keeps its row locks until PostgreSQL ends the session,
  * so every connection limits that time, the wait for a lock, and the life of a dead connection.
+ *
+ * Prisma drops the zone of every time it reads and writes, so a server with another zone would shift them all by hours.
  */
-const SESSION = "-c idle_in_transaction_session_timeout=5000 -c lock_timeout=3000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3";
+const SESSION = "-c TimeZone=UTC -c DateStyle=ISO -c idle_in_transaction_session_timeout=5000 -c lock_timeout=3000 -c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3";
 
 /** Longer than the wait for a lock, so that PostgreSQL normally answers first. */
 const ANSWER_MILLISECONDS = 5000;
