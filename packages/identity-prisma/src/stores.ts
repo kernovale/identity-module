@@ -107,24 +107,23 @@ export function createStores(tx: Tx): Transaction {
 
     devices: {
       async lock(digest, { accountId, securityVersion }, now) {
-        const [row] = await tx.$queryRaw<{ device_id: string; created_at: Date; expires_at: Date }[]>`
-          SELECT device_id, created_at, expires_at FROM identity.familiar_devices
+        const [row] = await tx.$queryRaw<{ device_id: string; created_at: Date; last_used_at: Date; expires_at: Date }[]>`
+          SELECT device_id, created_at, last_used_at, expires_at FROM identity.familiar_devices
            WHERE token_digest = ${bytes(digest)} AND account_id = ${accountId}::uuid AND security_version = ${securityVersion}::integer AND expires_at > ${now}
              FOR UPDATE`;
-        return row && { deviceId: row.device_id, digest, issuedAt: row.created_at, expiresAt: row.expires_at };
+        return row && { deviceId: row.device_id, digest, issuedAt: row.created_at, lastUsedAt: row.last_used_at, expiresAt: row.expires_at };
       },
-      async add({ deviceId, digest, issuedAt, expiresAt }, { accountId, securityVersion }) {
-        await tx.familiar_devices.createMany({ data: { device_id: deviceId, account_id: accountId, token_digest: bytes(digest), security_version: securityVersion, created_at: issuedAt, expires_at: expiresAt } });
+      async add({ deviceId, digest, issuedAt, lastUsedAt, expiresAt }, { accountId, securityVersion }) {
+        await tx.familiar_devices.createMany({ data: { device_id: deviceId, account_id: accountId, token_digest: bytes(digest), security_version: securityVersion, created_at: issuedAt, last_used_at: lastUsedAt, expires_at: expiresAt } });
       },
-      async renew({ deviceId, digest, issuedAt, expiresAt }) {
-        await one(tx.familiar_devices.updateMany({ where: { device_id: deviceId }, data: { token_digest: bytes(digest), created_at: issuedAt, expires_at: expiresAt } }), "renew device");
+      async renew({ deviceId, digest, issuedAt, lastUsedAt, expiresAt }) {
+        await one(tx.familiar_devices.updateMany({ where: { device_id: deviceId }, data: { token_digest: bytes(digest), created_at: issuedAt, last_used_at: lastUsedAt, expires_at: expiresAt } }), "renew device");
       },
       async keepLastUsed(accountId, currentId, count) {
-        // Every login moves the expiry by the same time, so it shows the order of use. Not after the Host has changed `familiarDeviceSeconds`, see the README of identity-nestjs.
         await tx.$executeRaw`
           DELETE FROM identity.familiar_devices WHERE device_id IN (
             SELECT device_id FROM identity.familiar_devices WHERE account_id = ${accountId}::uuid AND device_id <> ${currentId}::uuid
-             ORDER BY expires_at DESC, created_at DESC, device_id OFFSET ${count - 1}::integer)`;
+             ORDER BY last_used_at DESC, created_at DESC, device_id OFFSET ${count - 1}::integer)`;
       },
     },
 

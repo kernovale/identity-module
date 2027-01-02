@@ -126,7 +126,7 @@ export class World {
         add: (device, { accountId, securityVersion }) => { s.devices.push({ ...device, accountId, securityVersion }); return Promise.resolve(); },
         renew: (device) => { s.devices = s.devices.map((d) => (d.deviceId === device.deviceId ? { ...d, ...device } : d)); return Promise.resolve(); },
         keepLastUsed: (id, currentId, limit) => {
-          const others = s.devices.filter((d) => d.accountId === id && d.deviceId !== currentId).sort((a, b) => b.expiresAt.getTime() - a.expiresAt.getTime());
+          const others = s.devices.filter((d) => d.accountId === id && d.deviceId !== currentId).sort((a, b) => b.lastUsedAt.getTime() - a.lastUsedAt.getTime());
           const gone = new Set(others.slice(limit - 1).map((d) => d.deviceId));
           s.devices = s.devices.filter((d) => !gone.has(d.deviceId));
           return Promise.resolve();

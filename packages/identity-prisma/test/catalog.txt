@@ -31,6 +31,7 @@ column familiar_devices.account_id uuid not null
 column familiar_devices.created_at timestamp with time zone not null
 column familiar_devices.device_id uuid not null
 column familiar_devices.expires_at timestamp with time zone not null
+column familiar_devices.last_used_at timestamp with time zone not null
 column familiar_devices.security_version integer not null
 column familiar_devices.token_digest bytea not null
 column outbox_messages.attempt_count integer not null default 0

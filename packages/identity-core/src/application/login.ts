@@ -137,14 +137,14 @@ export class LoginService {
   async #keepDevice(tx: Transaction, account: AccountState, device: FamiliarDevice | undefined, given: string | undefined, now: Date): Promise<string> {
     const expiresAt = after(now, this.#config.sessions.familiarDeviceSeconds);
     if (device && given !== undefined && after(device.issuedAt, DEVICE_TOKEN_DAYS * 86_400) > now) {
-      await tx.devices.renew({ ...device, expiresAt });
+      await tx.devices.renew({ ...device, lastUsedAt: now, expiresAt });
       return given;
     }
     const { secret, digest } = this.#ports.tokens.issue();
-    if (device) await tx.devices.renew({ ...device, digest, issuedAt: now, expiresAt });
+    if (device) await tx.devices.renew({ ...device, digest, issuedAt: now, lastUsedAt: now, expiresAt });
     else {
       const deviceId = this.#ports.runtime.uuid();
-      await tx.devices.add({ deviceId, digest, issuedAt: now, expiresAt }, account);
+      await tx.devices.add({ deviceId, digest, issuedAt: now, lastUsedAt: now, expiresAt }, account);
       await tx.devices.keepLastUsed(account.accountId, deviceId, DEVICES_PER_ACCOUNT);
     }
     return secret;

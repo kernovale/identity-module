@@ -40,7 +40,7 @@ These need a decision, because the documents disagree or a rule cannot be met in
 | Browser | Cookie `__Host-identity_device`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Same for `WEB_BFF`, because it gives no access |
 | Native | Field `deviceToken` in login and its answer, kept in the secure storage of the system |
 | Lifetime | 90 days after the last completed login. A completed login replaces a secret older than 180 days, so none lives longer than 270 days. If the answer with the new secret is lost, the device is unfamiliar until its next completed login |
-| Number | The 20 last used per account, others are removed ([B1](M3-CHECKPOINT-B.md#decisions); this page first said "newest") |
+| Number | The 20 last used per account, others are removed ([B1](M3-CHECKPOINT-B.md#decisions); this page first said "newest"). The column `last_used_at` orders them. The maintainer accepted it on 2027-01-02, because the expiry no longer shows the order once a Host changes the lifetime |
 | Logout | The device stays familiar. That is its purpose. **M3 offers no way to withdraw a shared or lost device**; it ends by expiry. From M4, a password change, reset or logout-all does it |
 | Security version changes | All devices become unfamiliar, because each stores the version. One exception for M4: a password reset or change done **on** a familiar device keeps that one |
 | Failure counter | Its own row ([A3](#a3-password-failures-and-lockout)), deleted together with the device |
@@ -204,6 +204,7 @@ erDiagram
       bytea token_digest UK
       int security_version
       timestamptz created_at
+      timestamptz last_used_at
       timestamptz expires_at
     }
     authentication_lockouts {

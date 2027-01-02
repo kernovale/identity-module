@@ -255,12 +255,21 @@ describe("familiar devices", () => {
   it("removes the one whose last login is the oldest, also when 20 new ones arrive at once (B1)", async () => {
     const daily = await signIn();
     const old = await signIn();
-    await db.query("UPDATE identity.familiar_devices SET created_at = created_at - interval '60 days', expires_at = expires_at - interval '60 days'");
+    await db.query("UPDATE identity.familiar_devices SET created_at = created_at - interval '60 days', last_used_at = last_used_at - interval '60 days', expires_at = expires_at - interval '60 days'");
     await signIn(daily.deviceToken);
     await times(19, (i) => api(i).login());
     expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(20);
     expect((await signIn(daily.deviceToken)).deviceToken).toBe(daily.deviceToken);
     expect((await signIn(old.deviceToken)).deviceToken).not.toBe(old.deviceToken);
+  });
+
+  it("still knows the last used ones after the Host shortened the lifetime", async () => {
+    await times(20, (i) => api(i).login());
+    const strict = await createApi(db.replica(), { ...linkMode, sessions: { familiarDeviceSeconds: 86_400 } });
+    const { deviceToken } = sessionOf(await strict.login());
+    await strict.login();
+    expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(20);
+    expect(sessionOf(await strict.login(PASSWORD, deviceToken)).deviceToken).toBe(deviceToken);
   });
 
   it("compares the expiry with the right time, whatever the time zone of the database is", async () => {

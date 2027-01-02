@@ -164,7 +164,7 @@ describe("constraints", () => {
   });
   it("allows one general counter per account, and a device counter only for an own device", async () => {
     const [owner, other, device] = [await account("ACTIVE", "now()"), await account("ACTIVE", "now()"), randomUUID()];
-    await db.query("INSERT INTO identity.familiar_devices VALUES ($1, $2, $3, 1, now(), now() + interval '1 day')", [device, owner, Buffer.alloc(32, 7)]);
+    await db.query("INSERT INTO identity.familiar_devices VALUES ($1, $2, $3, 1, now(), now(), now() + interval '1 day')", [device, owner, Buffer.alloc(32, 7)]);
     const counter = "INSERT INTO identity.authentication_lockouts (lockout_id, account_id, category, device_id, updated_at) VALUES (gen_random_uuid(), $1, 'PASSWORD', $2, now())";
     await db.query(counter, [owner, null]);
     await db.query(counter, [owner, device]);

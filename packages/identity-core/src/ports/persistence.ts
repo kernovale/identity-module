@@ -57,13 +57,13 @@ export interface CredentialStore {
 }
 
 /** Selects a failure counter and never signs anybody in (M3 decision A1). */
-export interface FamiliarDevice { readonly deviceId: string; readonly digest: Uint8Array; readonly issuedAt: Date; readonly expiresAt: Date }
+export interface FamiliarDevice { readonly deviceId: string; readonly digest: Uint8Array; readonly issuedAt: Date; readonly lastUsedAt: Date; readonly expiresAt: Date }
 export interface DeviceStore {
   /** Undefined unless it belongs to this account, has the current security version, and has not expired. Locks the row, because cleanup takes no account lock. */
   lock(digest: Uint8Array, account: Pick<AccountState, "accountId" | "securityVersion">, now: Date): Promise<FamiliarDevice | undefined>;
   add(device: FamiliarDevice, account: Pick<AccountState, "accountId" | "securityVersion">): Promise<void>;
   renew(device: FamiliarDevice): Promise<void>;
-  /** Removes all but `count` devices, with their counters. Keeps `currentId` and then those whose last login is the latest. */
+  /** Removes all but `count` devices, with their counters. Keeps `currentId` and then those with the latest `lastUsedAt`. */
   keepLastUsed(accountId: string, currentId: string, count: number): Promise<void>;
 }
 

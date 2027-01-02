@@ -53,6 +53,8 @@ CREATE TABLE identity.familiar_devices (
   token_digest     bytea       NOT NULL CONSTRAINT familiar_devices_digest_key UNIQUE,
   security_version integer     NOT NULL,
   created_at       timestamptz NOT NULL,
+  -- Orders the devices of an account. The expiry cannot, because a Host may change its length.
+  last_used_at     timestamptz NOT NULL,
   expires_at       timestamptz NOT NULL,
   CONSTRAINT familiar_devices_account_key UNIQUE (account_id, device_id),
   CONSTRAINT familiar_devices_digest_check CHECK (octet_length(token_digest) = 32),
