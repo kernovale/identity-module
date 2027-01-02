@@ -81,7 +81,7 @@ jobs:
       - run: pnpm --dir spikes/sp-001 audit
 
   spikes:
-    # SP-002 to SP-005 and SP-008: candidates against real PostgreSQL and real cryptography.
+    # SP-002 to SP-005, SP-008 and SP-009: candidates against real PostgreSQL, cryptography and browsers.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -111,8 +111,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run generate
       - run: pnpm run typecheck
+      - name: Install the browsers of the pinned Playwright
+        run: pnpm --filter @spike/sp-009 exec playwright install --with-deps chromium-headless-shell webkit
       - run: pnpm run test
       - run: pnpm audit
       - name: Measure Argon2id on this runner
         working-directory: spikes/sp-004
         run: node scripts/benchmark.ts
+      - name: Measure tokens, lock waits and login timing on this runner
+        run: |
+          node sp-005/scripts/benchmark.ts
+          node sp-004/scripts/contention.ts
+          node sp-004/scripts/timing.ts
