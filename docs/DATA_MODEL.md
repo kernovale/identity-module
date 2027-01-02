@@ -138,7 +138,7 @@ Security events and outbox links in diagram are logical, not required cascading 
 | 21 | security_events | event_id PK, event_type, occurred_at, outcome, actor/subject/session references where appropriate, trace_id, sanitized structured metadata. No secret or raw body. Avoid cascading FKs; allow controlled privacy retention. |
 | 22 | outbox_messages | message_id PK, type, correlation/event id optional, encrypted payload/key_id/nonce/tag, creation/expiry, status PENDING/LEASED/DELIVERED/FAILED/EXPIRED/CANCELLED, attempt count, next_attempt_at, lease_until, claim token, completed_at, sanitized last_error. At-least-once; fencing on completion, no SMTP in transaction. A final state has no payload. CANCELLED when its proof is replaced or used. Type DISCARDED holds an encrypted filler, is never sent and ends as DELIVERED. |
 | 23 | rate_limit_attempts | scope + keyed pseudonymous identifier; recent attempt times, expiry. Sliding budgets: email codes per recipient, emails per address and hour, 60 s between emails. Checked and extended in one statement. |
-| 24 | familiar_devices | device_id PK, account_id FK, secret digest UNIQUE, security_version, created_at, expires_at. Issued only by a completed login, at most 20 per account. Selects a failure count, never authenticates. |
+| 24 | familiar_devices | device_id PK, account_id FK, secret digest UNIQUE, security_version, created_at, expires_at. Issued only by a completed login; the 20 last used per account stay. Selects a failure count, never authenticates. |
 | 25 | rejection_counts | event type + scope + minute PK, count. Refused requests without addresses, accounts or pseudonyms. Kept 90 days. |
 
 ## Transaction and concurrency matrix

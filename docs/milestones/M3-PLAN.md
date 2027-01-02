@@ -1,5 +1,5 @@
 # M3 Plan: Login and Sessions
-**Status:** M3.1 done, [Checkpoint B](M3-CHECKPOINT-B.md) waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) was accepted on 2027-01-02. No production code before Checkpoint B.
+**Status:** M3.2 in progress. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
 
 Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
 
@@ -61,7 +61,7 @@ Deferred work fails closed: the routes answer 404, and a start with a missing MF
 ## Gates
 | Gate | Source | Closed by |
 |---|---|---|
-| ES256 | M1, before M3 | M3.1, accepted at Checkpoint B |
+| ES256 | M1, before M3 | **Closed** by M3.1, [SP-005](../technical-spikes/SP-005.md), accepted at Checkpoint B |
 | Familiar devices: design | M1, M2 | Checkpoint A |
 | Familiar devices: isolation test | M1 | M3.2 |
 | Failure window and level reset | M1 | M3.2. The part about password reset: M4 |

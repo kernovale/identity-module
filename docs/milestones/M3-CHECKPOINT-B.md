@@ -1,7 +1,7 @@
 # M3 Checkpoint B: Spike Results
-**Status: waiting for the maintainer.** Production code for login and sessions starts only after acceptance. Background: [plan](M3-PLAN.md), [decisions of Checkpoint A](M3-CHECKPOINT-A.md).
+**Status: accepted by the maintainer on 2027-01-02:** B1 to B3 as recommended. The specifications now contain them, and M3.2 has started. Background: [plan](M3-PLAN.md), [decisions of Checkpoint A](M3-CHECKPOINT-A.md).
 
-The design of Checkpoint A holds in all four spikes. Three points need your decision.
+The design of Checkpoint A holds in all four spikes. Three points needed a decision.
 
 ## Results
 | Spike | Question | Result |
@@ -20,8 +20,8 @@ The design of Checkpoint A holds in all four spikes. Three points need your deci
 
 All tests pass on macOS and, with SP-002 and SP-008, on Linux in [CI run 53260415039](https://github.com/kernovale/identity-module/actions/runs/53260415039), commit `66ae339`. The audit found no known vulnerability. The faults were planted on macOS.
 
-## Decisions needed
-| # | Question | Recommendation |
+## Decisions
+| # | Question | Accepted |
 |---|---|---|
 | B1 | Which 20 devices does an account keep? A1 says "the newest". Taken as "last created", 20 logins elsewhere push out a device that is used every day | The 20 **last used**. The spike does this, by expiry |
 | B2 | Keep the fixed 100 ms from A8 for login and registration? It was accepted without a measurement | Yes. The slowest of 18 parallel logins for one account took 14 ms on a quiet machine and 55 ms on a busy one. With 40 at once the busy machine passed 100 ms. Hosts with many replicas or a slow database need a larger value, so M3.2 should make it a setting with 100 ms as the least value |
