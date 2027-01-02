@@ -4,6 +4,7 @@
 // Activity is the one exception: it locks only its session row.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type pg from "pg";
+export type { Pool } from "pg";
 
 export const digest = (secret: string): Buffer => createHash("sha256").update(secret, "utf8").digest();
 const newSecret = (): string => randomBytes(32).toString("base64url");
@@ -279,7 +280,9 @@ export class RejectionCounts {
   #pending = new Map<string, number>();
   #lastWrite = -Infinity;
   writes = 0;
-  constructor(readonly pool: pg.Pool, readonly now: () => number = Date.now) {}
+  readonly pool: pg.Pool;
+  readonly now: () => number;
+  constructor(pool: pg.Pool, now: () => number = Date.now) { this.pool = pool; this.now = now; }
   add(type: string, scope: string): void {
     const key = `${type} ${scope} ${new Date(Math.floor(this.now() / MINUTE) * MINUTE).toISOString()}`;
     this.#pending.set(key, (this.#pending.get(key) ?? 0) + 1);

@@ -1,45 +1,19 @@
 // M3 candidates on the candidate schema, with the rights of A9. Overlap is observed in pg_stat_activity, never assumed.
 import { execFile } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as m3 from "../src/m3.ts";
+import { createM3Database, type M3Database } from "../support/m3-db.ts";
 
-const adminUrl = process.env["SPIKE_ADMIN_URL"];
-if (!adminUrl) throw new Error("Set SPIKE_ADMIN_URL to a disposable PostgreSQL 18 superuser URL");
-if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(adminUrl).hostname)) throw new Error("refusing to create databases on another machine");
-
-const name = `m3_${randomBytes(5).toString("hex")}`;
-const roles = { migrator: `${name}_migrator`, runtime: `${name}_runtime`, maintenance: `${name}_maintenance` };
-const password = randomBytes(12).toString("hex");
-const urlOf = (role?: string) => { const url = new URL(adminUrl); url.pathname = `/${name}`; if (role) { url.username = role; url.password = password; } return url.href; };
-const file = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8").replace(/:"(\w+)"/g, (_, key: keyof typeof roles) => pg.escapeIdentifier(roles[key]));
-
-let root: pg.Pool; let admin: pg.Pool; let a: pg.Pool; let b: pg.Pool; let maintenance: pg.Pool;
+let db: M3Database; let admin: pg.Pool; let a: pg.Pool; let b: pg.Pool; let maintenance: pg.Pool;
 beforeAll(async () => {
-  root = new pg.Pool({ connectionString: adminUrl });
-  for (const role of Object.values(roles)) await root.query(`CREATE ROLE ${role} LOGIN PASSWORD '${password}'`);
-  await root.query(`CREATE DATABASE ${name}`);
-  admin = new pg.Pool({ connectionString: urlOf() });
-  await admin.query(file("../../../packages/identity-prisma/sql/bootstrap.sql"));
-  const migrator = new pg.Client({ connectionString: urlOf(roles.migrator) });
-  await migrator.connect();
-  for (const path of ["../../../packages/identity-prisma/prisma/migrations/20270101000000_registration/migration.sql", "../sql/m3-candidate.sql", "../../../packages/identity-prisma/sql/grants.sql", "../sql/m3-candidate-grants.sql"]) await migrator.query(file(path));
-  await migrator.end();
-  // Two pools stand for two API replicas.
-  [a, b] = [new pg.Pool({ connectionString: urlOf(roles.runtime), max: 30 }), new pg.Pool({ connectionString: urlOf(roles.runtime), max: 30 })];
-  maintenance = new pg.Pool({ connectionString: urlOf(roles.maintenance) });
+  db = await createM3Database();
+  ({ admin, maintenance } = db);
+  [a, b] = [db.runtime(), db.runtime()]; // two pools stand for two API replicas
 });
-afterAll(async () => {
-  await Promise.all([a, b, admin, maintenance].map((pool) => pool.end()));
-  // pool.end() returns before the server has closed the connections. Forcing them shut would be reported as errors.
-  while ((await root.query("SELECT 1 FROM pg_stat_activity WHERE datname = $1", [name])).rowCount) await sleep(10);
-  await root.query(`DROP DATABASE ${name}`);
-  for (const role of Object.values(roles)) await root.query(`DROP ROLE ${role}`);
-  await root.end();
-});
+afterAll(() => db.close());
 
 const HASH = "$argon2id$old";
 async function account(status = "ACTIVE"): Promise<string> {
@@ -498,7 +472,7 @@ describe("activity (A6)", () => {
   });
   it("a read-only server is an outage, never an answer", async () => {
     const mine = await aged();
-    const replica = new pg.Pool({ connectionString: urlOf(roles.runtime), options: "-c default_transaction_read_only=on" });
+    const replica = db.runtime({ options: "-c default_transaction_read_only=on" });
     try {
       await expect(m3.verifySession({ pool: replica }, mine.id, mine.sid)).rejects.toThrow("READ_ONLY");
       await expect(m3.recordActivity({ pool: replica }, mine.id, mine.sid)).rejects.toMatchObject({ code: "25006" });

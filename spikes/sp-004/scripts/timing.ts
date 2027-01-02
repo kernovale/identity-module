@@ -1,0 +1,89 @@
+// Does the time of a login or registration show what kind of account an address has? Real Argon2id, real PostgreSQL.
+// Usage: SPIKE_ADMIN_URL=... node scripts/timing.ts [seconds per cell with fixed phases]. Run it alone on a quiet machine.
+//
+// `phase` compares only the database work with its pause, without the noise of queue and hash, so it shows a difference best.
+// Separation is the chance that one value of this kind is larger than one of an unknown address. 0.5 tells nothing.
+// `control` are more unknown addresses. What they show is noise.
+import { setTimeout as sleep } from "node:timers/promises";
+import { createM3Database } from "../../sp-003/support/m3-db.ts";
+import { addAccounts, emailOf, KINDS as ACCOUNTS, type Kind as Account } from "../src/accounts.ts";
+import { login, register, type Phases, type Replica } from "../src/flows.ts";
+import { KdfGate } from "../src/kdf-gate.ts";
+import { hashPassword, normalizeForLogin } from "../src/password.ts";
+
+const SECONDS = Number(process.argv[2] ?? 12);
+const KINDS = [...ACCOUNTS, "control"] as const;
+type Kind = Account | "control";
+const REAL = ["pending", "active", "suspended", "locked"] as const;
+const wrong = normalizeForLogin("wrong horse battery staple")!;
+const quantile = (values: readonly number[], q: number) => [...values].sort((x, y) => x - y)[Math.floor(q * (values.length - 1))] ?? NaN;
+const separation = (x: readonly number[], y: readonly number[]) => x.reduce((sum, v) => sum + y.reduce((n, w) => n + (v > w ? 1 : v === w ? 0.5 : 0), 0), 0) / (x.length * y.length);
+
+const db = await createM3Database();
+const pool = db.runtime({ max: 10 });
+const hash = await hashPassword(normalizeForLogin("correct horse battery staple")!);
+const N = 400;
+await addAccounts(db.admin, N, hash);
+const replica = (minimumMs: number, phaseMs: number): Replica => ({ pool, gate: new KdfGate({ concurrency: 1, queue: 8, maxWaitMs: 2000 }), minimumMs, phaseMs, dummyHash: hash });
+let fresh = 0;
+
+type Flow = "login" | "register";
+interface Sample { readonly kind: Kind; readonly total: number; readonly phase: number }
+/** `clients` requests are always under way, so 9 keep the queue full. Kinds take turns, in another order each round. */
+async function run(flow: Flow, r: Replica, clients: number): Promise<Sample[]> {
+  const samples: Sample[] = [];
+  const end = performance.now() + (r.phaseMs ? SECONDS : 4) * 1000;
+  let turn = 0;
+  await Promise.all(Array.from({ length: clients }, async (_, client) => {
+    await sleep(client * 7);
+    while (performance.now() < end) {
+      const i = turn++;
+      const kind = KINDS[(i + Math.floor(i / KINDS.length)) % KINDS.length]!;
+      const email = kind === "unknown" || kind === "control" ? `FRESH${fresh++}@EXAMPLE.TEST` : emailOf(kind, i % N);
+      const phases: Phases = { before: 0, after: 0 };
+      const started = performance.now();
+      await (flow === "login" ? login : register)(r, email, wrong, phases);
+      if (i >= 20) samples.push({ kind, total: performance.now() - started, phase: phases.before + phases.after });
+    }
+  }));
+  await db.admin.query("UPDATE identity.authentication_lockouts SET recent_failures = '{}', lock_level = 0, locked_until = NULL WHERE locked_until < now() + interval '12 hours' OR locked_until IS NULL");
+  return samples;
+}
+const rows: Record<string, unknown>[] = [];
+const phaseRows: Record<string, unknown>[] = [];
+const of = (samples: Sample[], kind: Kind, what: "total" | "phase") => samples.filter((s) => s.kind === kind).map((s) => s[what]);
+function report(flow: Flow, load: string, design: string, r: Replica, samples: Sample[]) {
+  const against = (kind: Kind) => separation(of(samples, kind, "total"), of(samples, "unknown", "total"));
+  const worst = REAL.map((kind) => ({ kind, s: against(kind) })).sort((x, y) => Math.abs(y.s - 0.5) - Math.abs(x.s - 0.5))[0]!;
+  const totals = samples.map((s) => s.total);
+  rows.push({ flow, load, design, "minimum ms": Math.round(r.minimumMs), samples: samples.length, "median ms": Math.round(quantile(totals, 0.5)), "p95 ms": Math.round(quantile(totals, 0.95)), "worst kind": `${worst.s.toFixed(2)} ${worst.kind}`, control: against("control").toFixed(2) });
+}
+/** All loads together, because the phase does not contain the queue. */
+function reportPhase(flow: Flow, design: string, samples: Sample[]) {
+  const unknown = of(samples, "unknown", "phase");
+  for (const kind of [...REAL, "control"] as const) {
+    const mine = of(samples, kind, "phase");
+    phaseRows.push({ flow, design, kind, samples: mine.length, separation: separation(mine, unknown).toFixed(2), "median gap ms": (quantile(mine, 0.5) - quantile(unknown, 0.5)).toFixed(2), "p95 ms": quantile(mine, 0.95).toFixed(1), "max ms": quantile(mine, 1).toFixed(1) });
+  }
+}
+try {
+  for (let i = 0; i < 10; i++) await login(replica(0, 0), emailOf("active", i), wrong);
+  for (const flow of ["login", "register"] as const) {
+    for (const [design, phaseMs] of [["minimum only", 0], ["fixed phases", 100]] as const) {
+      const light = replica(500, phaseMs);
+      const calm = await run(flow, light, 10); // about 20 answers a second
+      report(flow, "light", design, light, calm);
+      const full = replica(100, phaseMs);
+      const samples = await run(flow, full, 9);
+      report(flow, "full queue", design, full, samples);
+      // The attacker fills the queue so that the work ends just at the minimum: half the answers before it, half after.
+      const near = replica(quantile(samples.map((s) => s.total), 0.5), phaseMs);
+      const edge = await run(flow, near, 9);
+      report(flow, "near the minimum", design, near, edge);
+      reportPhase(flow, design, [...calm, ...samples, ...edge]);
+    }
+  }
+  console.table(rows);
+  console.table(phaseRows);
+  console.log(JSON.stringify({ node: process.version, platform: `${process.platform}-${process.arch}`, secondsPerCell: SECONDS, rows, phaseRows }));
+} finally { await db.close(); }
