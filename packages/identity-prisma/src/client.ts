@@ -1,7 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 import { PrismaClient } from "./generated/client.js";
-import { alwaysCheckCertificate, connectionOf } from "./tls.js";
+import { alwaysCheckCertificate, connectionOf, writeSslMode } from "./tls.js";
 
 export interface DatabaseOptions {
   /** PostgreSQL URL of the primary. For another machine, `sslmode` is required: `verify-full`, or `disable` as a deliberate choice. */
@@ -54,11 +54,12 @@ export function connect({ connectionString, maxConnections = 10 }: DatabaseOptio
   const host = last("host") ?? url.hostname;
   const mode = last("sslmode") ?? (["localhost", "127.0.0.1", "[::1]", "::1"].includes(host) || host.startsWith("/") ? "disable" : undefined);
   if (mode !== "verify-full" && mode !== "disable") throw new TypeError("sslmode of connectionString must be verify-full or disable");
-  // Written out, because the driver would otherwise read PGSSLMODE.
-  const complete = last("sslmode") === undefined ? `${connectionString}${url.search === "" ? "?" : "&"}sslmode=${mode}` : connectionString;
+  // The driver would ignore them without a word, although they ask for an encrypted connection.
+  if (mode === "disable" && ["sslrootcert", "sslcert", "sslkey"].some((name) => url.searchParams.has(name))) throw new TypeError("sslrootcert, sslcert and sslkey of connectionString need sslmode=verify-full");
+  writeSslMode(url, mode);
   if (!Number.isSafeInteger(maxConnections) || maxConnections < 1 || maxConnections > 100) throw new RangeError("maxConnections must be from 1 to 100");
   return new PrismaClient({
-    adapter: new PrismaPg(new pg.Pool({ Client, connectionString: complete, max: maxConnections, connectionTimeoutMillis: 3000, query_timeout: ANSWER_MILLISECONDS, keepAlive: true, options: SESSION }), { disposeExternalPool: true }),
+    adapter: new PrismaPg(new pg.Pool({ Client, connectionString: url.href, max: maxConnections, connectionTimeoutMillis: 3000, query_timeout: ANSWER_MILLISECONDS, keepAlive: true, options: SESSION }), { disposeExternalPool: true }),
     // The other formats quote the arguments of a query.
     errorFormat: "minimal",
   });

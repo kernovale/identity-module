@@ -9,3 +9,9 @@ export function alwaysCheckCertificate(client: object): void {
   if (ssl === true) throw new Error("the driver ignores the certificate settings");
   if (ssl) ssl.rejectUnauthorized = true;
 }
+
+/** Written out, because the driver would otherwise read PGSSLMODE, and without TLS fail because of PGSSLNEGOTIATION=direct. */
+export function writeSslMode(url: URL, mode: "verify-full" | "disable"): void {
+  url.searchParams.set("sslmode", mode);
+  if (mode === "disable") url.searchParams.set("sslnegotiation", "postgres");
+}

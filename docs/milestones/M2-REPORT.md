@@ -124,16 +124,19 @@ The same reviewer checked these fixes and closed all four. Three more P3 came up
 Implementer and reviewers share a model family, so they can share blind spots.
 
 ## 9. Remaining risks
-| Risk | Handling |
-|---|---|
-| Answer times reveal accounts when the work takes longer than the minimum time | `limits.minimumAnswerMs`, guidance in the README |
-| A mail can arrive twice, or up to 10 times when a provider always answers too late | Accepted with SP-008. Only the newest proof works |
-| In code mode, a missing key reveals pending addresses (503 instead of 400) until the codes expire | Link mode is the default |
-| A stranger can trigger up to five mails an hour to an address | Accepted limit (A7) |
-| Middleware and interceptors of the Host can log bodies | README |
-| Slow uploads are limited only by Node.js and the proxy | README |
-| Not tested: real mail provider, reverse proxy, browser, connection pooler, failover, load | Load and failover are M7 |
-| Breached passwords since 2020 are not in the block list | Gate R3 before a release |
+The severities are the implementer's proposal. Release gate R3 requires that the maintainer reviews every low and medium risk; nothing here is accepted beyond what the table names.
+
+| Risk | Severity | Handling now | Assigned to |
+|---|---|---|---|
+| **Answer times reveal accounts when the work takes longer than the minimum time.** One client can cause that for registrations, with nine requests, see [Timing](#timing) | Medium on slow servers | `limits.minimumAnswerMs`, rule for its value in the [README](../../packages/identity-nestjs/README.md) | M3: login shares the hash queue, decide together. M7: load test. Gates R3, R5 |
+| **In `OTP` mode, a missing code key reveals accounts:** 503 instead of 400. Pending addresses until the codes expire; active ones too while instances have different keys. Such requests use up no attempts, only the limit per IP. The owner cannot confirm meanwhile | Medium, `OTP` mode only | `LINK` is the default. Start refuses `OTP` without a key. Rotation order and warning in the [README](../../packages/identity-node/README.md), `KEY_UNAVAILABLE` events, `fingerprint` | M7: key operations and incident runbook. Gates R3, R5: decide before `OTP` is used in production |
+| Email codes can be guessed or blocked by a stranger | Medium, `OTP` mode only | Limits; accepted with A6 | Gate R3 |
+| A mail can arrive twice, or up to 10 times when a provider always answers too late | Low | Accepted with SP-008. Only the newest proof works | M7: outbox under load. Gate R5 |
+| A stranger can trigger up to five mails an hour to an address | Low | Accepted limit (A7) | Gate R3 |
+| Middleware and interceptors of the Host can log bodies | Low | README | M8: separate Consumer. Gate R3 |
+| Slow uploads are limited only by Node.js and the proxy | Low | README | M7. Gate R5 |
+| Not tested: real mail provider, reverse proxy, browser, connection pooler, failover, load | Unknown until tested | Stated | M7: load, failover, pooler, proxy. M8: mail provider, browser. Gate R5 |
+| Breached passwords since 2020 are not in the block list | Medium | The Host can replace the list | Gate R3 (ASVS V6.2.12) |
 
 ## 10. Before M3
 1. ES256 passes the SP-005 tests again.

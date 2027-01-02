@@ -104,9 +104,9 @@ One of them changes an accepted rule: the API starts without mail settings. The 
 | Risk | Response |
 |---|---|
 | A stranger's password is activated (pre-hijacking) | Confirmation needs the original password or a new one. Own test group, own reviewer |
-| Responses or timing reveal accounts | Hash on every registration, equal writes on resend, same answer. Register, resend and confirm take a minimum time ([A9](M2-CHECKPOINT-A.md#a9-decisions-after-the-first-m2-report)). Timing is measured and reported, not claimed equal |
+| Responses or timing reveal accounts | Hash on every registration, equal writes on resend, same answer. Register, resend and confirm take a minimum time ([A9](M2-CHECKPOINT-A.md#a9-decisions-after-the-first-m2-report)). Timing is measured and reported, not claimed equal. Open parts and their gates: [report](M2-REPORT.md#9-remaining-risks) |
 | Hashing used to exhaust the server | Limits first, then a bounded queue |
-| Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)) |
+| Email codes can be guessed or blocked by a stranger | Link is the default, limits, risk stated to Hosts ([A6](M2-CHECKPOINT-A.md#a6-http-contract)). A missing code key reveals accounts: [report](M2-REPORT.md#9-remaining-risks) |
 | Duplicate emails | Accepted and documented |
 | Prisma CLI and engine binary outside the lockfile | Overrides, pinned hash, tests |
 | New runtime dependency for SMTP | `nodemailer` 11.4.1 approved (B2) |

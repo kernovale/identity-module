@@ -6,6 +6,7 @@ import { join, relative } from "node:path";
 import { createSecureContext, TLSSocket } from "node:tls";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate, migrationUrls } from "../src/migrate.js";
+import { alwaysCheckCertificate } from "../src/tls.js";
 import { createPersistence } from "../src/index.js";
 import { admin, bootstrap, query, roleName, urlFor } from "./server.js";
 import { server } from "./support.js";
@@ -89,9 +90,9 @@ describe("identity-migrate over TLS", () => {
     "refuses %s, which the engine reads differently", (params) => { expect(() => migrationUrls(`postgresql://u:hunter2@localhost/db?${params}`)).toThrow(/^(?!.*hunter2).*(sslmode|sslrootcert)/); });
   it("needs an explicit choice for another machine, and ignores PGSSLMODE", () => {
     expect(() => migrationUrls("postgresql://u:hunter2@db.example.test/db")).toThrow(/^sslmode of the migration URL must be/);
-    const plain = { driver: "postgresql://u:p@localhost/db?sslmode=disable", engine: "postgresql://u:p@localhost/db?schema=identity&sslmode=disable" };
+    const plain = { driver: "postgresql://u:p@localhost/db?sslmode=disable&sslnegotiation=postgres", engine: "postgresql://u:p@localhost/db?schema=identity&sslmode=disable" };
     expect(migrationUrls("postgresql://u:p@localhost/db")).toEqual(plain);
-    expect(migrationUrls("postgresql://u:p@db/db?sslmode=disable").driver).toBe("postgresql://u:p@db/db?sslmode=disable");
+    expect(migrationUrls("postgresql://u:p@db/db?sslmode=disable").driver).toBe("postgresql://u:p@db/db?sslmode=disable&sslnegotiation=postgres");
   });
   it("adds the rights even when the server closes idle connections during the migration", async () => {
     await admin(`ALTER DATABASE ${name} SET idle_session_timeout = '20ms'`);
@@ -125,13 +126,21 @@ describe("NODE_TLS_REJECT_UNAUTHORIZED=0", () => {
 });
 
 describe("the runtime over TLS", () => {
-  it("ignores PGSSLMODE", async () => {
+  it("ignores PGSSLMODE and PGSSLNEGOTIATION for a local database, also in the migration", async () => {
     vi.stubEnv("PGSSLMODE", "require");
+    vi.stubEnv("PGSSLNEGOTIATION", "direct");
     try {
       await run(urlFor(server, "migrator", name));
       const plain = urlFor(server, "runtime", name);
-      for (const params of ["", "?application_name=x"]) expect(await now(plain + params)).toBeInstanceOf(Date);
+      for (const params of ["", "?", "#f", "?#f", "?application_name=x", "?application_name=x#f", "?sslmode=disable"]) expect(await now(plain + params)).toBeInstanceOf(Date);
     } finally { vi.unstubAllEnvs(); }
+  });
+  it("refuses a driver that lost the certificate settings", () => {
+    expect(() => { alwaysCheckCertificate({ connection: { ssl: true } }); }).toThrow("ignores the certificate settings");
+  });
+  // They would not encrypt anything.
+  it.each(["sslrootcert=x", "sslcert=x", "sslkey=x", "sslrootc%65rt=x", "sslmode=disable&sslrootcert=x", "sslmode=verify-full&sslmode=disable&sslrootcert=x"])("refuses %s without TLS", async (params) => {
+    await expect(open("localhost", `?${params}`)).rejects.toThrow(/need sslmode=verify-full$/);
   });
   const open = async (host: string, params: string) => { await createPersistence({ connectionString: `postgresql://u:hunter2@${host}/db${params}` }).close(); };
   it.each([["db.example.test", ""], ["127.0.0.1", "?host=db.example.test"], ["localhost", "?sslmode=require"], ["db.example.test", "?sslmode=no-verify"], ["db.example.test", "?sslmode=prefer"], ["localhost", "?ssl=true"], ["localhost", "?sslnegotiation=direct"],

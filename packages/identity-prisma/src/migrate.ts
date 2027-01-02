@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { alwaysCheckCertificate } from "./tls.js";
+import { alwaysCheckCertificate, writeSslMode } from "./tls.js";
 
 /**
  * SHA-256 of the schema engine of Prisma 7.10.1 (engine d1b3f377ca835d73fd50954a5e22128b9ebdd6b8), as published
@@ -56,7 +56,7 @@ export function migrationUrls(connectionString: string): { readonly driver: stri
   const authority = url.searchParams.get("sslrootcert");
   if (mode !== "disable" && mode !== "verify-full") throw new TypeError("sslmode of the migration URL must be verify-full or disable");
   if (mode === "disable" && authority !== null) throw new TypeError("sslrootcert needs sslmode=verify-full");
-  url.searchParams.set("sslmode", mode);
+  writeSslMode(url, mode);
   const driver = url.href;
   // Puts the migration history next to the tables, apart from the one of the product.
   url.search = "";
