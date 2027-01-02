@@ -149,6 +149,13 @@ describe("failures", () => {
     expect(general()?.recentFailures).toHaveLength(3);
     expect([world.state.sessions, world.state.devices, world.observed]).toEqual([[], [], [{ code: "MFA_UNAVAILABLE" }]]);
   });
+
+  it("an administrator whose account is locked is refused like everybody and not reported", async () => {
+    world.state.administrators.add(world.only().accountId);
+    await guess(5);
+    expect(await login()).toEqual(FAILED);
+    expect(world.observed).toEqual([]);
+  });
 });
 
 describe("familiar devices", () => {

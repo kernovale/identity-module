@@ -56,6 +56,17 @@ describe("a completed login", () => {
     expect(await count(`SELECT 1 FROM identity.security_events WHERE session_id = '${session.sessionId}'`)).toBe(2);
   });
 
+  it("stores the device name, the current security version, and why an attempt failed", async () => {
+    await db.query("UPDATE identity.accounts SET security_version = 7");
+    const named = await api().identity.authentication.login({ email: "owner@example.test", password: PASSWORD, deviceName: "Work laptop" }, CONTEXT);
+    const { deviceToken } = sessionOf(named);
+    expect(await db.query("SELECT s.device_name, s.security_version AS session, d.security_version AS device FROM identity.sessions s JOIN identity.familiar_devices d USING (account_id)"))
+      .toEqual([{ device_name: "Work laptop", session: 7, device: 7 }]);
+    expect((await signIn(deviceToken)).deviceToken).toBe(deviceToken);
+    await api().login(WRONG);
+    expect(await db.query("SELECT metadata->>'reason' AS reason FROM identity.security_events WHERE outcome = 'FAILURE'")).toEqual([{ reason: "WRONG_PASSWORD" }]);
+  });
+
   it("gives every one of 20 simultaneous logins its own session and device", async () => {
     const sessions = (await times(20, (i) => api(i).login())).map(sessionOf);
     for (const key of ["sessionId", "refreshToken", "deviceToken"] as const) expect(new Set(sessions.map((session) => session[key])).size).toBe(20);
@@ -173,6 +184,36 @@ describe("familiar devices", () => {
     const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, other));
     await api().login(WRONG, deviceToken);
     expect(await counters()).toMatchObject([{ device_id: null, failures: 1 }]);
+  });
+
+  it("does not accept a device after the security version was raised, not even for a lock of its own", async () => {
+    const { deviceToken } = await signIn();
+    await db.query("UPDATE identity.accounts SET security_version = security_version + 1");
+    await api().login(WRONG, deviceToken);
+    expect(await counters()).toMatchObject([{ device_id: null, failures: 1 }]);
+    expect((await signIn(deviceToken)).deviceToken).not.toBe(deviceToken);
+  });
+
+  it("replaces the secret after 180 days: the new one is familiar, the old one is not", async () => {
+    const { deviceToken: old } = await signIn();
+    await db.query("UPDATE identity.familiar_devices SET created_at = created_at - interval '181 days'");
+    const { deviceToken: renewed } = await signIn(old);
+    expect(renewed).not.toBe(old);
+    expect(await count("SELECT 1 FROM identity.familiar_devices WHERE created_at > now() - interval '1 minute'")).toBe(1);
+    expect((await signIn(renewed)).deviceToken).toBe(renewed);
+    expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(1);
+    await api().login(WRONG, old);
+    expect(await counters()).toMatchObject([{ device_id: null, failures: 1 }]);
+  });
+
+  it("keeps the devices of other accounts when one account has too many", async () => {
+    const other = "Other@example.test";
+    await api().register(other);
+    await api().confirm();
+    const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, other));
+    await times(21, (i) => api(i).login());
+    expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(21);
+    expect(sessionOf(await api().login(PASSWORD, deviceToken, other)).deviceToken).toBe(deviceToken);
   });
 
   it("removes the one whose last login is the oldest, also when 20 new ones arrive at once (B1)", async () => {
