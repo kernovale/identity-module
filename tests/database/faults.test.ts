@@ -65,12 +65,17 @@ async function open(profile: TransportProfile, hashing = {}) {
     return {
       read: () => send(port, "/product", { method: "GET", headers }), change: () => post(port, "/product", {}, headers),
       current: () => send(port, CURRENT, { method: "GET", headers }), list: () => send(port, SESSIONS, { method: "GET", headers }),
-      refresh: () => post(port, REFRESH, body, proof), logout: () => post(port, LOGOUT, body, proof),
+      refresh: () => post(port, REFRESH, body, proof), logout: () => post(port, LOGOUT, body, proof), logoutWithBoth: () => post(port, LOGOUT, body, headers),
     };
   };
   return { login, client, planted, events };
 }
 const state = async () => [await db.query("SELECT session_id, revoked_reason FROM identity.sessions ORDER BY 1"), await db.query("SELECT refresh_token_id, consumed_at FROM identity.refresh_tokens ORDER BY 1"), await db.query("SELECT device_id FROM identity.familiar_devices ORDER BY 1")];
+/** A request that succeeds before the fault, so that an answer from some memory would show (SEC-006: no stale decision). */
+async function warmUp({ read, current }: { read: () => Promise<Answer>; current: () => Promise<Answer> }) {
+  expect([(await read()).status, (await current()).status]).toEqual([200, 200]);
+  Product.handled = 0;
+}
 /** An error that gives nothing away: no credential, no cookie, not even a cleared one, and no cause. */
 function expectError(answer: Answer, status: number) {
   expect([answer.status, answer.json["code"]]).toEqual([status, status === 503 ? "IDENTITY_UNAVAILABLE" : "INTERNAL_ERROR"]);
@@ -86,6 +91,7 @@ describe.each(PROFILES)("%s", (profile) => {
   it.each([["is away", "ALLOW_CONNECTIONS false", "ALLOW_CONNECTIONS true"], ["only reads, like a replica", "SET default_transaction_read_only = on", "RESET default_transaction_read_only"]])("every route answers 503 while the database %s, and all goes on afterwards", async (_, fault, repair) => {
     const { login, client } = await open(profile);
     const signedIn = client(await login());
+    await warmUp(signedIn);
     const before = await state();
     await admin(`ALTER DATABASE ${db.name} ${fault}`);
     try {
@@ -117,6 +123,7 @@ describe.each(PROFILES)("%s", (profile) => {
   it.each(FAULTS)("a fault in %s lets nobody in and changes nothing", async (name, reason, actions) => {
     const { login, client, planted, events } = await open(profile);
     const signedIn = { login, ...client(await login()) };
+    await warmUp(signedIn);
     const before = await state();
     for (const action of actions) {
       if (action === "refresh" && !canRefresh) continue;
@@ -171,6 +178,17 @@ it("an account whose row stays locked: changes answer 503, and reading goes on",
   expect((await signedIn.logout()).status).toBe(204);
 });
 
+it.each(["BROWSER_COOKIE", "NATIVE_TOKEN"] as const)("%s: a logout with both credentials, of which the access token cannot be checked, answers 503 and has ended the session", async (profile) => {
+  const { login, client, planted } = await open(profile);
+  const { logoutWithBoth, read } = client(await login());
+  planted.set("accessTokens.verify", unavailable("KEY_UNAVAILABLE"));
+  expectError(await logoutWithBoth(), 503);
+  expect(await db.query("SELECT revoked_reason AS r FROM identity.sessions")).toEqual([{ r: "LOGOUT" }]);
+  planted.clear();
+  expect((await read()).status).toBe(401);
+  expect((await logoutWithBoth()).status).toBe(204);
+});
+
 describe("refresh", () => {
   it.each(["BROWSER_COOKIE", "NATIVE_TOKEN"] as const)("%s: says whether the same token may be sent again, and is right", async (profile) => {
     const { login, client, planted } = await open(profile);
@@ -194,7 +212,8 @@ describe("refresh", () => {
   });
   it("WEB_BFF: when the refresh inside a request fails, the handler does not run", async () => {
     const { login, client, planted } = await open("WEB_BFF");
-    const { read, change } = client(await login());
+    const { read, change, current } = client(await login());
+    await warmUp({ read, current });
     // Only the store of the Host reads this clock.
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 280_000 });
     planted.set("accessTokens.issue", unavailable("KEY_UNAVAILABLE"));

@@ -84,7 +84,7 @@ These are direct calls of Core.
 | Minimum of 256 ms, which the work just reaches, 6 others | 263 ms | 100 | 0.47 | 0.47 to 0.52 |
 | **Minimum of 100 ms, 8 logins at once for one account** | 368 ms | 200 | 0.48 | **0.55 to 0.62** |
 
-Single logins show nothing in any situation. **Many logins at once for one account do, when the work exceeds the minimum:** the slowest of 8 answers came 1 to 2 ms later for an existing account. The database work of the others then competes with the last hash, and the fixed time cannot hide that. With the defaults it was not visible on this machine, where a hash takes about 25 ms. A Host whose minimum is too short for its server is exposed. This waits for the [maintainer](#open-points-of-m35).
+For single logins, these samples show no difference. They would miss a small one: chance alone moves the separation by about 0.10 with 60 samples, 0.08 with 100 and 0.06 with 200. **Many logins at once for one account do, when the work exceeds the minimum:** the median of the slowest of 8 answers was 367.2 ms for an unknown account, 366.3 ms for the second sample, and 367.8 to 369.6 ms for existing ones. The likely reason, which we did not isolate, is that the database work of the others competes with the last hash. In this row both servers and the client share one process, which can change the size of the effect. With the defaults it was not visible on this machine, whose work ends well before 500 ms. A Host whose minimum is too short for its server is exposed. This waits for the [maintainer](#open-points-of-m35).
 
 ## Gates
 | Gate | Source | Closed by |
@@ -152,6 +152,7 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Persistence and races, third round | `dbacf39` | Corrections confirmed. No P0, P1 or P2, 1 P3 | Upgrade note added to the README of `identity-prisma` |
 | HTTP | `d36e9a3` | No P0 or P1, 4 P2, 9 P3 | P2 corrected, P3 corrected or [accepted](#open-points-of-the-http-review) |
 | HTTP, second round | `7308be2` | Corrections confirmed. No P0, P1 or P2, 6 P3 | Corrected, not reviewed again. The final review covers them |
+| M3.5: browsers, faults, update, packed Host, timing | `1ba01f5` | No P0 or P1, 3 P2, 7 P3. No defect in the packages | P2 and six P3 corrected, not reviewed again. The final review covers them. The root README follows in M3.6 |
 
 ### Open points of the login review
 The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The second round found ten more of the same kind, above all that counters and the administrator check were never tested with two accounts. Each of those fails a test now too.
@@ -205,14 +206,17 @@ The four P2: `@Authenticated()` did nothing in an application without `APP_GUARD
 
 ### Results of M3.5
 - **Browsers.** The built example runs behind local HTTPS with the host names of a real setup. 28 tests in each browser cover the whole way of a user, every cookie attribute, and foreign, sibling, similar and sandboxed pages, also when the Host answers CORS for every origin.
-- **Faults.** In all three profiles the database is away or only reads, and each port fails with an outage and with an unexpected error. Nobody gets in, nothing changes, and the same credentials work afterwards.
-- **Update from M2.** The test builds the merge commit of M2 and lets its own API and worker fill the database. The API of M2 keeps serving after the migration. The worker of M3 then sends a mail that M2 had encrypted, and the API of M3 accepts proofs and passwords from before.
+- **Faults.** In all three profiles the database is away or only reads, and eight functions of the ports fail with an outage and with an unexpected error: checking and signing tokens, reading the session, transactions, limits, pseudonyms, hashing, new tokens. Protected requests succeed first, so a remembered decision would show. Nobody gets in, nothing changes, and the same credentials work afterwards.
+- **Update from M2.** The test builds the merge commit of M2 and lets its own API and worker fill the database. Its API and worker keep serving after the migration. The worker of M3 then sends a mail that M2 had encrypted, and the API of M3 accepts proofs and passwords from before.
 - **Packed Host.** It compiles the example against the packed types only, and all three profiles answer as their OpenAPI file says.
 
 ### Open points of M3.5
+The three P2: no test would have noticed a remembered session during an outage; the leak search did not know the tokens that a BFF keeps; and the README counted the two pauses of a login once when it explained the minimum answer time. Both planted faults of the reviewer now fail a test.
+
 | Point | State |
 |---|---|
 | Many logins at once for one account show by 1 to 2 ms whether it exists, when the work exceeds the minimum answer time | **Waits for the maintainer.** The README of `identity-nestjs` tells Hosts how to choose the minimum. A limit of parallel logins for each account would also help, but changes A8 |
+| A logout with refresh and access token ends the session by the first and can still answer 503 when the second cannot be checked | Kept: it fails safe, and a repeat answers 204 once the key is back. Has a test |
 | WebKit of Playwright is not Safari, and Firefox was not tested | Known since [SP-009](../technical-spikes/SP-009.md#limitations) |
 
 ## Entry gates for M4

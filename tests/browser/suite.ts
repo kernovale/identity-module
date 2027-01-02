@@ -56,7 +56,8 @@ export const browserTests = (type: BrowserType) => { describe(type.name(), () =>
     await app.goto(world.link());
     expect(await app.evaluate(() => location.pathname)).toBe("/verify");
     const proofToken = await app.evaluate(() => location.hash.slice("#proof=".length));
-    expect(world.seen.some(({ path }) => path.includes(proofToken))).toBe(false);
+    expect(proofToken).toHaveLength(43);
+    expect(world.seen.filter(({ url, referer }) => `${url} ${referer}`.includes(proofToken))).toEqual([]);
     expect((await call(app, API + LOGIN, { body: ACCOUNT })).body["code"]).toBe("AUTHENTICATION_FAILED");
     expect((await call(app, API + CONFIRM, { body: { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", proofToken, password: ACCOUNT.password }, csrf: null })).status).toBe(204);
     await context.close();
@@ -116,9 +117,11 @@ export const browserTests = (type: BrowserType) => { describe(type.name(), () =>
     });
     it("an outage keeps the cookie, an ended session clears it", async () => {
       const token = await login();
+      // A route that needs no database itself, so a remembered session would show.
+      expect((await call(app, `${API}/notes`, { method: "GET", csrf: null, token })).status).toBe(200);
       await world.outage(async () => {
         expect(await call(app, API + REFRESH)).toMatchObject({ status: 503, body: { retrySafe: true } });
-        expect((await call(app, API + CURRENT, { method: "GET", csrf: null, token })).status).toBe(503);
+        expect((await call(app, `${API}/notes`, { method: "GET", csrf: null, token })).status).toBe(503);
         expect((await call(app, API + LOGOUT)).status).toBe(503);
       });
       expect((await jar()).has(REFRESH_COOKIE)).toBe(true);
@@ -287,6 +290,8 @@ export const browserTests = (type: BrowserType) => { describe(type.name(), () =>
     expect(new Set(secrets).size).toBeGreaterThan(7);
     const places = { output: world.output(), addresses: world.seen.map(({ url, referer }) => `${url} ${referer}`).join("\n") };
     expect(places.output).toContain("API_STARTED");
+    // The tokens that the BFF keeps to itself. `leaks.test.ts` searches for their values.
+    expect(places.output).not.toMatch(/eyJ[\w-]+\.[\w-]+\./);
     expect(places.addresses).toContain(REFRESH);
     for (const text of Object.values(places)) for (const secret of secrets) for (const form of [secret, encodeURIComponent(secret)]) expect(text).not.toContain(form);
   });

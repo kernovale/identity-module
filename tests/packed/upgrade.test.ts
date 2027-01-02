@@ -110,23 +110,30 @@ it("a filled database of M2: no row changes, its API goes on, and then M3 takes 
   }
   expect(await migrations(filled)).toEqual(BOTH);
 
-  // Between the migration and the new API, the old one still serves.
+  // Between the migration and the new version, the processes of M2 still serve.
   await register("between");
+  const again = m2.run("worker", settings);
+  await again.event("WORKER_STARTED");
+  expect(await confirm(await proof("between"))).toBe(204);
+  const waitingProof = await proof("waiting");
+  again.child.kill("SIGTERM");
+  expect(await again.ended).toBe(0);
+  // Encrypted by M2, and for the worker of M3.
+  await register("late");
   expect((await call(RESEND, { email: "nobody@example.test" })).status).toBe(202);
   const worker = m3.run("worker", { ...settings, IDENTITY_ACCESS_TOKEN_KEYS: added });
   await worker.event("WORKER_STARTED");
-  expect(await confirm(await proof("between"))).toBe(204);
+  const lateProof = await proof("late");
   oldApi.child.kill("SIGTERM");
   expect(await oldApi.ended).toBe(0);
 
   const api = m3.run("api", { ...settings, IDENTITY_ACCESS_TOKEN_KEYS: added });
   port = Number((await api.event("API_STARTED"))["port"]);
   const login = (name: string, password = PASSWORD) => call(LOGIN, { email: `${name}@example.test`, password }, PAGE);
-  for (const name of ["pending", "waiting"]) expect((await login(name)).status).toBe(400);
-  // Proofs that M2 issued: one it had sent itself, one that waited.
-  expect(await confirm(pendingProof)).toBe(204);
-  expect(await confirm(await proof("waiting"))).toBe(204);
-  for (const name of ["active", "restarted", "pending", "waiting", "between"]) {
+  for (const name of ["pending", "waiting", "late"]) expect((await login(name)).status).toBe(400);
+  // Proofs that M2 issued: sent before the migration, after it, and by the worker of M3.
+  for (const proofToken of [pendingProof, waitingProof, lateProof]) expect(await confirm(proofToken)).toBe(204);
+  for (const name of ["active", "restarted", "pending", "waiting", "between", "late"]) {
     const answer = await login(name);
     expect([name, answer.status]).toEqual([name, 200]);
     expect((await send(port, REFRESH, { headers: { ...PAGE, cookie: cookiesOf(answer).join("; ") } })).status).toBe(200);

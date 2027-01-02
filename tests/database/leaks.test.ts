@@ -1,9 +1,10 @@
 // SEC-005: where secrets and personal data end up, searched in every column, event and answer.
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { MemoryBffSessions } from "../../examples/nestjs-api/src/bff-sessions.js";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity } from "../../packages/identity-node/src/index.js";
 import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
-import { closeAll, CONFIRM, CURRENT, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import { closeAll, CONFIRM, CURRENT, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, start, transportOf, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import { clear, clearLimits, createDatabase, server, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { due, FAST, fail, TestSender } from "./support.js";
 
@@ -153,4 +154,32 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
     expect(text.replace("Session invalid", "")).not.toMatch(/token|session|accountId/i);
   }
   for (const spy of output) expect(search(JSON.stringify(spy.mock.calls), known)).toEqual([]);
+});
+
+it("WEB_BFF: the tokens that only the Host gets are in no answer, event, output or column", async () => {
+  const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
+  const persistence = db.replica();
+  const events: unknown[] = [];
+  const identity = await createIdentity({ verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } }, (configuration) => {
+    const security = createNodeSecurity(configuration, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")] } });
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: (event) => { events.push(event); }, checks: [...security.checks, persistence.check] };
+  });
+  const sessions = new MemoryBffSessions(identity);
+  const known: Record<string, string> = { email: EMAIL, password: PASSWORD };
+  const store = sessions.store.bind(sessions);
+  sessions.store = (response, credentials) => { known["access token"] = credentials.accessToken; known["refresh token"] = credentials.refreshToken; return store(response, credentials); };
+  const { port, events: http } = await start(identity, { transport: transportOf("WEB_BFF", sessions) });
+  expect((await identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: IP })).ok).toBe(true);
+  await db.query("UPDATE identity.accounts SET status = 'ACTIVE', activated_at = now()");
+  await db.query("UPDATE identity.account_email_claims SET verified_at = now(), expires_at = NULL");
+
+  const login = await post(port, LOGIN, { email: EMAIL, password: PASSWORD }, FROM_PAGE);
+  expect(Object.keys(known)).toHaveLength(4);
+  const headers = { ...FROM_PAGE, cookie: (login.headers["set-cookie"] ?? []).map((cookie) => cookie.split(";")[0]).join("; ") };
+  const answers = [login, await send(port, CURRENT, { method: "GET", headers }), await post(port, LOGOUT, {}, headers), await send(port, CURRENT, { method: "GET", headers })];
+  expect(answers.map(({ status }) => status)).toEqual([200, 200, 204, 401]);
+  for (const answer of answers) expect(search(JSON.stringify(answer.headers) + answer.text, known)).toEqual([]);
+  expect(search(JSON.stringify([events, http]), known)).toEqual([]);
+  for (const spy of output) expect(search(JSON.stringify(spy.mock.calls), known)).toEqual([]);
+  for (const names of Object.values(await searchDatabase(known))) expect(names).toEqual(["email"]);
 });
