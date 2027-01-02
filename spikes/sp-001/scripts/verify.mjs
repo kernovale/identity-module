@@ -70,7 +70,11 @@ async function pack(base, label) {
       assert.equal(code, 0);
       const entries = output.trim().split("\n");
       assert.ok(entries.includes("package/dist/index.js") && entries.includes("package/dist/index.d.ts"));
-      const extra = entries.filter((e) => !/^package\/(package\.json|README[^/]*|LICENSE[^/]*|dist\/.+)$/.test(e));
+      // identity-prisma also ships its migrations and rights (M2.3).
+      const sql = /^package\/(prisma\.config\.mjs|prisma\/schema\.prisma|prisma\/migrations\/.+|sql\/[a-z]+\.sql)$/;
+      const extra = entries.filter((e) => !/^package\/(package\.json|README[^/]*|LICENSE[^/]*|dist\/.+)$/.test(e) && !(file.includes("identity-prisma") && sql.test(e))
+        // identity-node ships the password blocklist with its license (M2.4).
+        && !(label === "root" && file.includes("identity-node") && e === "package/data/blocklist.txt"));
       assert.deepEqual(extra, [], "unexpected files in tarball");
     });
     await check(`${label}: no workspace: protocol in ${file}`, out, `tar -xzOf ${file} package/package.json`,
@@ -89,7 +93,11 @@ async function rootChain() {
   await check("root: frozen install", root, "pnpm install --frozen-lockfile");
   await check("root: typecheck from clean checkout", root, "pnpm typecheck");
   await check("root: build", root, "pnpm build");
-  await check("root: run example", root, "node examples/nestjs-api/dist/index.js");
+  // Loads all four packages and NestJS, then refuses to start without settings (M2.5).
+  await check("root: run example", root, "node examples/nestjs-api/dist/api.js", ({ code, output }) => {
+    assert.equal(code, 1);
+    assert.match(output, /invalid identity configuration: IDENTITY_TRUSTED_PROXIES MISSING/);
+  });
   return pack(root, "root");
 }
 

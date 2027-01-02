@@ -1,5 +1,5 @@
 # Testing and Verification Strategy
-All tests are planned, no runtime/test data or execution evidence included.
+The [M2 report](milestones/M2-REPORT.md) has the tests and results for registration and activation. Everything else is planned. Coverage is not measured yet.
 
 ```mermaid
 flowchart TB

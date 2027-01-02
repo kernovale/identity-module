@@ -3,6 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=24.7.0 <25.0.0"
+  },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -11,14 +14,38 @@
       "import": "./dist/index.js"
     }
   },
+  "bin": {
+    "identity-migrate": "./dist/migrate-command.js"
+  },
   "files": [
-    "dist"
+    "dist",
+    "prisma",
+    "prisma.config.mjs",
+    "sql"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "generate": "prisma generate --config prisma.config.mjs",
+    "build": "pnpm run generate && tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@kernovale/identity-core": "workspace:*"
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@kernovale/identity-core": "workspace:*",
+    "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "prisma": "7.10.1"
+  },
+  "peerDependencies": {
+    "@kernovale/identity-core": "workspace:*",
+    "prisma": "7.10.1"
+  },
+  "peerDependenciesMeta": {
+    "prisma": {
+      "optional": true
+    }
   }
 }

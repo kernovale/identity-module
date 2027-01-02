@@ -123,6 +123,36 @@ describe("Core lint rules", () => {
       .toEqual(expect.arrayContaining(["@typescript-eslint/no-explicit-any", "no-restricted-globals"]));
   });
 
+  it.each([
+    ["$queryRawUnsafe", "export const a = (tx: any) => tx.$queryRawUnsafe('x');"],
+    ["$executeRawUnsafe in brackets", "export const a = (tx: any) => tx['$executeRawUnsafe']('x');"],
+    ["Prisma.raw", "export const a = (Prisma: any) => Prisma.raw('x');"],
+    ["$queryRaw as a plain call", "export const a = (tx: any) => tx.$queryRaw(['x']);"],
+    ["Prisma.sql as a plain call", "export const a = (Prisma: any) => Prisma.sql(['x']);"],
+    ["$queryRaw in a variable", "export const a = (tx: any) => { const q = tx.$queryRaw; return q(['x']); };"],
+    ["new Prisma.Sql", "export const a = (Prisma: any) => new Prisma.Sql(['x'], []);"],
+    ["a destructured raw query", "export const a = ({ $queryRawUnsafe }: any) => $queryRawUnsafe('x');"],
+    ["an imported raw", 'import { raw } from "@prisma/client/runtime/client"; export const a = raw("x");'],
+    ["a dynamic import", 'export const a = () => import("pg");'],
+    ["findUnique in brackets", "export const a = (tx: any) => tx.sessions['findUnique']({});"],
+    ["update through a variable", "export const a = (tx: any) => { const t = tx.sessions; return t.update({}); };"],
+    ["findUnique", "export const a = (tx: any) => tx.sessions.findUnique({});"],
+    ["upsert", "export const a = (tx: any) => tx.sessions.upsert({});"],
+    ["update by selector", "export const a = (tx: any) => tx.sessions.update({});"],
+    ["connect", "export const a = (tx: any) => tx.sessions.create({ data: { accounts: { connect: {} } } });"],
+    ["$transaction", "export const a = (db: any) => db.$transaction([]);"],
+  ])("rejects %s in the persistence adapter", async (_name, source) => {
+    expect(await rules("packages/identity-prisma/src/probe.ts", source)).toContain("no-restricted-syntax");
+  });
+
+  it("allows $transaction in one file and pg in one other", async () => {
+    const transaction = "export const a = (db: object) => (db as { $transaction(): void }).$transaction();";
+    expect(await rules("packages/identity-prisma/src/transaction.ts", transaction)).toEqual([]);
+    expect(await rules("packages/identity-prisma/src/transaction.ts", "export const a = (tx: any) => tx.sessions.findUnique({});")).toContain("no-restricted-syntax");
+    expect(await rules("packages/identity-prisma/src/stores.ts", 'import "pg";')).toContain("no-restricted-imports");
+    expect(await rules("packages/identity-prisma/src/migrate.ts", 'import "pg";')).toEqual([]);
+  });
+
   it("does not restrict the runtime adapter", async () => {
     expect(await rules("packages/identity-node/src/probe.ts", "export const a = process.version;")).toEqual([]);
   });

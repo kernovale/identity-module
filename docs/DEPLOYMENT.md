@@ -14,9 +14,11 @@ flowchart TB
   M[Host migration pipeline / DDL role] --> D
 ```
 
-Local development combined runtime permitted with Compose test PostgreSQL and mail capture; production independent API and worker processes, explicit start/stop, graceful shutdown. No auto-migrate on import/start. Separate runtime/migration privileges; no DDL runtime; secure provider secrets outside image/log. Trust proxy headers only from approved ingress. Readiness should assess required DB/keys/config; liveness not disclose health detail publicly. Worker metrics include backlog, oldest pending, failed delivery, lease expiry; no secret payload. Mandatory state check fail closed (503), optional providers only when disabled by config. Email delivery not required to commit security changes, registration/resets asynchronous.
+Local development combined runtime permitted with Compose test PostgreSQL and mail capture; production independent API and worker processes, explicit start/stop, graceful shutdown. No auto-migrate on import/start. Separate runtime/migration privileges; no DDL runtime; secure provider secrets outside image/log. Trust proxy headers only from approved ingress: list it in `trustedProxies` ([identity-nestjs](../packages/identity-nestjs/README.md)). Readiness should assess required DB/keys/config; liveness not disclose health detail publicly. Worker metrics include backlog, oldest pending, failed delivery, lease expiry; no secret payload. Mandatory state check fail closed (503), optional providers only when disabled by config. Email delivery not required to commit security changes, registration/resets asynchronous.
 
 ## Worker tasks
+Allow a worker at least 60 seconds to stop, with the default limits. Killing it earlier can send mails twice.
+
 Outbox claim short transaction (row-lock/skip locked where validated), claim token and lease, external send outside; verify not expired/cancelled before send, finalize with ownership fence; backoff, terminal failure, cleanup. Duplicate email possible (at-least-once); stale proof never valid. Email-change finalizer scans candidates then locks account first and rechecks change/claim/version/deadline; no generic jobs table.
 
 ```mermaid

@@ -12,7 +12,13 @@ flowchart LR
 ```
 
 ## Vulnerability remediation
-Time to fix a known vulnerability in the packages or their dependencies: Critical 7 days, High 30 days, Medium 90 days. When the period starts is not decided yet. The release workflow, not built yet, must produce an SBOM.
+Time to fix a known vulnerability in the packages or their dependencies: Critical 7 days, High 30 days, Medium 90 days. The release workflow, not built yet, must produce an SBOM. It must release all four packages together, also for a patch: the adapters name the exact version of `identity-core` as a peer dependency.
+
+- **Start:** the earliest of a report reaching a maintainer, a scan showing it, or a notice to us. Record that date, also for private reports. CI scans every day.
+- **End:** the fix is on `main`, and after the first release a version with it is published.
+- **No upstream fix:** the same deadline applies to a mitigation or an accepted exception with an end date. An exception does not replace gate R3.
+- **Severity:** the higher of the advisory and our own assessment.
+- **Prisma engine binary:** `pnpm audit` does not see it. Check its release notes separately. `identity-migrate` runs only engines whose hash is pinned in `identity-prisma`; update the hashes with every Prisma upgrade.
 
 ## Release gates — all pending
 | Gate | Required evidence |

@@ -1,5 +1,5 @@
 # PostgreSQL Data Model
-**Status:** approved logical design; proposed physical column naming and exact constraint SQL to validate in SP-002/003. Not a migration. PostgreSQL 18 reference, schema `identity`, each product has own deployment/DB. No database triggers. The 22 logical tables are below.
+**Status:** approved logical design; the [M2 migration](../packages/identity-prisma/prisma/migrations/20270101000000_registration/migration.sql) is authoritative for the tables it creates. The others are logical. PostgreSQL 18 reference, schema `identity`, each product has own deployment/DB. No database triggers. The 23 logical tables are below. M2 creates 12 of them (1, 2, 4, 11, 15 to 18, 20 to 23) plus the gate ([decision A5](milestones/M2-CHECKPOINT-A.md#a5-schema)).
 
 ## Common conventions
 Application-generated UUID v4 for identity rows (composite keys and normalized email registry where appropriate), snake_case, UTC TIMESTAMPTZ, binary digests/ciphertext BYTEA, text/VARCHAR + CHECK for finite types, NOT NULL where applicable, explicit FK/delete rules. Database-native constraints and partial indexes preserved through version-controlled SQL migrations, not only ORM declarations. Use deterministic normalization and collation for email equality. Store no raw password, refresh token, recovery code or action token. Cipher columns carry key id, nonce, authenticated ciphertext/tag; never reuse GCM nonce per key. Expiry is tested at execution, not index predicates with NOW(). Times below are logical, not final DDL.
@@ -35,7 +35,7 @@ erDiagram
 
 | # | Table | Logical fields / invariants |
 |---:|---|---|
-| 1 | accounts | account_id PK; status PENDING_VERIFICATION / ACTIVE / SUSPENDED / DELETED; display_name, avatar_url nullable; security_version monotonic; created_at, updated_at, deleted_at. No duplicate email column. Tombstone survives normal deletion. |
+| 1 | accounts | account_id PK; status PENDING_VERIFICATION / ACTIVE / SUSPENDED / DELETED; display_name, avatar_url nullable; security_version monotonic; created_at, updated_at, activated_at, deleted_at. activated_at is empty while pending and required when active or suspended; it separates a registration that was never completed from a deleted account. No duplicate email column. Tombstone survives normal deletion. |
 | 2 | account_email_claims | normalized_email PK globally within deployment; original_email; account_id FK; claim_type CURRENT or RESERVED; verified_at, expires_at (24h pending; 72h from verified reservation as applicable), created_at; optional email_change_request_id. Partial unique each account CURRENT and RESERVED. One global claim registry makes collision checking atomic across current/reserved/new accounts. |
 | 3 | email_change_requests | request_id PK; account_id FK; target_normalized_email (and original representation as needed); status pending/verified/completed/cancelled/expired; requested_at, verified_at, eligible_at, expires_at, finished_at; security_version. At most one active request per account. |
 | 4 | password_credentials | account_id PK/FK; Argon2 PHC-format hash, updated_at, optional credential revision or equivalent compare-and-set marker; never password plaintext. Unique one credential/account. |
@@ -129,14 +129,15 @@ Security events and outbox links in diagram are logical, not required cascading 
 
 | # | Table | Logical fields / invariants |
 |---:|---|---|
-| 15 | roles | role_id PK, code UNIQUE immutable, type SYSTEM/CUSTOM, protected flag, status ACTIVE/RETIRED, name/description, timestamps. Never reuse retired code. Protected policy code-owned. |
+| 15 | roles | role_id PK, code UNIQUE immutable, type SYSTEM/CUSTOM, protected flag, default-role mark (written only by deployment), status ACTIVE/RETIRED, name/description, timestamps. Never reuse retired code. Protected policy code-owned. |
 | 16 | permissions | permission_id PK, code UNIQUE immutable, status ACTIVE/RETIRED, description; catalog deployed from code; no arbitrary UI creation. |
 | 17 | account_roles | account_id + role_id composite PK/FKs, assigned_at, assigning actor metadata as appropriate; hard remove relation with audit. |
 | 18 | role_permissions | role_id + permission_id composite PK/FKs, timestamps; hard remove relation with audit. |
 | 19 | authentication_lockouts | account_id FK + category PASSWORD/MFA as composite key (or equivalent); recent failure times (sliding window), level, locked_until, last_failure_at, updated_at. Atomic admission, blocked attempts do not extend. Familiar devices need separate password counts; M3 decides where they are stored. |
-| 20 | rate_limit_buckets | scope + keyed pseudonymous identifier + window/bucket key; count, window_start/end, expiry; atomic UPSERT/conditional count, distributed across replicas; never raw low-entropy identifiers where avoidable. Budgets for guessing codes need recent attempt times instead of one count (sliding window). |
+| 20 | rate_limit_buckets | scope + keyed pseudonymous identifier + window/bucket key; count, window_start/end, expiry; atomic UPSERT/conditional count, distributed across replicas; never raw low-entropy identifiers where avoidable. Fixed windows only; sliding budgets use table 23. |
 | 21 | security_events | event_id PK, event_type, occurred_at, outcome, actor/subject/session references where appropriate, trace_id, sanitized structured metadata. No secret or raw body. Avoid cascading FKs; allow controlled privacy retention. |
-| 22 | outbox_messages | message_id PK, type, correlation/event id optional, encrypted payload/key_id/nonce/tag, creation/expiry, status, attempt count, next_attempt_at, lease_until, claim token, completed_at, sanitized last_error. At-least-once; fencing on completion, no SMTP in transaction. |
+| 22 | outbox_messages | message_id PK, type, correlation/event id optional, encrypted payload/key_id/nonce/tag, creation/expiry, status PENDING/LEASED/DELIVERED/FAILED/EXPIRED/CANCELLED, attempt count, next_attempt_at, lease_until, claim token, completed_at, sanitized last_error. At-least-once; fencing on completion, no SMTP in transaction. A final state has no payload. CANCELLED when its proof is replaced or used. Type DISCARDED holds an encrypted filler, is never sent and ends as DELIVERED. |
+| 23 | rate_limit_attempts | scope + keyed pseudonymous identifier; recent attempt times, expiry. Sliding budgets: email codes per recipient, emails per address and hour, 60 s between emails. Checked and extended in one statement. |
 
 ## Transaction and concurrency matrix
 | Operation | Required atomic set |
@@ -151,7 +152,7 @@ Security events and outbox links in diagram are logical, not required cascading 
 
 Lock ordering and exact isolation verified with real concurrent connections, including same account operations and cross-actor admin changes. Lock candidate account(s) before dependent rows; do not let workers acquire locks in reverse order. Constraints map conflicts to safe results (no raw SQL error). No global admin transactions that hold locks across external calls.
 
-**Authorization gate:** `authorization_gate` is an addition to the 22 tables above. It holds one fixed row, created by the migration, which role and permission changes lock first, always in a read committed transaction. The one exception is the default role at activation, which locks only the account (AUTHZ-002). Runtime can lock but not add, change or delete it; the product role has no access. A missing row refuses the change. Tested in SP-003.
+**Authorization gate:** `authorization_gate` is an addition to the 23 tables above. It holds one fixed row, created by the migration, which role and permission changes lock first, always in a read committed transaction. The one exception is the default role at activation, which locks only the account (AUTHZ-002). Runtime can lock but not add, change or delete it; the product role has no access. A missing row refuses the change. Tested in SP-003.
 
 ## Indexes and retention
 - Lookup indices: accounts status/creation, claim PK and owner/type, OIDC state and expiry, challenge/grant digest + expiry, session account/status/deadlines, refresh token digest and family chain, role assignments both directions, events time/type/subject, outbox status/next attempt/lease, expired security rows. Partial unique predicates only on stable persisted flags.

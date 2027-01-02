@@ -9,6 +9,7 @@ Accepted review topics summarized into a repository baseline; not a verbatim arc
 - 007B complete native Google adapter deferred V1.1 candidate.
 - 008 user supplement and 009: Node 24 through V1.1, review Node 26 after V1.1; patch maintenance continues.
 - M1 decisions of 2027-01-01 ([list](technical-spikes/M1-REPORT.md#maintainer-decisions)): ES256 replaces RS256, one grant for TOTP setup, and a sliding password failure window, among others.
+- M2 decisions of 2027-01-01 ([list](milestones/M2-CHECKPOINT-A.md)): email codes are sent with the address instead of a token, the 60-second email interval counts from the accepted request, and default roles carry a mark, among others.
 - 009 introduces engineering gates; package release not license/public approval.
 
 ## Design Review 001

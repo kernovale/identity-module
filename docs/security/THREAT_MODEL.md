@@ -28,8 +28,8 @@ flowchart LR
 
 | Threat / STRIDE | Impact | Mitigation / requirements | Evidence |
 |---|---|---|---|
-| Account pre-hijack / spoofing | Unauthorized activation | verified-owner reclaim + credential proof, unique claim (AUTH-001) | Registration tests pending |
-| Enumeration / disclosure | Account privacy | generic public outcomes/timing/dummy work, rate limits (AUTH-001, SEC-001) | response/timing tests pending |
+| Account pre-hijack / spoofing | Unauthorized activation | verified-owner reclaim + credential proof, unique claim (AUTH-001) | [M2 tests](../milestones/M2-REPORT.md#1-requirements) |
+| Enumeration / disclosure | Account privacy | generic public outcomes/timing/dummy work, rate limits (AUTH-001, SEC-001) | Same answers and a minimum answer time. **Open:** on a slow server one client can exceed it by filling the hash queue. In `OTP` mode a missing code key shows accounts by 503 instead of 400. See the [remaining risks](../milestones/M2-REPORT.md#9-remaining-risks) |
 | Password abuse / DoS | takeover / resource exhaustion | Argon2id, blocklist, lockout budgets and bounded KDF (PWD-001/002) | SP-004, load pending |
 | Malicious lockout | attacker keeps a known account locked | Separate failure count for familiar devices, lock capped at 15 minutes (PWD-002) | Design and tests in M3 |
 | OAuth spoof/tamper | wrong account or link | state/nonce/PKCE, bound transaction, subject+issuer, local proof/MFA (OIDC-001–004) | SP-006 pending |
@@ -39,8 +39,8 @@ flowchart LR
 | CSRF / redirect manipulation | unauthorized actions/token leak | CSRF, no caller transport switch, allowlist redirects, no token URL (SEC-004, OIDC-004) | HTTP negative pending |
 | Admin escalation / elevation | compromise other accounts | protected roles, delegation diff, no self assignment, local MFA, grant (ADMIN-001–002, REAUTH-001–002) | admin concurrency pending |
 | Resource ownership bypass | cross-account records | verified principal and product ownership (AUTHZ-004) | second consumer pending |
-| Credential race / tamper | conflicting claims or state | native constraints and explicit lock order, UoW (INF-003, EMAIL-003) | SP-003 pending |
-| Audit or outbox disclosure / repudiation | lost evidence/secrets | redaction, encrypted outbox, append-only normal audit, leases (SEC-005) | inspect fixtures / SP-008 pending |
+| Credential race / tamper | conflicting claims or state | native constraints and explicit lock order, UoW (INF-003, EMAIL-003) | SP-003 and [M2 tests](../milestones/M2-REPORT.md#1-requirements). EMAIL-003: M5 |
+| Audit or outbox disclosure / repudiation | lost evidence/secrets | redaction, encrypted outbox, append-only normal audit, leases (SEC-005) | SP-008 and [M2 tests](../milestones/M2-REPORT.md#1-requirements) |
 | External failure / DoS | unsafe fail-open | 503 on indispensable state, bounded resources and retry (SEC-006) | fault injection pending |
 | Dependency/secrets compromise | systemic | least privilege CI, verified pins, secret scanning, key rotation | release review pending |
 

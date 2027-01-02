@@ -4,7 +4,7 @@
 
 A TypeScript library under [Kernovale](https://github.com/kernovale), with framework-independent identity rules, PostgreSQL persistence, Node.js security adapters and optional NestJS integration.
 
-> **Status: Planning complete / implementation not started.**
+> **Status: registration and activation are implemented (M2), login is not.**
 > This documentation baseline consolidates Design Reviews 001–009 (including 007A and 007B). It defines the V1.0 target, not a claim of working software, ASVS compliance, or production readiness.
 
 ## Design goals

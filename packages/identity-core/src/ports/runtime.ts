@@ -1,0 +1,36 @@
+import type { ConfigurationProblem, IdentityConfiguration } from "../configuration/configuration.js";
+import type { RateLimits, UnitOfWork } from "./persistence.js";
+import type { AddressStandards, MessageSealer, PasswordBlocklist, PasswordHasher, Pseudonyms, VerificationProofs } from "./security.js";
+
+export interface RuntimeTools {
+  /** UUID version 4 from a cryptographic source. */
+  uuid(): string;
+  /** SHA-256 in hexadecimal. */
+  sha256(text: string): string;
+  /** Resolves after this time, never earlier, and never rejects. */
+  delay(milliseconds: number): Promise<void>;
+}
+
+/** What an adapter found wrong with its own settings, keys or data. Never contains secret values. */
+export interface StartupCheck { check(): Promise<readonly ConfigurationProblem[]> }
+
+/** For metrics and alerts. Must not throw and must not wait. */
+export type OperationalEvent = { readonly code: "DEFAULT_ROLE_UNSAFE" };
+
+export interface IdentityPorts {
+  readonly runtime: RuntimeTools;
+  readonly addresses: AddressStandards;
+  readonly hasher: PasswordHasher;
+  readonly blocklist: PasswordBlocklist;
+  readonly proofs: VerificationProofs;
+  readonly pseudonyms: Pseudonyms;
+  readonly sealer: MessageSealer;
+  readonly unitOfWork: UnitOfWork;
+  readonly rateLimits: RateLimits;
+  /** One per adapter that can be misconfigured: key rings, blocklist, database. */
+  readonly checks: readonly StartupCheck[];
+  /** Names every key for the fingerprint: purpose, ID and a check value. Never key material. */
+  readonly keyIds: readonly string[];
+  observe(event: OperationalEvent): void;
+}
+export type PortFactory = (configuration: IdentityConfiguration) => IdentityPorts;

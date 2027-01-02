@@ -1,0 +1,49 @@
+# identity-node
+Node.js adapters for the Identity Module: password hashing, blocklist, keys, message encryption, mail worker, SMTP. Needs Node.js 24.7.0 or later. TypeScript projects also need `@types/node`. `identity-core` is a peer dependency: install the same version of all identity packages.
+
+## API process
+`createNodeSecurity` gives Core everything except persistence. Call it inside the port factory:
+
+```ts
+let workerFingerprint; // for health checks
+const identity = await createIdentity(settings, (configuration) => {
+  const security = createNodeSecurity(configuration, { keys: { outbox, rateLimit } }); // and emailCode in OTP mode
+  workerFingerprint = security.workerFingerprint;
+  return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, checks: [...security.checks, persistence.check], observe };
+});
+```
+
+Create it once per process, because its limit for parallel hashing holds for one object only.
+
+## Worker process
+```ts
+const worker = await createMailWorker(checkConfiguration(settings), { queue: persistence.outbox, checks: [persistence.check], keys: outbox, mail: createSmtpSender(smtp), observe });
+worker.start(); // later: await worker.stop()
+```
+
+`stop` waits for running deliveries. Allow at least 60 seconds before the process is killed, with the default limits, or mails can be sent twice.
+
+Use the same settings and `outbox` keys as the API. Only the worker checks the mail settings, so an API process starts without them. In health checks, `worker.fingerprint` must equal `workerFingerprint` of `createNodeSecurity`.
+
+- **Mail is delivered at least once.** A crash between sending and recording sends again, with the same `Message-ID`.
+- `observe` gets fixed codes without addresses. Alert on `KEY_UNAVAILABLE`, `PAYLOAD_UNREADABLE`, `OUTBOX_UNAVAILABLE`, `INTERNAL_ERROR`, `UNRECORDED`, and many `RETRY`, `FAILED` or `EXPIRED`.
+- `DELIVERED` means that the provider took the mail, not that it arrived.
+- Update workers before the API when a release changes the message format.
+
+## Keys
+Each purpose has its own list: `outbox`, `rateLimit`, and `emailCode` in `OTP` mode. A key has an `id`, a `state`, 32 random bytes and a `check` value, which finds wrong bytes at startup. Create both once:
+
+```ts
+const key = randomBytes(32); // into the secret store
+keyCheckValue(key); // next to the ID in the configuration, not secret
+```
+
+To rotate, first add the new key as `VERIFICATION_ONLY` everywhere, then make it `ACTIVE` and the old one `VERIFICATION_ONLY`. Remove the old one when nothing uses it any more: `outbox` after 24 hours, `emailCode` after one hour, `rateLimit` at once, where every limit then starts from zero. Keys have no end date, so a wrong clock cannot switch one off. Use `REVOKED` for a key that leaked: its waiting mails and codes stop working.
+
+**In `OTP` mode, a missing code key reveals accounts.** When an instance has no usable key for a code, because the key was removed, revoked, or never reached that instance, confirmation answers 503 for that address and 400 for others. That shows pending addresses. While instances have different keys, it can also show active ones: a stranger registers the address first, and a 400 then means that it was taken. It lasts until the affected codes expire, or as long as the instances differ. So follow the order above, compare the `fingerprint` of all instances, and alert on `KEY_UNAVAILABLE`. The fingerprint shows missing and different keys, but not a different `state`, such as a key that only one instance has revoked. After a leak, block the confirmation route before the first instance revokes the key, and until 10 minutes after the last instance stopped using it for new codes.
+
+## Mail
+`createSmtpSender` needs TLS with a valid certificate (`IMPLICIT` or `STARTTLS`) and credentials. `NONE` works only for localhost. Only an answer that names the recipient as the reason ends the message: 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10, and 5.2.1 or 5.2.2 as the answer to the address. Everything else is tried again, also a refusal without such a code, because the sender or the account can be the cause. `template` replaces the English default texts, and any object with `send` and `check` replaces SMTP.
+
+## Blocklist
+[`data/blocklist.txt`](data/blocklist.txt) holds common passwords of 15 or more characters. Its header names source, version, hash and license. To update it, change the source in [`scripts/build-blocklist.mjs`](scripts/build-blocklist.mjs), run it, and put the printed hash into `src/blocklist.ts`. A Host replaces the list with the `blocklist` option.

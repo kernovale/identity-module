@@ -2,9 +2,10 @@ openapi: 3.1.2
 info:
   title: Kernovale Identity Module V1 API
   version: 1.0.0-design.1
-  description: Design baseline route catalog and candidate wire DTO/headers. Not implemented
-    or frozen. Server policies select transport; see specs/contracts/http-api-contract.md.
-    Shape/variant review required M0/M1.
+  description: Implemented are register, email-verification/resend and email-verification/confirm.
+    Any other path or method under the server URL answers 404 RESOURCE_NOT_FOUND. Everything
+    else here is a design baseline, not implemented or frozen. Server policies select
+    transport; see specs/contracts/http-api-contract.md.
 servers:
 - url: /api/v1/identity
   description: Reference mount path; Host configurable
@@ -26,12 +27,19 @@ paths:
       responses:
         '202':
           description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -90,8 +98,15 @@ paths:
       responses:
         '204':
           description: No content
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -115,12 +130,19 @@ paths:
       responses:
         '202':
           description: Generic accepted response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -2203,6 +2225,12 @@ paths:
         '409':
           $ref: '#/components/responses/Problem409'
 components:
+  headers:
+    NoStore:
+      description: Sensitive or identity user data must not be cached
+      schema:
+        type: string
+        const: no-store
   schemas:
     Problem:
       type: object
@@ -2218,6 +2246,22 @@ components:
           type: string
         traceId:
           type: string
+        errors:
+          type: array
+          description: Only with VALIDATION_FAILED. Never repeats a value or a name that the client made up.
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                enum: [body, email, password, newPassword, proofToken, code, verificationAction]
+              reason:
+                type: string
+                enum: [REQUIRED, UNKNOWN_FIELD, MALFORMED, WRONG_MODE, TOO_SHORT, TOO_LONG, TOO_PREDICTABLE, BLOCKLISTED]
+            additionalProperties: false
+            required:
+            - field
+            - reason
       additionalProperties: true
       required:
       - type
@@ -2240,10 +2284,12 @@ components:
         email: *id012
         password: &id014
           type: string
-          minLength: 15
-          maxLength: 128
+          minLength: 1
+          maxLength: 2048
           format: password
           writeOnly: true
+          description: Raw limit only. The policy is 15 to 128 characters after Unicode
+            NFC normalization, checked by the server.
       additionalProperties: false
       required:
       - email
@@ -2279,45 +2325,77 @@ components:
       - proofToken
     EmailProof:
       oneOf:
-      - type: object
-        properties:
-          proofToken: *id013
-          password:
-            type: string
-            format: password
-            writeOnly: true
-          newPassword: *id014
-          verificationAction:
-            type: string
-            enum:
-            - CONFIRM_EXISTING_CREDENTIAL
-            - RESTART_REGISTRATION
-        additionalProperties: false
-        required:
-        - proofToken
-      - type: object
-        properties:
-          challengeToken: *id013
-          code:
-            type: string
-            pattern: ^[0-9]{6}$
-          password:
-            type: string
-            format: password
-            writeOnly: true
-          newPassword: *id014
-          verificationAction:
-            type: string
-            enum:
-            - CONFIRM_EXISTING_CREDENTIAL
-            - RESTART_REGISTRATION
-        additionalProperties: false
-        required:
-        - challengeToken
-        - code
-      description: Wire fields are candidates. Require original credential proof or
-        safe verified-owner restart before activation; no email-only activation of
-        unknown credentials.
+      - $ref: '#/components/schemas/ConfirmCredentialByLink'
+      - $ref: '#/components/schemas/RestartRegistrationByLink'
+      - $ref: '#/components/schemas/ConfirmCredentialByCode'
+      - $ref: '#/components/schemas/RestartRegistrationByCode'
+      description: The deployment uses either links or codes and refuses the other.
+        A valid proof alone never activates an account. It needs the original password
+        or a new one.
+    ConfirmCredentialByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        proofToken: *id013
+        password: &id016
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+      additionalProperties: false
+      required:
+      - verificationAction
+      - proofToken
+      - password
+    RestartRegistrationByLink:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        proofToken: *id013
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - verificationAction
+      - proofToken
+      - newPassword
+    ConfirmCredentialByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: CONFIRM_EXISTING_CREDENTIAL
+        email: *id012
+        code: &id015
+          type: string
+          pattern: ^[0-9]{6}$
+          writeOnly: true
+        password: *id016
+      additionalProperties: false
+      required:
+      - verificationAction
+      - email
+      - code
+      - password
+    RestartRegistrationByCode:
+      type: object
+      properties:
+        verificationAction:
+          type: string
+          const: RESTART_REGISTRATION
+        email: *id012
+        code: *id015
+        newPassword: *id014
+      additionalProperties: false
+      required:
+      - verificationAction
+      - email
+      - code
+      - newPassword
     PasswordReset:
       type: object
       properties:
@@ -3063,6 +3141,27 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    Problem413:
+      description: Request body too large
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    Problem415:
+      description: Content type is not JSON
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem401:
       description: Invalid credentials
       content:
@@ -3070,6 +3169,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
       headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
         WWW-Authenticate:
           schema:
             type: string
@@ -3079,18 +3180,27 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem404:
       description: Not found or not disclosed
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem409:
       description: State conflict
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem429:
       description: Rate limit
       content:
@@ -3098,6 +3208,8 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
       headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
         Retry-After:
           schema:
             type: string
@@ -3107,12 +3219,18 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
     Problem503:
       description: Identity unavailable
       content:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
 x-design-notes:
   status: candidate wire schema; approved route/behavior baseline, no implementation
     claims

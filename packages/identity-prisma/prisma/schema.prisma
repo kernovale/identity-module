@@ -1,0 +1,206 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated"
+  previewFeatures     = ["partialIndexes"]
+  importFileExtension = "js"
+  moduleFormat        = "esm"
+  runtime             = "nodejs"
+}
+
+datasource db {
+  provider = "postgresql"
+  schemas  = ["identity"]
+}
+
+model account_email_claims {
+  normalized_email String    @id
+  original_email   String
+  account_id       String    @db.Uuid
+  claim_type       String
+  verified_at      DateTime? @db.Timestamptz(6)
+  expires_at       DateTime? @db.Timestamptz(6)
+  created_at       DateTime  @db.Timestamptz(6)
+  accounts         accounts  @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "account_email_claims_account_fkey")
+
+  @@unique([account_id, claim_type], map: "account_email_claims_one_per_type_key")
+  @@schema("identity")
+}
+
+model account_roles {
+  account_id             String   @db.Uuid
+  role_id                String   @db.Uuid
+  assigned_at            DateTime @db.Timestamptz(6)
+  assigned_by_account_id String?  @db.Uuid
+  accounts               accounts @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "account_roles_account_fkey")
+  roles                  roles    @relation(fields: [role_id], references: [role_id], onDelete: NoAction, onUpdate: NoAction, map: "account_roles_role_fkey")
+
+  @@id([account_id, role_id])
+  @@index([role_id], map: "account_roles_role_idx")
+  @@schema("identity")
+}
+
+model accounts {
+  account_id             String                   @id @db.Uuid
+  status                 String
+  display_name           String?
+  avatar_url             String?
+  security_version       Int                      @default(1)
+  created_at             DateTime                 @db.Timestamptz(6)
+  updated_at             DateTime                 @db.Timestamptz(6)
+  activated_at           DateTime?                @db.Timestamptz(6)
+  deleted_at             DateTime?                @db.Timestamptz(6)
+  account_email_claims   account_email_claims[]
+  account_roles          account_roles[]
+  password_credentials   password_credentials?
+  security_action_tokens security_action_tokens[]
+
+  @@index([created_at], map: "accounts_never_activated_idx", where: raw("(activated_at IS NULL)"))
+  @@index([status, created_at], map: "accounts_status_created_idx")
+  @@schema("identity")
+}
+
+model authorization_gate {
+  singleton Boolean @id
+
+  @@schema("identity")
+}
+
+model outbox_messages {
+  message_id         String    @id @db.Uuid
+  type               String
+  correlation_id     String?   @db.Uuid
+  payload_ciphertext Bytes?
+  payload_key_id     String?
+  payload_nonce      Bytes?
+  payload_tag        Bytes?
+  status             String
+  attempt_count      Int       @default(0)
+  next_attempt_at    DateTime  @db.Timestamptz(6)
+  lease_until        DateTime? @db.Timestamptz(6)
+  claim_token        String?   @db.Uuid
+  created_at         DateTime  @db.Timestamptz(6)
+  expires_at         DateTime  @db.Timestamptz(6)
+  completed_at       DateTime? @db.Timestamptz(6)
+  last_error         String?
+
+  @@index([completed_at], map: "outbox_messages_completed_idx")
+  @@index([correlation_id], map: "outbox_messages_correlation_idx", where: raw("(status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))"))
+  @@index([next_attempt_at], map: "outbox_messages_due_idx", where: raw("(status = 'PENDING'::text)"))
+  @@index([lease_until], map: "outbox_messages_lease_idx", where: raw("(status = 'LEASED'::text)"))
+  @@index([expires_at], map: "outbox_messages_open_expiry_idx", where: raw("(status = ANY (ARRAY['PENDING'::text, 'LEASED'::text]))"))
+  @@schema("identity")
+}
+
+model password_credentials {
+  account_id    String   @id @db.Uuid
+  password_hash String
+  revision      Int      @default(1)
+  updated_at    DateTime @db.Timestamptz(6)
+  accounts      accounts @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "password_credentials_account_fkey")
+
+  @@schema("identity")
+}
+
+model permissions {
+  permission_id    String             @id @db.Uuid
+  code             String             @unique
+  status           String
+  description      String?
+  created_at       DateTime           @db.Timestamptz(6)
+  updated_at       DateTime           @db.Timestamptz(6)
+  role_permissions role_permissions[]
+
+  @@schema("identity")
+}
+
+model rate_limit_attempts {
+  scope             String
+  identifier_digest Bytes
+  attempted_at      DateTime[] @db.Timestamptz
+  expires_at        DateTime   @db.Timestamptz(6)
+
+  @@id([scope, identifier_digest])
+  @@index([expires_at], map: "rate_limit_attempts_expiry_idx")
+  @@schema("identity")
+}
+
+model rate_limit_buckets {
+  scope             String
+  identifier_digest Bytes
+  window_start      DateTime @db.Timestamptz(6)
+  window_end        DateTime @db.Timestamptz(6)
+  count             Int
+
+  @@id([scope, identifier_digest, window_start])
+  @@index([window_end], map: "rate_limit_buckets_expiry_idx")
+  @@schema("identity")
+}
+
+model role_permissions {
+  role_id       String      @db.Uuid
+  permission_id String      @db.Uuid
+  granted_at    DateTime    @db.Timestamptz(6)
+  permissions   permissions @relation(fields: [permission_id], references: [permission_id], onDelete: NoAction, onUpdate: NoAction, map: "role_permissions_permission_fkey")
+  roles         roles       @relation(fields: [role_id], references: [role_id], onDelete: NoAction, onUpdate: NoAction, map: "role_permissions_role_fkey")
+
+  @@id([role_id, permission_id])
+  @@index([permission_id], map: "role_permissions_permission_idx")
+  @@schema("identity")
+}
+
+model roles {
+  role_id          String             @id @db.Uuid
+  code             String             @unique
+  type             String             @default("CUSTOM")
+  protected        Boolean            @default(false)
+  is_default       Boolean            @default(false)
+  status           String
+  name             String
+  description      String?
+  created_at       DateTime           @db.Timestamptz(6)
+  updated_at       DateTime           @db.Timestamptz(6)
+  account_roles    account_roles[]
+  role_permissions role_permissions[]
+
+  @@schema("identity")
+}
+
+model security_action_tokens {
+  token_id                String    @id @db.Uuid
+  account_id              String    @db.Uuid
+  purpose                 String
+  format                  String
+  token_digest            Bytes     @unique(map: "security_action_tokens_link_digest_key", where: raw("(format = 'LINK'::text)"))
+  key_id                  String?
+  target_normalized_email String
+  security_version        Int
+  attempt_count           Int       @default(0)
+  max_attempts            Int
+  created_at              DateTime  @db.Timestamptz(6)
+  expires_at              DateTime  @db.Timestamptz(6)
+  consumed_at             DateTime? @db.Timestamptz(6)
+  invalidated_at          DateTime? @db.Timestamptz(6)
+  accounts                accounts  @relation(fields: [account_id], references: [account_id], onDelete: Cascade, onUpdate: NoAction, map: "security_action_tokens_account_fkey")
+
+  @@unique([account_id, purpose], map: "security_action_tokens_one_live_key", where: raw("((consumed_at IS NULL) AND (invalidated_at IS NULL))"))
+  @@index([account_id], map: "security_action_tokens_account_idx")
+  @@index([expires_at], map: "security_action_tokens_expiry_idx")
+  @@schema("identity")
+}
+
+model security_events {
+  event_id           String   @id @db.Uuid
+  event_type         String
+  outcome            String
+  occurred_at        DateTime @db.Timestamptz(6)
+  actor_account_id   String?  @db.Uuid
+  subject_account_id String?  @db.Uuid
+  session_id         String?  @db.Uuid
+  trace_id           String?
+  metadata           Json     @default("{}")
+
+  @@index([subject_account_id, occurred_at], map: "security_events_subject_idx")
+  @@index([occurred_at, event_id], map: "security_events_time_idx")
+  @@index([event_type, occurred_at], map: "security_events_type_idx")
+  @@schema("identity")
+}
