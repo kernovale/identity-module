@@ -87,10 +87,11 @@ describe("SES-001 every protected request", () => {
     world.now = new Date(tokenEnd + 5000);
     expect(await identity.sessions.authenticate(accessToken)).toEqual(EXPIRED);
   });
-  it("says expired only when a refresh could help", async () => {
+  it("says expired only when a refresh could help, and does not count that as refused", async () => {
     const { accessToken } = await signIn();
     world.advance(400);
     expect(await identity.sessions.authenticate(accessToken)).toEqual(EXPIRED);
+    expect(world.refusals).toEqual([]);
     row().revokedAt = world.now;
     expect(await identity.sessions.authenticate(accessToken)).toEqual(INVALID);
   });
@@ -154,7 +155,10 @@ describe("SES-003 refresh", () => {
     expect(await refresh(session.refreshToken)).toEqual(INVALID);
     expect(row()).toMatchObject({ revokedAt: world.now, reason: "REFRESH_REUSE" });
     expect(events()).toEqual(REUSE);
-    expect(world.state.events.every((event) => event.sessionId === session.sessionId && event.accountId === row().accountId)).toBe(true);
+    // It has its own event, so it is not counted as well.
+    expect(world.refusals).toEqual([]);
+    expect(world.state.messages.at(-1)?.sealed.expiresAt).toEqual(new Date(world.now.getTime() + 86_400_000));
+    expect(world.state.events.every((event) => event.sessionId === session.sessionId && event.accountId === row().accountId && event.traceId === context.traceId)).toBe(true);
     expect(world.state.messages.at(-1)?.content).toEqual({ type: "REFRESH_TOKEN_REUSE_NOTICE", to: EMAIL });
     // Nothing of the family works, and nothing is written twice.
     for (const token of [next.refreshToken, session.refreshToken]) expect(await refresh(token)).toEqual(INVALID);
@@ -204,6 +208,34 @@ describe("limits of refresh", () => {
     world.advance(61);
     await rotated(refreshToken);
   });
+  it("limits a client also with a token that is current", async () => {
+    const { refreshToken } = await signIn();
+    for (let i = 0; i < 300; i++) await refresh("x".repeat(43));
+    expect(await refresh(refreshToken)).toEqual(limited());
+    expect(world.refusals.at(-1)).toBe("RATE_LIMIT_EXCEEDED REFRESH_IP");
+    world.advance(61);
+    await rotated(refreshToken);
+  });
+  it("uses the limits of the Host, and one count for each session", async () => {
+    const strict = new SessionService(world.ports, checkConfiguration({ ...linkMode, limits: { refreshesPerSessionPerMinute: 1, refreshesPerIpPerMinute: 30 }, accessTokens: { ...linkMode.accessTokens, lifetimeSeconds: 60 } }));
+    const [a, b] = [await signIn(), await signIn()];
+    const first = await strict.refresh(a, context);
+    if (!first.ok) throw new Error(first.error.code);
+    expect(first.value.accessTokenExpiresInSeconds).toBe(60);
+    expect(await strict.refresh(first.value, context)).toEqual(limited());
+    expect(await strict.refresh(b, context)).toMatchObject({ ok: true });
+    for (let i = 0; i < 27; i++) expect(await strict.refresh({ refreshToken: "x" }, context)).toEqual(INVALID);
+    expect(await strict.refresh({ refreshToken: "x" }, context)).toEqual(limited());
+  });
+  it("counts failed reuses of each session alone", async () => {
+    const [a, b] = [await signIn(), await signIn()];
+    for (const { refreshToken } of [a, b]) await rotated(refreshToken);
+    world.sealing = noKey;
+    for (let i = 0; i < 10; i++) await expect(refresh(a.refreshToken)).rejects.toMatchObject({ reason: "KEY_UNAVAILABLE" });
+    world.sealing = () => undefined;
+    expect([await refresh(a.refreshToken), await refresh(b.refreshToken)]).toEqual([limited(), INVALID]);
+    expect(events()).toEqual(REUSE);
+  });
   it("finds a reuse also when both limits are used up (C5)", async () => {
     const session = await signIn();
     let { refreshToken } = await rotated(session.refreshToken);
@@ -227,6 +259,7 @@ describe("limits of refresh", () => {
     await rotated(session.refreshToken);
     world.sealing = noKey;
     for (let i = 0; i < 10; i++) await expect(refresh(session.refreshToken)).rejects.toMatchObject({ reason: "KEY_UNAVAILABLE" });
+    expect(world.observed.map(({ code }) => code)).toEqual(Array.from({ length: 10 }, () => "REUSE_NOT_RECORDED"));
     expect([row().revokedAt, events()]).toEqual([null, []]);
     const before = world.transactions;
     expect(await refresh(session.refreshToken)).toEqual(limited());
@@ -261,6 +294,19 @@ describe("SES-004 logout", () => {
     const [a, b] = [await signIn(), await signIn()];
     expect(await logout({ accessToken: a.accessToken, refreshToken: b.refreshToken })).toEqual(DONE);
     expect(world.state.sessions.map(({ reason }) => reason)).toEqual(["LOGOUT", "LOGOUT"]);
+  });
+  it("ends the other session also when a reuse cannot be recorded, and never hides that reuse", async () => {
+    const [a, b] = [await signIn(), await signIn()];
+    const next = await rotated(b.refreshToken);
+    world.sealing = noKey;
+    for (const { accessToken } of [next, a]) await expect(logout({ accessToken, refreshToken: b.refreshToken })).rejects.toMatchObject({ reason: "KEY_UNAVAILABLE" });
+    expect(world.state.sessions.map(({ reason }) => reason)).toEqual(["LOGOUT", null]);
+  });
+  it("counts only what it refuses", async () => {
+    await logout({ refreshToken: "x" });
+    expect(world.refusals).toEqual([]);
+    await logout({ accessToken: "x" });
+    expect(world.refusals).toEqual(["AUTHENTICATION_ATTEMPT LOGOUT"]);
   });
   it("treats a used refresh token as reuse, also together with a valid access token", async () => {
     const session = await signIn();
@@ -321,7 +367,8 @@ describe("SES-002 activity", () => {
     await rotated(session.refreshToken);
     expect(row()).toEqual(before);
     world.advance(1);
-    await identity.sessions.recordActivity(principal);
+    expect(await identity.sessions.recordActivity(principal)).toBe(true);
+    expect(await identity.sessions.recordActivity(principal)).toBe(true);
     expect(row()).toMatchObject({ lastActivityAt: world.now, idleExpiresAt: new Date(world.now.getTime() + 1_800_000) });
   });
   it.each<[string, () => void]>([
@@ -331,8 +378,21 @@ describe("SES-002 activity", () => {
     world.advance(120);
     change();
     const before = { ...row() };
-    await identity.sessions.recordActivity(principal);
+    expect(await identity.sessions.recordActivity(principal)).toBe(false);
     expect(row()).toEqual(before);
+  });
+});
+
+describe("a principal", () => {
+  it("is refused when it is a copy, also of a real one", async () => {
+    const principal = await principalOf(await signIn());
+    expect(Object.isFrozen(principal)).toBe(true);
+    world.advance(120);
+    const before = row().idleExpiresAt;
+    for (const copy of [{ ...principal }, JSON.parse(JSON.stringify(principal)) as VerifiedPrincipal]) {
+      for (const use of [() => identity.sessions.current(copy), () => identity.sessions.list(copy), () => identity.sessions.recordActivity(copy), () => internal.revokeOther(copy, principal.sessionId, context), () => internal.logoutAll(copy, context)]) await expect(use()).rejects.toThrow(TypeError);
+    }
+    expect([row().idleExpiresAt, row().revokedAt, events()]).toEqual([before, null, []]);
   });
 });
 
@@ -358,6 +418,12 @@ describe("the sessions of the owner", () => {
     expect(seen).toHaveLength(4);
   });
   const item = (page: { value: { items: readonly { sessionId: string }[] } }) => page.value.items[0]?.sessionId;
+  it("gives 20 unless asked, and up to 100", async () => {
+    const principal = await principalOf(await signIn());
+    for (let i = 0; i < 120; i++) world.state.sessions.push({ ...row(), sessionId: `s${String(i)}` });
+    const length = async (query?: { limit: number }) => { const page = await identity.sessions.list(principal, query); return page.ok && page.value.items.length; };
+    expect([await length(), await length({ limit: 100 })]).toEqual([20, 100]);
+  });
   it("shows only what the owner may see", async () => {
     const session = await signIn();
     const current = await identity.sessions.current(await principalOf(session));
@@ -385,6 +451,9 @@ describe("what needs a grant of M4", () => {
     for (const id of ["foreign", "missing"]) expect(await internal.revokeOther(principal, id, context)).toBe(false);
     expect(await internal.revokeOther(principal, other.sessionId, context)).toBe(true);
     expect(await internal.revokeOther(principal, other.sessionId, context)).toBe(false);
+    world.state.sessions.push({ ...row(), sessionId: "late", idleExpiresAt: world.now });
+    expect(await internal.revokeOther(principal, "late", context)).toBe(false);
+    world.state.sessions.pop();
     expect(world.state.sessions.map(({ reason }) => reason)).toEqual([null, "REVOKED_BY_OWNER", null]);
     expect(events()).toEqual(["SESSION_REVOKED SUCCESS REVOKED_BY_OWNER"]);
   });

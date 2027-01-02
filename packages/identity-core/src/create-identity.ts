@@ -31,8 +31,8 @@ export interface IdentityModule {
     endReplaced(command: { readonly refreshToken: string }, context: RequestContext): Promise<void>;
     current(principal: VerifiedPrincipal): Promise<Result<SessionSummary, AccessError>>;
     list(principal: VerifiedPrincipal, query?: { readonly limit?: number; readonly cursor?: string }): Promise<Result<SessionPage, SessionListError>>;
-    /** After something the user wanted and was allowed to do. Not for polling, lists or refresh. */
-    recordActivity(principal: VerifiedPrincipal): Promise<void>;
+    /** After something the user wanted and was allowed to do. Not for polling, lists or refresh. False when the session has ended. */
+    recordActivity(principal: VerifiedPrincipal): Promise<boolean>;
   };
   /** Frozen copy. Contains no secrets. */
   readonly configuration: IdentityConfiguration;

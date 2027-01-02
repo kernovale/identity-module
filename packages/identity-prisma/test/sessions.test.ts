@@ -159,6 +159,16 @@ describe("refresh", () => {
     api().sealing = () => undefined;
     expect(await api(1).refresh(mine.refreshToken)).toEqual(INVALID);
     expect([await events(), await notices()]).toEqual([REUSE, 1]);
+    expect(await db.query("SELECT 1 FROM identity.security_events WHERE trace_id = 'trace'")).toHaveLength(2);
+  });
+  it("counts and reports it as well when the database refuses the notice", async () => {
+    const mine = await fresh();
+    await rotate(mine.refreshToken);
+    const role = `${server.id}_runtime`;
+    await db.query(`REVOKE INSERT ON identity.outbox_messages FROM ${role}`);
+    try { await expect(api().refresh(mine.refreshToken)).rejects.toMatchObject({ name: "IdentityDatabaseError" }); } finally { await db.query(`GRANT INSERT ON identity.outbox_messages TO ${role}`); }
+    expect(await db.query("SELECT count FROM identity.rate_limit_buckets WHERE scope = 'REUSE_FAILED_SESSION'")).toEqual([{ count: 1 }]);
+    expect([api().observed, await events(), (await session(mine.sessionId)).revoked_at]).toEqual([["REUSE_NOT_RECORDED"], [], null]);
   });
   it("stops after ten such failures, on every replica and without waiting for the account", async () => {
     const mine = await fresh();
@@ -273,6 +283,11 @@ describe("ending sessions", () => {
       expect(["LOGOUT", "REFRESH_REUSE"]).toContain((await session(mine.sessionId)).revoked_reason);
       await clearLimits(db);
     }
+  });
+  it("logout by access token waits for the account, like every other change of a session", async () => {
+    const mine = await fresh();
+    expect(await whileLocked(ACCOUNT, () => api().identity.sessions.logout({ accessToken: mine.accessToken }, CONTEXT), "SELECT 1")).toEqual(DONE);
+    expect(await events()).toEqual(["SESSION_REVOKED SUCCESS LOGOUT"]);
   });
   it("one other session, and never one of somebody else", async () => {
     const [mine, second] = [await signIn(), await fresh()];

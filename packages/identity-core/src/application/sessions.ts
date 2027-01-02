@@ -10,8 +10,14 @@ import type { RefreshedCredentials } from "./login.js";
 import { accessTimes, after, invalid, issueAccess, limited, record, takePerIp, type RequestContext } from "./shared.js";
 
 declare const verified: unique symbol;
-/** Comes only from `authenticate`, for one request. Never build it from what a client sent. */
+/** Comes only from `authenticate`, for one request. A copy, or an object built from what a client sent, is refused with a TypeError. */
 export interface VerifiedPrincipal { readonly accountId: string; readonly sessionId: string; readonly [verified]: true }
+
+/** Across all modules of a process. One of another database finds no session there. */
+const issued = new WeakSet();
+function assertIssued(principal: VerifiedPrincipal): void {
+  if (!issued.has(principal)) throw new TypeError("not a principal that authenticate returned");
+}
 
 /** For the owner only. Nothing in it proves which device it is. */
 export interface SessionSummary {
@@ -33,7 +39,7 @@ const NOTICE_LIFETIME_SECONDS = 86_400;
 const FAILED_REUSE = { limit: 10, windowSeconds: 60 } as const;
 const FAILED_REUSE_SCOPE = "REUSE_FAILED_SESSION";
 
-interface Found { readonly token: RefreshToken; readonly session: SessionState; readonly account: AccountState }
+interface Found { readonly digest: Uint8Array; readonly token: RefreshToken; readonly session: SessionState; readonly account: AccountState }
 
 /** SES-001 to SES-005. Takes the account lock before it changes a session, except for activity. */
 export class SessionService {
@@ -53,7 +59,9 @@ export class SessionService {
       return SESSION_INVALID;
     }
     const { accountId, sessionId } = found.session;
-    return ok(Object.freeze({ accountId, sessionId }) as VerifiedPrincipal);
+    const principal = Object.freeze({ accountId, sessionId }) as VerifiedPrincipal;
+    issued.add(principal);
+    return ok(principal);
   }
 
   /** INVALID: not ours. ENDED: authentic, but its session is over. */
@@ -69,21 +77,20 @@ export class SessionService {
 
   /** SES-003. Extends no deadline. After an unclear failure the client signs in again, because a second use ends the session. */
   async refresh(command: { readonly refreshToken: string }, context: RequestContext): Promise<Result<RefreshedCredentials, RefreshError>> {
-    const digest = this.#ports.tokens.digest(command.refreshToken);
-    const seen = digest && await this.#lookUp(digest);
-    if (digest && seen?.token.consumedAt) {
+    const seen = await this.#lookUp(command.refreshToken);
+    if (seen?.token.consumedAt) {
       // No limit in front of a reuse, or somebody could hide it by using the limit up (C5). Only its own failures count.
       const failed = await this.#failedReuse(seen.session.sessionId);
       if (!failed.allowed) return limited(failed);
     } else {
       const perIp = await takePerIp(this.#ports, "REFRESH_IP", context, this.#config.limits.refreshesPerIpPerMinute, 60);
       if (!perIp.allowed) return limited(perIp);
-      if (!digest || !seen) return this.#refusedRefresh();
+      if (!seen) return this.#refusedRefresh();
       const scope = "REFRESH_SESSION";
       const perSession = await this.#ports.rateLimits.takeFixed(scope, this.#ports.pseudonyms.digest(scope, seen.session.sessionId), { limit: this.#config.limits.refreshesPerSessionPerMinute, windowSeconds: 60 });
       if (!perSession.allowed) return limited(perSession);
     }
-    const credentials = await this.#underLock(seen, digest, context, async (tx, { token, session }, now): Promise<RefreshedCredentials | undefined> => {
+    const credentials = await this.#underLock(seen, context, async (tx, { token, session }, now): Promise<RefreshedCredentials | undefined> => {
       const times = accessTimes(now, this.#config.accessTokens.lifetimeSeconds, session.absoluteExpiresAt);
       if (!times) return undefined;
       const { secret, digest: nextDigest } = this.#ports.tokens.issue();
@@ -93,6 +100,8 @@ export class SessionService {
       const access = await issueAccess(this.#ports, session, times);
       return { sessionId: session.sessionId, ...access, refreshToken: secret, absoluteExpiresAt: session.absoluteExpiresAt };
     });
+    // A reuse has its own event.
+    if (credentials === "REUSE") return SESSION_INVALID;
     return credentials ? ok(credentials) : this.#refusedRefresh();
   }
 
@@ -108,11 +117,16 @@ export class SessionService {
   async logout(command: { readonly accessToken?: string; readonly refreshToken?: string }, context: RequestContext): Promise<Result<void, AccessError>> {
     const { accessToken, refreshToken } = command;
     // First, so that a used token counts as reuse even when the access token ends the same session.
-    if (refreshToken !== undefined) await this.#endByRefreshToken(refreshToken, "LOGOUT", context);
+    const seen = refreshToken === undefined ? undefined : await this.#lookUp(refreshToken);
+    const failure = seen && await this.#endFound(seen, "LOGOUT", context).then(() => undefined, (error: unknown) => ({ error }));
     const found = accessToken === undefined ? undefined : await this.#inspect(accessToken);
-    if (found?.kind === "LIVE") await this.#end(found.session, "LOGOUT", context);
+    // A reuse that could not be recorded keeps its session, or LOGOUT would hide it. Another session still ends.
+    if (found?.kind === "LIVE" && !(failure && found.session.sessionId === seen.session.sessionId)) await this.#end(found.session, "LOGOUT", context);
+    if (failure) throw failure.error;
     if (refreshToken !== undefined || found?.kind === "LIVE" || found?.kind === "ENDED") return ok(undefined);
-    return found?.kind === "EXPIRED" ? fail({ code: "ACCESS_TOKEN_EXPIRED" }) : SESSION_INVALID;
+    if (found?.kind === "EXPIRED") return fail({ code: "ACCESS_TOKEN_EXPIRED" });
+    this.#ports.refusals.add("AUTHENTICATION_ATTEMPT", "LOGOUT");
+    return SESSION_INVALID;
   }
 
   /**
@@ -121,7 +135,8 @@ export class SessionService {
    */
   async endReplaced(command: { readonly refreshToken: string }, context: RequestContext): Promise<void> {
     try {
-      await this.#endByRefreshToken(command.refreshToken, "REPLACED", context);
+      const seen = await this.#lookUp(command.refreshToken);
+      if (seen) await this.#endFound(seen, "REPLACED", context);
     } catch {
       this.#ports.observe({ code: "SESSION_NOT_REPLACED" });
     }
@@ -154,16 +169,19 @@ export class SessionService {
 
   /**
    * SES-002. Call it after an operation that the user wanted and was allowed to do, never for polling, lists or refresh.
-   * Locks only the session row. Writes at most once a minute. Does nothing when the session has ended.
+   * Locks only the session row. Writes at most once a minute. False, and nothing else, when the session has ended.
    */
-  async recordActivity({ accountId, sessionId }: VerifiedPrincipal): Promise<void> {
-    await this.#ports.unitOfWork.run(async (tx) => {
+  async recordActivity(principal: VerifiedPrincipal): Promise<boolean> {
+    assertIssued(principal);
+    const { accountId, sessionId } = principal;
+    return this.#ports.unitOfWork.run(async (tx) => {
       await tx.sessions.lock(sessionId);
       const now = await tx.now();
       const session = await tx.sessions.find(sessionId);
-      if (!session || !isLive(session, await tx.accounts.find(accountId), now)) return;
+      if (!session || !isLive(session, await tx.accounts.find(accountId), now)) return false;
       const idleExpiresAt = idleDeadlineAfterActivity(session, now);
       if (idleExpiresAt) await tx.sessions.recordActivity(sessionId, now, idleExpiresAt);
+      return true;
     });
   }
 
@@ -190,44 +208,48 @@ export class SessionService {
   // --- Shared
 
   /** Account, clock and session of the caller, if the session is live at this moment. */
-  async #own(tx: Transaction, { accountId, sessionId }: VerifiedPrincipal, account: AccountState | undefined) {
+  async #own(tx: Transaction, principal: VerifiedPrincipal, account: AccountState | undefined) {
+    assertIssued(principal);
     const now = await tx.now();
-    const session = await tx.sessions.find(sessionId);
-    return account?.accountId === accountId && session && isLive(session, account, now) ? { account, session, now } : undefined;
+    const session = await tx.sessions.find(principal.sessionId);
+    return account && session && isLive(session, account, now) ? { account, session, now } : undefined;
   }
 
   /** Undefined for an unknown token and for a session that has ended. Those take no lock, so nobody can use an old token to block an account. */
-  #lookUp(digest: Uint8Array): Promise<Found | undefined> {
-    return this.#ports.unitOfWork.run(async (tx) => this.#find(tx, digest, await tx.now(), (accountId) => tx.accounts.find(accountId)));
+  async #lookUp(refreshToken: string): Promise<Found | undefined> {
+    const digest = this.#ports.tokens.digest(refreshToken);
+    return digest && this.#ports.unitOfWork.run(async (tx) => this.#find(tx, digest, await tx.now(), (accountId) => tx.accounts.find(accountId)));
   }
 
   async #find(tx: Transaction, digest: Uint8Array, now: Date, accountOf: (accountId: string) => Promise<AccountState | undefined>): Promise<Found | undefined> {
     const found = await tx.sessions.findByRefreshToken(digest);
     const account = found && await accountOf(found.session.accountId);
-    return account && isLive(found.session, account, now) ? { ...found, account } : undefined;
+    return account && isLive(found.session, account, now) ? { ...found, digest, account } : undefined;
   }
 
   /**
-   * Reads everything again under the account lock. A used token ends the session, whatever the caller wanted.
+   * Reads everything again under the account lock. A used token ends the session, whatever the caller wanted, and gives REUSE.
    * Otherwise runs `work`, which returns undefined only before it has changed anything.
    */
-  async #underLock<T>(seen: Found, digest: Uint8Array, context: RequestContext, work: (tx: Transaction, found: Found, now: Date) => Promise<T>): Promise<T | undefined> {
+  async #underLock<T>(seen: Found, context: RequestContext, work: (tx: Transaction, found: Found, now: Date) => Promise<T>): Promise<T | "REUSE" | undefined> {
     const seenNow = { reuse: false };
     try {
       return await this.#ports.unitOfWork.run(async (tx) => {
         seenNow.reuse = false;
         const account = await tx.accounts.lock(seen.session.accountId);
         const now = await tx.now();
-        const found = await this.#find(tx, digest, now, () => Promise.resolve(account));
+        const found = await this.#find(tx, seen.digest, now, () => Promise.resolve(account));
         if (!found) return undefined;
         if (!found.token.consumedAt) return work(tx, found, now);
         seenNow.reuse = true;
         await this.#endByReuse(tx, found, now, context);
-        return undefined;
+        return "REUSE";
       });
     } catch (error) {
-      // The notice could not be encrypted, so nothing was committed and the next use finds the reuse again.
-      if (seenNow.reuse && error instanceof IdentityUnavailableError && error.reason === "KEY_UNAVAILABLE") {
+      // For example, the notice could not be encrypted. Nothing was committed, and the next use finds the reuse again.
+      // Until then a thief may keep the session, so somebody has to hear of it.
+      if (seenNow.reuse) {
+        this.#ports.observe({ code: "REUSE_NOT_RECORDED" });
         await this.#ports.rateLimits.takeFixed(FAILED_REUSE_SCOPE, this.#failedReuseId(seen.session.sessionId), FAILED_REUSE).catch(() => undefined);
       }
       throw error;
@@ -246,12 +268,9 @@ export class SessionService {
       { type: "REFRESH_TOKEN_REUSE_NOTICE", to: deliverableFrom(account.email) }));
   }
 
-  async #endByRefreshToken(refreshToken: string, reason: RevocationReason, context: RequestContext): Promise<void> {
-    const digest = this.#ports.tokens.digest(refreshToken);
-    const seen = digest && await this.#lookUp(digest);
-    if (!digest || !seen) return;
+  async #endFound(seen: Found, reason: RevocationReason, context: RequestContext): Promise<void> {
     if (seen.token.consumedAt && !(await this.#failedReuse(seen.session.sessionId)).allowed) throw new IdentityUnavailableError("KEY_UNAVAILABLE");
-    await this.#underLock(seen, digest, context, (tx, { session }, now) => this.#revoke(tx, session, reason, now, context));
+    await this.#underLock(seen, context, (tx, { session }, now) => this.#revoke(tx, session, reason, now, context));
   }
 
   #end({ accountId, sessionId }: SessionState, reason: RevocationReason, context: RequestContext): Promise<boolean> {

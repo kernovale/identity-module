@@ -30,7 +30,7 @@ export const defaultTemplate: MailTemplate = ({ content, expiresAt }, product) =
   if (content.type === "REFRESH_TOKEN_REUSE_NOTICE") {
     return {
       subject: `One of your sessions at ${product} was ended`,
-      text: `We ended one of your sessions at ${product}, because its sign-in data was used twice. Somebody may have copied it, or a connection failed at the wrong moment.\n\nYour other sessions still work. Sign in again on the device that was signed out. If that happens again or you notice something unusual, change your password.\n`,
+      text: `We ended one of your sessions at ${product}, because its sign-in data was used twice. Somebody may have copied it, or a connection failed at the wrong moment.\n\nYour other sessions still work. Sign in again on the device that was signed out. If that happens again or you notice something unusual, contact ${product}.\n`,
     };
   }
   const until = `${expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;

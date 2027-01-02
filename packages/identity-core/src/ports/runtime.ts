@@ -17,8 +17,11 @@ export interface StartupCheck { check(): Promise<readonly ConfigurationProblem[]
 /** For metrics and alerts. Must not throw and must not wait. */
 export interface OperationalEvent {
   /** `MFA_UNAVAILABLE`: an administrator with the right password was refused, because no second step exists yet. */
-  /** `SESSION_NOT_REPLACED`: the session that a browser had before its new login still lives. */
-  readonly code: "DEFAULT_ROLE_UNSAFE" | "MFA_UNAVAILABLE" | "PASSWORD_REHASH_FAILED" | "SESSION_NOT_REPLACED";
+  /**
+   * `REUSE_NOT_RECORDED`: a used refresh token came back, and its session could not be ended. A thief may still have it.
+   * `SESSION_NOT_REPLACED`: the session that a browser had before its new login still lives.
+   */
+  readonly code: "DEFAULT_ROLE_UNSAFE" | "MFA_UNAVAILABLE" | "PASSWORD_REHASH_FAILED" | "SESSION_NOT_REPLACED" | "REUSE_NOT_RECORDED";
 }
 
 export interface IdentityPorts {
