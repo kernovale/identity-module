@@ -79,6 +79,7 @@ export function createPasswordHasher(limits: IdentityConfiguration["hashing"]): 
     // Random bytes instead of a real result, so no password is known to match.
     dummyHash: phc(randomBytes(POLICY.saltBytes), randomBytes(POLICY.tagBytes)),
     isOutdated(hash) {
+      // Before POLICY changes: during a rolling update, a process with the old one would replace newer hashes with its own.
       const { parameters, salt, tag } = parse(hash);
       return parameters.memoryKiB !== POLICY.memoryKiB || parameters.passes !== POLICY.passes || parameters.lanes !== POLICY.lanes
         || salt.length !== POLICY.saltBytes || tag.length !== POLICY.tagBytes;

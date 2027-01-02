@@ -38,11 +38,11 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 
 | Requirement | Accepted when | Package | Phase | Tests | Depends on | Evidence | Deferred |
 |---|---|---|---|---|---|---|---|
-| AUTH-002 | Same answer for every refusal. Stale proof refused. One hash decides, bounded by the queue | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | – | Google login: M5 |
+| AUTH-002 | Same answer for every refusal. Stale proof refused. One hash decides, bounded by the queue | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts), [timing](#login-timing) | Google login: M5 |
 | AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | – | Issue, verify, attempts, single use: M4. Linking: M5 |
 | AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | – | MFA completion: M4 |
-| PWD-001 (rehash) | An outdated hash is replaced after the commit, without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | – | – |
-| PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | – | Reset by password reset, MFA counter: M4 |
+| PWD-001 (rehash) | An outdated hash is replaced after the commit, without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | – |
+| PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | [rules](../../packages/identity-core/test/lockout.test.ts), [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | Reset by password reset, MFA counter: M4 |
 | SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | – | – |
 | SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | – | – |
 | SES-003 | One rotation at most, reuse ends the family, others unaffected, digest only | core, prisma | 3.3 | 10 parallel uses, outage, leak search | A4 | – | – |
@@ -58,14 +58,27 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 
 Deferred work fails closed: the routes answer 404, and a start with a missing MFA mode is refused.
 
+### Login timing
+Measured on 2027-01-02 with `tests/timing/login.test.ts`, 150 refused logins for each kind of account in random order, alone on the baseline machine with a local database. Separation is the chance that one answer took longer than one for an unknown address: 0.5 tells nothing.
+
+| Account | Without the fixed time | With 100 ms around the database work |
+|---|---|---|
+| Unknown, second sample (noise) | 0.46 | 0.48 |
+| Pending | 0.98 | 0.48 |
+| Active | 0.99 | 0.44 |
+| Suspended | 0.98 | 0.47 |
+| Locked | 0.99 | 0.48 |
+
+These are direct calls of Core, because login has no route yet. M3.5 repeats the measurement over HTTP.
+
 ## Gates
 | Gate | Source | Closed by |
 |---|---|---|
 | ES256 | M1, before M3 | **Closed** by M3.1, [SP-005](../technical-spikes/SP-005.md), accepted at Checkpoint B |
 | Familiar devices: design | M1, M2 | Checkpoint A |
-| Familiar devices: isolation test | M1 | M3.2 |
-| Failure window and level reset | M1 | M3.2. The part about password reset: M4 |
-| Late password failure | M1 | M3.2, with a direct change of the credential. Real reset: M4 |
+| Familiar devices: isolation test | M1 | **Closed** by M3.2, [tests](../../packages/identity-prisma/test/login.test.ts) |
+| Failure window and level reset | M1 | **Done** in M3.2. The part about password reset: M4 |
+| Late password failure | M1 | **Done** in M3.2, with a direct change of the credential. Real reset: M4 |
 | Parallel sessions | M1 | List and documentation in M3.4. Revoking others: M4 (C2) |
 | Rejection events: limits and CSRF | M1 | M3.3, M3.4 |
 | HTTP table, M3 rows | M1 | M3.4, browsers in M3.5 |
@@ -113,6 +126,19 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Spikes | `4b1eaa2` | No P0, 2 P1, 6 P2, 11 P3 | P1 and P2 corrected, except the device rule, which is decision B1 |
 | Spikes, second round | `0b7cbb7` | No P0, 1 P1, 2 P2, 6 P3 | All corrected |
 | Spikes, third round | `66ae339` | No P0, P1 or P2, 4 P3 | Corrected, not reviewed again |
+| Login and lockout | `370a6d9` | No P0 or P1, 1 P2, 6 P3 | P2 corrected, P3 [below](#open-points-of-the-login-review) |
+
+### Open points of the login review
+The P2 was a gap in the tests: nine faults in the version, renewal and removal of devices, in the session row and in events passed every test. Each now fails one. The minor findings:
+
+| Finding | Result |
+|---|---|
+| After `familiarDeviceSeconds` is lowered, the expiry no longer shows which device was used last (B1) | Documented for Hosts. A column for the last use would solve it, but changes the approved table. **Maintainer decides** |
+| If the database work after the hash fails for an existing account only (its row is locked for about 9 seconds, or one insert is refused), it answers 503 or 500, and an unknown address still gets the normal refusal | Open. A8 names only time as a remaining signal. We found no practical way for an outsider to cause it. **Maintainer decides** whether to accept it |
+| The migration can deadlock with an email confirmation | Documented. Another order would deadlock with registration instead. Nothing stays half done |
+| A retired role or permission does not make an administrator | Kept: it grants nothing ([RBAC](../../specs/authorization/rbac.md)). M6 has to end sessions when it activates one again |
+| README incomplete about answer times | Corrected |
+| A later change of the hash parameters could be undone by old processes during an update | Noted in the code. No effect today |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

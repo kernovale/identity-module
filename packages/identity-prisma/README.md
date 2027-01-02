@@ -23,7 +23,7 @@ If a migration fails, Prisma prints only the follow-up error. The cause is in th
 DATABASE_URL="<migrator URL>?schema=identity" npx prisma migrate resolve --rolled-back <name of the migration> --config node_modules/@kernovale/identity-prisma/prisma.config.mjs
 ```
 
-The migration of M3 needs a short lock on `accounts` and gives up after 5 seconds, so that registrations do not wait behind it. Run it when no long transaction is open. Afterwards start the workers of the new version, then the API. Processes of the version before keep working on the new schema.
+The migration of M3 locks `accounts`, then `outbox_messages`. It waits at most 5 seconds for each, and registrations can wait behind it meanwhile. Run it at a quiet time, when no long transaction is open. An email confirmation at the same moment uses the two tables in the other order, so PostgreSQL may end one of the two with `deadlock detected`. Neither case leaves anything half done: if it was the migration, confirm as above and run it again. Afterwards start the workers of the new version, then the API. Processes of the version before keep working on the new schema.
 
 ## Operation
 - `sslmode` is required when the database is on another machine: `verify-full`, with `sslrootcert=<file>` for a private authority, or `disable` when you accept an unencrypted connection. Without encryption, `sslrootcert`, `sslcert` and `sslkey` are refused. Other modes are refused, because the Prisma engine and the driver read them differently. The same holds for `identity-migrate`, which accepts no other parameters.

@@ -120,7 +120,7 @@ export function createStores(tx: Tx): Transaction {
         await one(tx.familiar_devices.updateMany({ where: { device_id: deviceId }, data: { token_digest: bytes(digest), created_at: issuedAt, expires_at: expiresAt } }), "renew device");
       },
       async keepLastUsed(accountId, currentId, count) {
-        // Every login moves the expiry by the same time, so it shows the order of use.
+        // Every login moves the expiry by the same time, so it shows the order of use. Not after the Host has changed `familiarDeviceSeconds`, see the README of identity-nestjs.
         await tx.$executeRaw`
           DELETE FROM identity.familiar_devices WHERE device_id IN (
             SELECT device_id FROM identity.familiar_devices WHERE account_id = ${accountId}::uuid AND device_id <> ${currentId}::uuid
