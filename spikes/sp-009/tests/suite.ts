@@ -39,7 +39,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect([...cookies.keys()].sort()).toEqual(["__Host-identity_device", "__Host-identity_refresh"]);
       for (const [name, seconds] of [["__Host-identity_refresh", DAY], ["__Host-identity_device", 90 * DAY]] as const) {
         const c = cookies.get(name)!;
-        expect(c).toMatchObject({ domain: "api.example.test", path: "/", secure: true, httpOnly: true, sameSite: "Strict" });
+        expect(c).toMatchObject({ domain: "api.example.com", path: "/", secure: true, httpOnly: true, sameSite: "Strict" });
         expect(Math.abs(c.expires - Date.now() / 1000 - seconds)).toBeLessThan(10);
       }
       for (const origin of [APP, API]) expect(await (await at(origin)).evaluate(() => document.cookie)).toBe("");
@@ -48,8 +48,8 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       await login();
       await call(app, `${API}/sessions/refresh`);
       expect([...last("/sessions/refresh")!.cookies].sort()).toEqual(["__Host-identity_device", "__Host-identity_refresh"]);
-      await at("https://other.example.test"); await at(APP);
-      for (const host of ["other.example.test", "app.example.test"]) expect(server.seen.filter((s) => s.host === host && s.path === "/").at(-1)!.cookies).toEqual([]);
+      await at("https://other.example.com"); await at(APP);
+      for (const host of ["other.example.com", "app.example.com"]) expect(server.seen.filter((s) => s.host === host && s.path === "/").at(-1)!.cookies).toEqual([]);
     });
     it("rotate, and a new page signs in again with the cookie alone", async () => {
       await login();
@@ -90,8 +90,8 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect((await jar()).get("__Host-identity_device")!.value).toBe(device);
     });
     it("a sibling application cannot plant one", async () => {
-      const other = await at("https://other.example.test");
-      await other.evaluate(() => { for (const end of ["Domain=example.test; Path=/; Secure", "Path=/; Secure; Domain=api.example.test", "Path=/sessions; Secure", "Path=/"]) document.cookie = `__Host-identity_refresh=planted; ${end}`; });
+      const other = await at("https://other.example.com");
+      await other.evaluate(() => { for (const end of ["Domain=example.com; Path=/; Secure", "Path=/; Secure; Domain=api.example.com", "Path=/sessions; Secure", "Path=/"]) document.cookie = `__Host-identity_refresh=planted; ${end}`; });
       expect((await context.cookies(API)).filter((c) => c.value === "planted")).toEqual([]);
     });
   });
@@ -102,13 +102,13 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       await login();
       const session = server.sessions.at(-1)!;
       for (const csrf of [null, "0", "1, 1", ""]) expect(status(await call(app, `${API}${path}`, { csrf }))).toBe(403);
-      server.allowedOrigins = ["https://app.example.test.evil.test", "https://example.test", "https://app.example.test:8443", "http://app.example.test"];
+      server.allowedOrigins = ["https://app.example.com.example.org", "https://example.com", "https://app.example.com:8443", "http://app.example.com"];
       expect(status(await call(app, `${API}${path}`))).toBe(403);
       expect(session.live).toBe(true);
       expect(server.sessions.at(-1)).toBe(session); // and no new one
     });
 
-    it.each(["https://app.example.test.evil.test", "https://app.example.test:8443"])("a page on the similar origin %s changes nothing", async (origin) => {
+    it.each(["https://app.example.com.example.org", "https://app.example.com:8443"])("a page on the similar origin %s changes nothing", async (origin) => {
       await login();
       server.cors = "reflects everything"; // so the browser sends the request with our header
       const [session, n] = [server.sessions.at(-1)!, server.sessions.length];
@@ -121,14 +121,14 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     });
     it("the origin is compared exactly", async () => {
       // Sent without a page, because a browser would never write some of these.
-      for (const origin of ["http://app.example.test", "https://app.example.test/", "https://APP.example.test", "https://app.example.tes", "https://xapp.example.test", "https://example.test", "https://app.example.test, https://evil.test", ""]) {
+      for (const origin of ["http://app.example.com", "https://app.example.com/", "https://APP.example.com", "https://app.example.co", "https://xapp.example.com", "https://example.com", "https://app.example.com, https://example.org", ""]) {
         expect((await context.request.post(`${API}/auth/login`, { headers: { "X-Identity-CSRF": "1", Origin: origin } })).status()).toBe(403);
       }
       expect((await context.request.post(`${API}/auth/login`, { headers: { "X-Identity-CSRF": "1", Origin: APP } })).status()).toBe(200);
     });
 
     describe.each(["exact", "reflects everything"] as const)("the CORS setup of the Host %s", (cors) => {
-      it.each([["https://evil.test", false], ["https://other.example.test", true]] as const)("scripts on %s change nothing", async (origin, sameSite) => {
+      it.each([["https://example.org", false], ["https://other.example.com", true]] as const)("scripts on %s change nothing", async (origin, sameSite) => {
         await login();
         server.cors = cors;
         const attacker = await at(origin);
@@ -145,7 +145,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       });
     });
 
-    it.each(["https://evil.test", "https://other.example.test"])("a form on %s changes nothing and logs nobody in", async (origin) => {
+    it.each(["https://example.org", "https://other.example.com"])("a form on %s changes nothing and logs nobody in", async (origin) => {
       for (const path of PATHS) {
         const attacker = await at(origin);
         const n = server.sessions.length;
@@ -157,7 +157,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     });
     it("a sandboxed frame has the origin null and is refused", async () => {
       await login();
-      const attacker = await at("https://evil.test");
+      const attacker = await at("https://example.org");
       const sent = attacker.waitForRequest(`${API}/sessions/logout`);
       await attacker.evaluate((to) => { const frame = document.createElement("iframe"); frame.sandbox.add("allow-scripts", "allow-forms"); frame.srcdoc = `<form method=post action="${to}"></form><script>document.forms[0].submit()</script>`; document.body.append(frame); }, `${API}/sessions/logout`);
       await sent;
@@ -168,7 +168,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     it("our header does not make up for the origin null or a missing origin", async () => {
       await login();
       server.cors = "reflects everything"; // so the browser lets the script send our header
-      const attacker = await at("https://evil.test");
+      const attacker = await at("https://example.org");
       const answers = await attacker.evaluate((to) => new Promise<unknown>((resolve) => {
         addEventListener("message", (event) => { resolve(event.data); });
         const frame = document.createElement("iframe");
@@ -186,7 +186,7 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     });
     it("a native mount refuses every page", async () => {
       server.cors = "reflects everything";
-      for (const origin of [APP, "https://evil.test"]) expect(status(await call(await at(origin), `${API}/native/auth/login`))).toBe(403);
+      for (const origin of [APP, "https://example.org"]) expect(status(await call(await at(origin), `${API}/native/auth/login`))).toBe(403);
     });
   });
 
@@ -194,24 +194,24 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     it("the browser gets one opaque cookie and never a token", async () => {
       const answer = await call(app, "/bff/login");
       expect(answer).toEqual({ status: 200, body: { transport: "WEB_BFF" } });
-      expect(await context.cookies()).toEqual([expect.objectContaining({ name: "__Host-identity_bff", domain: "app.example.test", httpOnly: true, secure: true, sameSite: "Strict" })]);
+      expect(await context.cookies()).toEqual([expect.objectContaining({ name: "__Host-identity_bff", domain: "app.example.com", httpOnly: true, secure: true, sameSite: "Strict" })]);
       expect((await context.cookies())[0]!.value).not.toBe(server.sessions.at(-1)!.current);
       expect(status(await call(app, "/bff/change"))).toBe(200);
       expect(status(await call(app, "/bff/change", { csrf: null }))).toBe(403);
-      const other = await at("https://other.example.test");
+      const other = await at("https://other.example.com");
       await call(other, `${APP}/bff/change`, { csrf: null, mode: "no-cors" });
       expect(last("/bff/change")).toMatchObject({ status: 403, cookies: ["__Host-identity_bff"] });
       expect(status(await call(app, "/bff/logout"))).toBe(204);
       expect(await context.cookies()).toEqual([]);
     });
     it("login, change and logout all need our header and the own origin", async () => {
-      const other = await at("https://other.example.test");
+      const other = await at("https://other.example.com");
       const n = server.sessions.length;
       const refused = async (path: string) => {
         expect(status(await call(app, path, { csrf: null }))).toBe(403);
         await call(other, `${APP}${path}`, { csrf: null, mode: "no-cors" });
-        expect(last(path)).toMatchObject({ origin: "https://other.example.test", status: 403 });
-        expect((await context.request.post(`${APP}${path}`, { headers: { "X-Identity-CSRF": "1", Origin: "https://other.example.test" } })).status()).toBe(403);
+        expect(last(path)).toMatchObject({ origin: "https://other.example.com", status: 403 });
+        expect((await context.request.post(`${APP}${path}`, { headers: { "X-Identity-CSRF": "1", Origin: "https://other.example.com" } })).status()).toBe(403);
       };
       await refused("/bff/login");
       expect(server.sessions).toHaveLength(n);
@@ -223,10 +223,10 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
     });
     it("CONSEQUENCE of SameSite=Strict: a link from another site arrives without the cookie, the next request has it", async () => {
       await call(app, "/bff/login");
-      const mail = await at("https://evil.test");
+      const mail = await at("https://example.org");
       await mail.evaluate((to) => { const a = document.createElement("a"); a.href = to; a.textContent = "open"; document.body.append(a); }, `${APP}/`);
       await Promise.all([mail.waitForURL(`${APP}/`), mail.click("a")]);
-      expect(server.seen.filter((s) => s.host === "app.example.test" && s.path === "/").at(-1)!.cookies).toEqual([]);
+      expect(server.seen.filter((s) => s.host === "app.example.com" && s.path === "/").at(-1)!.cookies).toEqual([]);
       expect(status(await call(mail, "/bff/me", { method: "GET" }))).toBe(200);
     });
   });
@@ -250,8 +250,8 @@ export const browserTests = (type: BrowserType) => describe(type.name(), () => {
       expect(server.sessions.at(-1)!.live).toBe(true);
     });
     it("page and API on different sites do not work, as documented: the cookie is never sent", async () => {
-      server.cors = "reflects everything"; server.allowedOrigins = ["https://evil.test"];
-      const foreign = await at("https://evil.test");
+      server.cors = "reflects everything"; server.allowedOrigins = ["https://example.org"];
+      const foreign = await at("https://example.org");
       expect(status(await call(foreign, `${API}/auth/login`))).toBe(200);
       expect(status(await call(foreign, `${API}/sessions/refresh`))).toBe(401);
       expect(last("/sessions/refresh")!.cookies).toEqual([]);

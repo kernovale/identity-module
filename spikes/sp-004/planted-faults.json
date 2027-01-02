@@ -56,6 +56,24 @@
    "src/flows.ts",
    "await timed(phases, \"after\", r.phaseMs, async () => {\n    const tx",
    "await timed(phases, \"after\", 0, async () => {\n    const tx"
+  ],
+  [
+   "no pause after the hash for an unknown address",
+   "src/flows.ts",
+   "return timed(phases, \"after\", r.phaseMs, async () => known",
+   "return timed(phases, \"after\", known ? r.phaseMs : 0, async () => known"
+  ],
+  [
+   "no pause before the hash for an unknown address",
+   "src/flows.ts",
+   "const known = await timed(phases, \"before\", r.phaseMs, async () => (await r.pool.query<Known>(",
+   "const known = await timed(phases, \"before\", (await r.pool.query(\"SELECT 1 FROM identity.account_email_claims WHERE normalized_email = $1\", [email])).rowCount ? r.phaseMs : 0, async () => (await r.pool.query<Known>("
+  ],
+  [
+   "a second hash beside the queue for a taken address",
+   "src/flows.ts",
+   "      const id = randomUUID();\n",
+   "      if (taken) await hashPassword(password);\n      const id = randomUUID();\n"
   ]
  ]
 }

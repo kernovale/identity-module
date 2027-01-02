@@ -73,12 +73,33 @@ describe("candidate schema", () => {
 });
 
 describe("rights and isolation", () => {
-  it("the product role has exactly the rights of A9 on the new tables", async () => {
+  it("the runtime role has exactly the rights of A9 on the new tables", async () => {
     const { rows } = await admin.query(`SELECT table_name AS name, string_agg(privilege_type, ' ' ORDER BY privilege_type) AS rights FROM information_schema.role_table_grants
       WHERE table_schema = 'identity' AND grantee LIKE '%_runtime' AND table_name = ANY($1) GROUP BY 1 ORDER BY 1`, [["sessions", "refresh_tokens", "familiar_devices", "authentication_lockouts", "rejection_counts"]]);
     expect(Object.fromEntries(rows.map((row) => [row.name, row.rights]))).toEqual({
       sessions: "INSERT SELECT UPDATE", refresh_tokens: "INSERT SELECT UPDATE", authentication_lockouts: "INSERT SELECT UPDATE", rejection_counts: "INSERT SELECT UPDATE", familiar_devices: "DELETE INSERT SELECT UPDATE",
     });
+  });
+  it("the maintenance role reads exactly the columns it needs to find old rows", async () => {
+    const { rows } = await admin.query(`SELECT table_name AS name, string_agg(column_name, ' ' ORDER BY column_name) AS columns FROM information_schema.column_privileges
+      WHERE table_schema = 'identity' AND grantee LIKE '%_maintenance' AND privilege_type = 'SELECT' AND table_name = ANY($1) GROUP BY 1`, [["sessions", "refresh_tokens", "familiar_devices", "authentication_lockouts", "rejection_counts"]]);
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.columns]))).toEqual({ sessions: "idle_expires_at session_id", familiar_devices: "device_id expires_at", rejection_counts: "event_type minute scope" });
+  });
+  it.each(["sessions", "refresh_tokens", "familiar_devices", "authentication_lockouts", "rejection_counts"])("a product role, which has no rights in the schema, gets nothing from %s", async (table) => {
+    const role = `m3_product_${randomUUID().slice(0, 8)}`;
+    const client = await admin.connect();
+    try {
+      await client.query("BEGIN"); // the role disappears with the rollback
+      await client.query(`CREATE ROLE ${role}`);
+      // Even if the Host lets it into the schema, the tables stay closed.
+      await client.query(`GRANT USAGE ON SCHEMA identity TO ${role}`);
+      await client.query(`SET LOCAL ROLE ${role}`);
+      for (const sql of [`SELECT 1 FROM identity.${table}`, `DELETE FROM identity.${table}`]) {
+        await client.query("SAVEPOINT s");
+        await expect(client.query(sql)).rejects.toMatchObject({ code: "42501" });
+        await client.query("ROLLBACK TO s");
+      }
+    } finally { await client.query("ROLLBACK"); client.release(); }
   });
   it("every write keeps its rule when the database defaults to repeatable read", async () => {
     const strict = db.runtime({ options: "-c default_transaction_isolation=repeatable\\ read" });

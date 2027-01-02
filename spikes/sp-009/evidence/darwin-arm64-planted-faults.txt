@@ -15,7 +15,7 @@ ok      native mount accepts pages: 2 of 56 tests fail, first "a native mount re
 ok      login keeps the old session: 2 of 56 tests fail, first "a second login replaces the session and keeps the device"
 ok      missing origin accepted: 2 of 56 tests fail, first "our header does not make up for the origin null or a missing origin"
 ok      origin null accepted: 2 of 56 tests fail, first "our header does not make up for the origin null or a missing origin"
-ok      a similar origin with the right start accepted: 6 of 56 tests fail, first "a page on the similar origin https://app.example.test.evil.test changes nothing"
+ok      a similar origin with the right start accepted: 6 of 56 tests fail, first "a page on the similar origin https://app.example.com.example.org changes nothing"
 ok      no CSRF check at the BFF login: 2 of 56 tests fail, first "login, change and logout all need our header and the own origin"
 ok      no CSRF check at the BFF logout: 2 of 56 tests fail, first "login, change and logout all need our header and the own origin"
 ok      rotation starts the 24 hours again: 2 of 56 tests fail, first "rotate, and a new page signs in again with the cookie alone"

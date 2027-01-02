@@ -1,12 +1,17 @@
 // Login and registration together, with real Argon2id and PostgreSQL (M3 decision A8).
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import * as crypto from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Pool } from "../../sp-003/src/m3.ts";
 import { createM3Database, type M3Database } from "../../sp-003/support/m3-db.ts";
 import { addAccounts, emailOf } from "../src/accounts.ts";
 import { login, register, type Replica } from "../src/flows.ts";
 import { KdfGate, KdfOverloadedError } from "../src/kdf-gate.ts";
 import { hashPassword, normalizeForLogin } from "../src/password.ts";
+
+// The real Argon2id, only counted.
+vi.mock("node:crypto", async (original) => { const real = await original<typeof crypto>(); return { ...real, argon2: vi.fn(real.argon2) }; });
+const argon2 = vi.mocked(crypto.argon2);
 
 const right = normalizeForLogin("correct horse battery staple")!;
 const wrong = normalizeForLogin("wrong horse battery staple")!;
@@ -46,7 +51,9 @@ describe("what hides the account", () => {
     const hashes: number[] = [];
     const run = gate.run.bind(gate);
     gate.run = (work) => run(async () => { const started = performance.now(); try { return await work(); } finally { hashes.push(performance.now() - started); } });
+    argon2.mockClear();
     expect(await login(replica({ gate }), emailOf(kind, 90), wrong)).toBe(false);
+    expect(argon2).toHaveBeenCalledTimes(1);
     expect(hashes).toHaveLength(1);
     expect(hashes[0]).toBeGreaterThan(5); // 64 MiB and three passes take longer on any machine
   });
@@ -55,6 +62,22 @@ describe("what hides the account", () => {
       const started = performance.now();
       await flow(replica({ minimumMs: 700 }), email, wrong);
       expect(performance.now() - started).toBeGreaterThanOrEqual(698);
+    }
+  });
+  it.each(["unknown", "pending", "active", "suspended", "locked"] as const)("%s: a login takes the fixed time before and after the hash", async (kind) => {
+    const phases = { before: 0, after: 0 };
+    await login(replica({ phaseMs: 200 }), emailOf(kind, 93), wrong, phases);
+    expect(Math.min(phases.before, phases.after)).toBeGreaterThanOrEqual(198);
+  });
+  it("registration makes one hash in the queue and none beside it, for a taken and a free address", async () => {
+    for (const email of [emailOf("active", 94), "ONEHASH@EXAMPLE.TEST"]) {
+      const gate = new KdfGate({ concurrency: 1, queue: 8, maxWaitMs: 2000 });
+      let inQueue = 0;
+      const run = gate.run.bind(gate);
+      gate.run = (work) => run(async () => { inQueue++; return work(); });
+      argon2.mockClear();
+      await register(replica({ gate }), email, wrong);
+      expect([inQueue, argon2.mock.calls.length]).toEqual([1, 1]);
     }
   });
   it("registration takes the fixed time after the hash for a taken and a free address", async () => {

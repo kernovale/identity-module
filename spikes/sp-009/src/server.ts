@@ -1,9 +1,10 @@
+// The names need a public domain ending. WebKit on Linux does not know ".test" and then treats app and api as two sites.
 // EXPERIMENTAL candidate for the browser transport of M3 (Checkpoint A, A7). Sessions live in memory; the rules of cookies and CSRF are what is tested.
 //
-//   app.example.test    page of the product, and its BFF under /bff
-//   api.example.test    the module with the profile BROWSER_COOKIE, and a native mount under /native
-//   other.example.test  another application of the same site, as an attacker who took it over
-//   evil.test           a foreign site
+//   app.example.com    page of the product, and its BFF under /bff
+//   api.example.com    the module with the profile BROWSER_COOKIE, and a native mount under /native
+//   other.example.com  another application of the same site, as an attacker who took it over
+//   example.org           a foreign site
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -13,8 +14,8 @@ import { connect, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-export const APP = "https://app.example.test";
-export const API = "https://api.example.test";
+export const APP = "https://app.example.com";
+export const API = "https://api.example.com";
 const ABSOLUTE_SECONDS = 86_400;
 const DEVICE_SECONDS = 90 * 86_400;
 
@@ -54,8 +55,8 @@ export class TestServer {
     const directory = mkdtempSync(join(tmpdir(), "sp-009-"));
     let key: Buffer; let cert: Buffer;
     try {
-      execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=example.test",
-        "-addext", "subjectAltName=DNS:*.example.test,DNS:evil.test,DNS:*.example.test.evil.test", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem")], { stdio: "ignore" });
+      execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=example.com",
+        "-addext", "subjectAltName=DNS:*.example.com,DNS:example.org,DNS:*.example.com.example.org", "-keyout", join(directory, "key.pem"), "-out", join(directory, "cert.pem")], { stdio: "ignore" });
       [key, cert] = [readFileSync(join(directory, "key.pem")), readFileSync(join(directory, "cert.pem"))];
     } finally { rmSync(directory, { recursive: true }); }
     const https = createServer({ key, cert }, (request, response) => { void this.#handle(request, response); });
@@ -90,7 +91,7 @@ export class TestServer {
     };
     const page = (html: string) => { seen.status = 200; response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(`<!doctype html><title>${host}</title>${html}`); };
 
-    if (host === "api.example.test") {
+    if (host === "api.example.com") {
       // CORS is the job of the Host.
       const origin = request.headers.origin;
       if (origin !== undefined && (this.cors === "reflects everything" || origin === APP)) {
@@ -101,8 +102,8 @@ export class TestServer {
       if (path.startsWith("/native/")) return origin === undefined ? answer(200, { transport: "NATIVE_TOKEN" }) : answer(403, { code: "CSRF_REJECTED" });
       return this.#module(request, path, cookies, answer);
     }
-    if (host === "app.example.test" && path.startsWith("/bff/")) return this.#host(request, path, cookies, answer);
-    return page(host === "app.example.test" ? "<h1>Product</h1>" : `<h1>Attack</h1><form id="f" method="post" enctype="text/plain"><input name='{"email":"a@example.test","x":"' value='"}'></form>`);
+    if (host === "app.example.com" && path.startsWith("/bff/")) return this.#host(request, path, cookies, answer);
+    return page(host === "app.example.com" ? "<h1>Product</h1>" : `<h1>Attack</h1><form id="f" method="post" enctype="text/plain"><input name='{"email":"a@example.com","x":"' value='"}'></form>`);
   }
 
   #login(): Session { const session: Session = { id: randomUUID(), current: randomBytes(32).toString("base64url"), used: new Set(), live: true, created: Date.now() }; this.sessions.push(session); return session; }

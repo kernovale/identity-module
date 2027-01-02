@@ -230,6 +230,18 @@
    "src/m3.ts",
    "greatest($2, last_activity_at)",
    "$2"
+  ],
+  [
+   "rights for everybody",
+   "sql/m3-candidate-grants.sql",
+   "GRANT SELECT, INSERT, UPDATE, DELETE ON identity.familiar_devices TO :\"runtime\";",
+   "GRANT SELECT, INSERT, UPDATE, DELETE ON identity.familiar_devices TO :\"runtime\", PUBLIC;"
+  ],
+  [
+   "maintenance reads whose device it is",
+   "sql/m3-candidate-grants.sql",
+   "GRANT SELECT (device_id, expires_at)",
+   "GRANT SELECT (device_id, expires_at, account_id)"
   ]
  ]
 }

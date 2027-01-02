@@ -1,0 +1,36 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin-arm64",
+  "rows": [
+    {
+      "parallel": 2,
+      "one account, slowest ms (median)": "3.5",
+      "worst": "7.7",
+      "different accounts": "2.2"
+    },
+    {
+      "parallel": 9,
+      "one account, slowest ms (median)": "11.5",
+      "worst": "21.5",
+      "different accounts": "3.9"
+    },
+    {
+      "parallel": 18,
+      "one account, slowest ms (median)": "28.8",
+      "worst": "55.4",
+      "different accounts": "7.5"
+    },
+    {
+      "parallel": 40,
+      "one account, slowest ms (median)": "71.4",
+      "worst": "104.0",
+      "different accounts": "12.8"
+    },
+    {
+      "parallel": 80,
+      "one account, slowest ms (median)": "72.8",
+      "worst": "218.4",
+      "different accounts": "16.5"
+    }
+  ]
+}
