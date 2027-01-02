@@ -317,6 +317,13 @@ describe("ending sessions", () => {
 });
 
 describe("the list", () => {
+  it("hides a session of an older version, also if nothing revoked it", async () => {
+    const [, mine] = [await signIn(), await signIn()];
+    await db.query(`UPDATE identity.accounts SET security_version = 2 WHERE ${ofOwner}`);
+    await setDeadline(mine.sessionId, "security_version = 2");
+    const page = await api().identity.sessions.list(await principalOf(mine));
+    expect(page.ok && page.value.items.map(({ sessionId }) => sessionId)).toEqual([mine.sessionId]);
+  });
   it("shows live sessions of the caller only, newest first, in pages that lose none", async () => {
     const made: SessionCredentials[] = [];
     for (let i = 0; i < 7; i++) made.push(await signIn());
@@ -373,8 +380,9 @@ describe("counts of refused requests", () => {
     await db.query(`REVOKE INSERT ON identity.rejection_counts FROM ${role}`);
     try {
       refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
-      await new Promise((done) => { setTimeout(done, 1300); });
       refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+      // Nothing is refused later, so only the writer itself can try again.
+      await new Promise((done) => { setTimeout(done, 1300); });
       expect(await counts()).toEqual([]);
     } finally { await db.query(`GRANT INSERT ON identity.rejection_counts TO ${role}`); }
     await expect.poll(counts, { timeout: 5000 }).toEqual([{ event_type: "RATE_LIMIT_EXCEEDED", scope: "LOGIN_IP", n: 2 }]);

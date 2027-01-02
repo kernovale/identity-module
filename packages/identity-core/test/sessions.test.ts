@@ -117,6 +117,7 @@ describe("login and its access token", () => {
   });
   it("counts refused logins that have no event of their own", async () => {
     await identity.authentication.login({ email: "nobody@example.test", password: PASSWORD }, context);
+    expect([world.refusals, events()]).toEqual([["AUTHENTICATION_ATTEMPT LOGIN"], []]);
     await identity.authentication.login({ email: EMAIL, password: "wrong password here" }, context);
     expect(world.refusals).toEqual(["AUTHENTICATION_ATTEMPT LOGIN"]);
     expect(events()).toEqual(["AUTHENTICATION_ATTEMPT FAILURE WRONG_PASSWORD"]);

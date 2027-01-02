@@ -188,12 +188,12 @@ export function createStores(tx: Tx): Transaction {
         return (await end(Prisma.sql`session_id = ${sessionId}::uuid`, reason, now)).length === 1;
       },
       async revokeAll(accountId, reason, now) {
-        // Its idle deadline is never later than the absolute one.
         return (await end(Prisma.sql`account_id = ${accountId}::uuid AND idle_expires_at > ${now}`, reason, now)).map((row) => row.session_id);
       },
       async listLive({ accountId, securityVersion }, now, after, limit) {
         const rows = await tx.sessions.findMany({
-          where: { account_id: accountId, security_version: securityVersion, revoked_at: null, idle_expires_at: { gt: now }, absolute_expires_at: { gt: now },
+          // The idle deadline is never later than the absolute one, which a check of the table guarantees.
+          where: { account_id: accountId, security_version: securityVersion, revoked_at: null, idle_expires_at: { gt: now },
             ...(after && { OR: [{ created_at: { lt: after.createdAt } }, { created_at: after.createdAt, session_id: { lt: after.sessionId } }] }) },
           orderBy: [{ created_at: "desc" }, { session_id: "desc" }], take: limit });
         return rows.map(sessionOf);
