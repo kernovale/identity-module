@@ -170,11 +170,47 @@ describe("the answer to COMMIT is lost", () => {
       await expect(unitOfWork.run(async (tx) => {
         runs++;
         const now = await tx.now();
-        await tx.events.append({ eventId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a11", type: "ACCOUNT_REGISTERED", outcome: "SUCCESS", accountId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a12", occurredAt: now, traceId: null });
+        await tx.events.append([{ eventId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a11", type: "ACCOUNT_REGISTERED", outcome: "SUCCESS", accountId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a12", occurredAt: now, traceId: null }]);
         arm();
       })).rejects.toMatchObject(reason("OUTCOME_UNKNOWN"));
       expect(runs).toBe(1);
       expect(await db.query("SELECT 1 FROM identity.security_events")).toHaveLength(1);
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("the answer to COMMIT of a whole use case is lost", () => {
+  it.each(["login", "refresh"] as const)("at %s: no secret leaves, and a repeated refresh counts as reuse", async (what) => {
+    const healthy = await createApi(db.replica());
+    await healthy.register();
+    await healthy.confirm();
+    const first = await healthy.login();
+    if (!first.ok || first.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
+    const { refreshToken, sessionId } = first.value.session;
+    const target = new URL(db.url("runtime"));
+    let armed = false;
+    const server = createServer((client) => {
+      const upstream = connectSocket(Number(target.port), target.hostname);
+      let committing = false;
+      client.on("data", (data) => { if (armed && data.includes("COMMIT")) committing = true; upstream.write(data); });
+      upstream.on("data", (data) => { if (committing) { client.destroy(); upstream.destroy(); } else client.write(data); });
+      for (const [from, to] of [[client, upstream], [upstream, client]] as const) { from.on("error", () => { to.destroy(); }); from.on("close", () => { to.destroy(); }); }
+    });
+    await new Promise<void>((done) => { server.listen(0, "127.0.0.1", done); });
+    try {
+      const api = await createApi(db.replica(changed((url) => { url.host = `127.0.0.1:${String((server.address() as AddressInfo).port)}`; })));
+      // Signing is the last step, so the next COMMIT is the one of the use case.
+      api.signing = () => { armed = true; return Promise.resolve(); };
+      const error: unknown = await (what === "login" ? api.login() : api.refresh(refreshToken)).catch((e: unknown) => e);
+      expect(error).toMatchObject(reason("OUTCOME_UNKNOWN"));
+      expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(refreshToken);
+      if (what === "login") expect(await db.query("SELECT 1 FROM identity.sessions")).toHaveLength(2);
+      else {
+        expect(await healthy.refresh(refreshToken)).toMatchObject({ ok: false, error: { code: "SESSION_INVALID" } });
+        expect(await db.query("SELECT revoked_reason FROM identity.sessions WHERE session_id = $1", [sessionId])).toEqual([{ revoked_reason: "REFRESH_REUSE" }]);
+      }
     } finally {
       server.close();
     }

@@ -3,7 +3,7 @@ import type { VerificationMode } from "../ports/security.js";
 /** `path` names the setting. Values are never repeated, because a wrong field can hold a secret. */
 export interface ConfigurationProblem {
   readonly path: string;
-  readonly reason: "MISSING" | "UNKNOWN_FIELD" | "INVALID" | "OUT_OF_RANGE" | "NOT_FOUND" | "NOT_MARKED_AS_DEFAULT" | "RETIRED" | "HAS_IDENTITY_PERMISSION" | "NOT_READY" | "DUPLICATE";
+  readonly reason: "MISSING" | "UNKNOWN_FIELD" | "INVALID" | "OUT_OF_RANGE" | "NOT_FOUND" | "NOT_MARKED_AS_DEFAULT" | "RETIRED" | "NOT_AVAILABLE" | "HAS_IDENTITY_PERMISSION" | "NOT_READY" | "DUPLICATE";
 }
 export class IdentityConfigurationError extends Error {
   override readonly name = "IdentityConfigurationError";
@@ -12,7 +12,7 @@ export class IdentityConfigurationError extends Error {
   }
 }
 
-/** [default, lowest, highest], decision A3 of M2, and A9 for the minimum answer time. Only registrations per IP may be weaker than SEC-001. */
+/** [default, lowest, highest], decision A3 of M2, and A9 for the minimum answer time. Sessions and access tokens: A5 of M3. Only registrations per IP may be weaker than SEC-001. */
 const NUMBERS = {
   verification: {
     linkLifetimeSeconds: [3600, 300, 3600],
@@ -29,6 +29,24 @@ const NUMBERS = {
     confirmationsPerIpPerMinute: [30, 1, 60],
     /** Hides how much work an answer needed. Must be longer than a password hash takes on the server. */
     minimumAnswerMs: [500, 100, 2000],
+    loginsPerIpPerMinute: [30, 1, 30],
+    /**
+     * The same for the database work around a password hash, at login and registration. It must be longer than that work takes.
+     * Raise it for a slow database or many replicas (M3 decision B2).
+     */
+    minimumDatabaseMs: [100, 100, 1000],
+    refreshesPerIpPerMinute: [300, 30, 600],
+    /** Only for the current token. A used one is judged before any limit. */
+    refreshesPerSessionPerMinute: [10, 1, 10],
+  },
+  accessTokens: {
+    lifetimeSeconds: [300, 60, 600],
+  },
+  sessions: {
+    idleTimeoutSeconds: [1800, 300, 3600],
+    absoluteLifetimeSeconds: [86_400, 3600, 86_400],
+    /** After the last completed login on the device. */
+    familiarDeviceSeconds: [7_776_000, 86_400, 7_776_000],
   },
   hashing: {
     concurrency: [1, 1, 2],
@@ -56,6 +74,10 @@ export interface IdentityConfiguration {
     readonly confirmationPage: string | null;
   };
   readonly limits: Numbers<"limits">;
+  readonly sessions: Numbers<"sessions">;
+  /** Every product and environment needs its own pair, or it accepts the tokens of another. */
+  readonly accessTokens: Numbers<"accessTokens"> & { readonly issuer: string; readonly audience: string };
+  readonly mfa: { readonly mode: "DISABLED" };
   /** Argon2id parameters are fixed and not listed. */
   readonly hashing: Numbers<"hashing">;
   readonly outbox: Numbers<"outbox">;
@@ -71,6 +93,11 @@ export interface IdentityConfiguration {
 export interface IdentityConfigurationInput {
   readonly verification?: Partial<Numbers<"verification">> & { readonly mode?: VerificationMode; readonly confirmationPage?: string };
   readonly limits?: Partial<Numbers<"limits">>;
+  readonly sessions?: Partial<Numbers<"sessions">>;
+  /** `issuer` is an HTTPS URL of up to 200 characters without query or fragment, which nobody has to serve. `audience` is a name of up to 200 visible ASCII characters. */
+  readonly accessTokens: Partial<Numbers<"accessTokens">> & { readonly issuer: string; readonly audience: string };
+  /** A deliberate choice, so that nobody believes to have a second factor. `OPTIONAL` and `REQUIRED` follow in M4 and are refused until then. */
+  readonly mfa: { readonly mode: "DISABLED" };
   readonly hashing?: Partial<Numbers<"hashing">>;
   readonly outbox?: Partial<Numbers<"outbox">>;
   readonly productWords: readonly string[];
@@ -101,7 +128,7 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
   const unknownFields = (value: Record<string, unknown>, known: readonly string[], prefix: string) => {
     for (const field of Object.keys(value)) if (!known.includes(field)) report(prefix + field, "UNKNOWN_FIELD");
   };
-  unknownFields(source, [...Object.keys(NUMBERS), "productWords", "defaultRole", "trustedProxies"], "");
+  unknownFields(source, [...Object.keys(NUMBERS), "mfa", "productWords", "defaultRole", "trustedProxies"], "");
 
   const section = <S extends Section>(name: S, otherFields: readonly string[] = []): { numbers: Numbers<S>; raw: Record<string, unknown> } => {
     const given = source[name];
@@ -123,9 +150,22 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
   const page = verification.raw["confirmationPage"] ?? null;
   if (page === null ? mode === "LINK" : typeof page !== "string" || !isPage(page)) report("verification.confirmationPage", page === null ? "MISSING" : "INVALID");
 
+  const accessTokens = section("accessTokens", ["issuer", "audience"]);
+  const { issuer, audience } = accessTokens.raw;
+  if (typeof issuer !== "string" || issuer.length > 200 || !isPage(issuer) || !/^https:/i.test(issuer)) report("accessTokens.issuer", issuer === undefined ? "MISSING" : "INVALID");
+  if (typeof audience !== "string" || !/^[!-~]{1,200}$/.test(audience)) report("accessTokens.audience", audience === undefined ? "MISSING" : "INVALID");
+
   const outbox = section("outbox").numbers;
   if (outbox.leaseMs < 2 * outbox.deliveryTimeoutMs) report("outbox.leaseMs", "OUT_OF_RANGE");
   if (outbox.backoffCapMs < outbox.backoffBaseMs) report("outbox.backoffCapMs", "OUT_OF_RANGE");
+
+  const mfa = source["mfa"];
+  if (mfa !== undefined && !isObject(mfa)) report("mfa", "INVALID");
+  else {
+    unknownFields(mfa ?? {}, ["mode"], "mfa.");
+    const mfaMode = mfa?.["mode"];
+    if (mfaMode !== "DISABLED") report("mfa.mode", mfaMode === undefined ? "MISSING" : mfaMode === "OPTIONAL" || mfaMode === "REQUIRED" ? "NOT_AVAILABLE" : "INVALID");
+  }
 
   const productWords = strings(source["productWords"]);
   if (productWords === undefined) report("productWords", source["productWords"] === undefined ? "MISSING" : "INVALID");
@@ -141,10 +181,14 @@ export function readConfiguration(input: unknown): { readonly configuration?: Id
 
   const limits = section("limits").numbers;
   const hashing = section("hashing").numbers;
+  const sessions = section("sessions").numbers;
   if (problems.length > 0) return { problems };
   return { problems, configuration: Object.freeze({
     verification: Object.freeze({ ...verification.numbers, mode: mode as VerificationMode, confirmationPage: page as string | null }),
     limits: Object.freeze(limits),
+    sessions: Object.freeze(sessions),
+    accessTokens: Object.freeze({ ...accessTokens.numbers, issuer: issuer as string, audience: audience as string }),
+    mfa: Object.freeze({ mode: "DISABLED" }),
     hashing: Object.freeze(hashing),
     outbox: Object.freeze(outbox),
     productWords: productWords ?? [],

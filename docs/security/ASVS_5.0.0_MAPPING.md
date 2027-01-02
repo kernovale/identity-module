@@ -16,7 +16,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | G1 | V6.3.3 | Level 2 requires MFA, or two combined factors, to access the application. MFA-001 makes it a policy with an optional mode | Three modes stay. The Host must choose one; only `REQUIRED` meets the control |
 | G2 | V6.5.5 | A TOTP may live 30 seconds at most. MFA-001 accepts one step either side, so up to about 90 seconds. Single use is still enforced | Accepted deviation: one step either side, single use |
 | G3 | V3.3.1, V3.3.3 | Cookies need a `__Host-` name. The OpenAPI draft uses `identity_bff`, `identity_refresh` and `identity_workflow` | Rename with `__Host-` in M3 |
-| G4 | V11.2.3 | 128-bit strength needs RSA 3072. The specification sets no key size | ES256 replaces RS256. SP-005 is repeated before M3 |
+| G4 | V11.2.3 | 128-bit strength needs RSA 3072. The specification sets no key size | ES256 replaces RS256. SP-005 was repeated on 2027-01-02 |
 | G5 | V6.2.8 | Passwords must be verified unmodified. PWD-001 normalizes to NFC | Accepted deviation: keep NFC |
 | G6 | V6.1.2, V6.2.4, V6.2.11, V6.2.12 | Common, breached and context-specific lists are needed. Only the mechanism exists | Built-in list of long common passwords, Host product words and the user's email. The Host can replace the list. V6.2.12 stays a gap without a larger breach source |
 | G7 | V7.1.2 | The number of parallel sessions must be documented | No limit; every session is visible and revocable |
@@ -166,10 +166,10 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V8.2.3 | 2 | Module | ADMIN-003 | Projections and strict DTOs | Pending |
 | V8.3.1 | 1 | Module | AUTHZ-002 | Checks in Core, not only in guards | Pending |
 | V8.4.1 | 2 | Module | INF-001 | One deployment per product; token audience tests, SP-005 | Pending |
-| V9.1.1 | 1 | Module | SES-001 | SP-005 (RS256 only) | Pending |
-| V9.1.2 | 1 | Module | SES-001 | ES256 only; SP-005 tested RS256, repeat before M3 | Pending |
+| V9.1.1 | 1 | Module | SES-001 | SP-005 (ES256) | Pending |
+| V9.1.2 | 1 | Module | SES-001 | ES256 only; SP-005 | Pending |
 | V9.1.3 | 1 | Module | SES-001 | Keyring only, no jku or jwk; SP-005 | Pending |
-| V9.2.1 | 1 | Module | SES-001 | SP-005 (RS256 only) | Pending |
+| V9.2.1 | 1 | Module | SES-001 | SP-005 (ES256) | Pending |
 | V9.2.2 | 2 | Module | SES-001 | typ check; SP-005 | Pending |
 | V9.2.3 | 2 | Module | SES-001 | Audience check; SP-005 | Pending |
 | V9.2.4 | 2 | Module | INF-001 | One issuer, audience and key set per product | Pending |
@@ -215,7 +215,7 @@ Decided by the maintainer on 2027-01-01. "Conflict" describes the state before t
 | V11.4.3 | 2 | Module | SEC-002 | SHA-256 | Pending |
 | V11.4.4 | 2 | N/A | – | No keys are derived from passwords | N/A |
 | V11.5.1 | 2 | Module | SEC-002 | Accepted deviation G12: the 6-digit email code has about 20 bits | Deviation |
-| V11.6.1 | 2 | Module | SEC-002 | ES256; key checks at startup, SP-005 tested RS256, repeat before M3 | Pending |
+| V11.6.1 | 2 | Module | SEC-002 | ES256; key checks at startup, SP-005 | Pending |
 | V12.1.1 | 1 | Host | SEC-004 | Host ingress | Pending |
 | V12.1.2 | 2 | Host | SEC-004 | Host ingress | Pending |
 | V12.1.3 | 2 | Host | SEC-004 | Only if the Host uses mTLS | Pending |

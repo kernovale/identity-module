@@ -1,0 +1,133 @@
+{
+ "tests": [
+  "tests"
+ ],
+ "faults": [
+  [
+   "no Origin check",
+   "src/server.ts",
+   "typeof headers.origin === \"string\" && allowed.includes(headers.origin) && headers[\"x-identity-csrf\"] === \"1\"",
+   "headers[\"x-identity-csrf\"] === \"1\""
+  ],
+  [
+   "no header check",
+   "src/server.ts",
+   " && headers[\"x-identity-csrf\"] === \"1\"",
+   ""
+  ],
+  [
+   "origin compared by prefix",
+   "src/server.ts",
+   "allowed.includes(headers.origin)",
+   "allowed.some((o) => o.startsWith(headers.origin!))"
+  ],
+  [
+   "SameSite None",
+   "src/server.ts",
+   "SameSite=Strict`;",
+   "SameSite=None`;"
+  ],
+  [
+   "readable by scripts",
+   "src/server.ts",
+   "Secure; HttpOnly;",
+   "Secure;"
+  ],
+  [
+   "without __Host-",
+   "src/server.ts",
+   "  `__Host-${name}=",
+   "  `${name}="
+  ],
+  [
+   "with Domain",
+   "src/server.ts",
+   "Path=/; Max-Age",
+   "Domain=example.com; Path=/; Max-Age"
+  ],
+  [
+   "narrow path",
+   "src/server.ts",
+   "Path=/; Max-Age",
+   "Path=/sessions; Max-Age"
+  ],
+  [
+   "not Secure",
+   "src/server.ts",
+   "Secure; HttpOnly",
+   "HttpOnly"
+  ],
+  [
+   "logout keeps the cookie",
+   "src/server.ts",
+   "answer(204, undefined, [clear]);\n      default",
+   "answer(204);\n      default"
+  ],
+  [
+   "outage clears the cookie",
+   "src/server.ts",
+   "retrySafe: true });",
+   "retrySafe: true }, [clear]);"
+  ],
+  [
+   "rotation extends the cookie",
+   "src/server.ts",
+   "Math.floor((old.created - Date.now()) / 1000) + ABSOLUTE_SECONDS",
+   "2 * ABSOLUTE_SECONDS"
+  ],
+  [
+   "native mount accepts pages",
+   "src/server.ts",
+   "return origin === undefined ?",
+   "return true ?"
+  ],
+  [
+   "login keeps the old session",
+   "src/server.ts",
+   "if (old) old.live = false; // REPLACED",
+   ""
+  ],
+  [
+   "missing origin accepted",
+   "src/server.ts",
+   "typeof headers.origin === \"string\" && allowed.includes(headers.origin)",
+   "(headers.origin === undefined || allowed.includes(headers.origin))"
+  ],
+  [
+   "origin null accepted",
+   "src/server.ts",
+   "allowed.includes(headers.origin)",
+   "(headers.origin === \"null\" || allowed.includes(headers.origin))"
+  ],
+  [
+   "a similar origin with the right start accepted",
+   "src/server.ts",
+   "allowed.includes(headers.origin)",
+   "allowed.some((o) => headers.origin!.startsWith(o))"
+  ],
+  [
+   "no CSRF check at the BFF login",
+   "src/server.ts",
+   "    if (!passesCsrf(request.headers, this.allowedOrigins)) return answer(403, { code: \"CSRF_REJECTED\" });\n    if (path === \"/bff/login\")",
+   "    if (path !== \"/bff/login\" && !passesCsrf(request.headers, this.allowedOrigins)) return answer(403, { code: \"CSRF_REJECTED\" });\n    if (path === \"/bff/login\")"
+  ],
+  [
+   "no CSRF check at the BFF logout",
+   "src/server.ts",
+   "    if (!passesCsrf(request.headers, this.allowedOrigins)) return answer(403, { code: \"CSRF_REJECTED\" });\n    if (path === \"/bff/login\")",
+   "    if (path !== \"/bff/logout\" && !passesCsrf(request.headers, this.allowedOrigins)) return answer(403, { code: \"CSRF_REJECTED\" });\n    if (path === \"/bff/login\")"
+  ],
+  [
+   "rotation starts the 24 hours again",
+   "src/server.ts",
+   "Math.floor((old.created - Date.now()) / 1000) + ABSOLUTE_SECONDS",
+   "ABSOLUTE_SECONDS"
+  ],
+  [
+   "reuse not detected",
+   "src/server.ts",
+   "if (old.used.has(presented!)) { old.live = false; return answer(401",
+   "if (old.used.has(presented!)) { return answer(401"
+  ]
+ ]
+}

@@ -1,0 +1,413 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin-arm64",
+  "secondsPerCell": 8,
+  "hashMs": 23.757683299999997,
+  "lightClients": 8,
+  "rows": [
+    {
+      "flow": "login",
+      "load": "light",
+      "design": "minimum only",
+      "minimum ms": 500,
+      "samples": 28,
+      "median ms": 501,
+      "p95 ms": 503,
+      "worst kind": "0.84 active",
+      "control": "0.68",
+      "\u00b1 noise": "0.19"
+    },
+    {
+      "flow": "login",
+      "load": "full queue",
+      "design": "minimum only",
+      "minimum ms": 100,
+      "samples": 113,
+      "median ms": 212,
+      "p95 ms": 227,
+      "worst kind": "0.79 active",
+      "control": "0.45",
+      "\u00b1 noise": "0.09"
+    },
+    {
+      "flow": "login",
+      "load": "near the minimum",
+      "design": "minimum only",
+      "minimum ms": 212,
+      "samples": 110,
+      "median ms": 213,
+      "p95 ms": 215,
+      "worst kind": "0.63 pending",
+      "control": "0.57",
+      "\u00b1 noise": "0.10"
+    },
+    {
+      "flow": "login",
+      "load": "light",
+      "design": "fixed phases",
+      "minimum ms": 500,
+      "samples": 108,
+      "median ms": 502,
+      "p95 ms": 503,
+      "worst kind": "0.46 locked",
+      "control": "0.52",
+      "\u00b1 noise": "0.10"
+    },
+    {
+      "flow": "login",
+      "load": "full queue",
+      "design": "fixed phases",
+      "minimum ms": 100,
+      "samples": 299,
+      "median ms": 224,
+      "p95 ms": 227,
+      "worst kind": "0.52 active",
+      "control": "0.49",
+      "\u00b1 noise": "0.06"
+    },
+    {
+      "flow": "login",
+      "load": "near the minimum",
+      "design": "fixed phases",
+      "minimum ms": 224,
+      "samples": 299,
+      "median ms": 225,
+      "p95 ms": 226,
+      "worst kind": "0.57 suspended",
+      "control": "0.51",
+      "\u00b1 noise": "0.06"
+    },
+    {
+      "flow": "register",
+      "load": "light",
+      "design": "minimum only",
+      "minimum ms": 500,
+      "samples": 28,
+      "median ms": 501,
+      "p95 ms": 502,
+      "worst kind": "0.12 suspended",
+      "control": "0.65",
+      "\u00b1 noise": "0.19"
+    },
+    {
+      "flow": "register",
+      "load": "full queue",
+      "design": "minimum only",
+      "minimum ms": 100,
+      "samples": 110,
+      "median ms": 213,
+      "p95 ms": 227,
+      "worst kind": "0.21 active",
+      "control": "0.45",
+      "\u00b1 noise": "0.09"
+    },
+    {
+      "flow": "register",
+      "load": "near the minimum",
+      "design": "minimum only",
+      "minimum ms": 213,
+      "samples": 108,
+      "median ms": 213,
+      "p95 ms": 214,
+      "worst kind": "0.32 suspended",
+      "control": "0.42",
+      "\u00b1 noise": "0.10"
+    },
+    {
+      "flow": "register",
+      "load": "light",
+      "design": "fixed phases",
+      "minimum ms": 500,
+      "samples": 108,
+      "median ms": 502,
+      "p95 ms": 503,
+      "worst kind": "0.39 active",
+      "control": "0.50",
+      "\u00b1 noise": "0.10"
+    },
+    {
+      "flow": "register",
+      "load": "full queue",
+      "design": "fixed phases",
+      "minimum ms": 100,
+      "samples": 320,
+      "median ms": 212,
+      "p95 ms": 216,
+      "worst kind": "0.43 locked",
+      "control": "0.45",
+      "\u00b1 noise": "0.06"
+    },
+    {
+      "flow": "register",
+      "load": "near the minimum",
+      "design": "fixed phases",
+      "minimum ms": 212,
+      "samples": 320,
+      "median ms": 213,
+      "p95 ms": 217,
+      "worst kind": "0.41 pending",
+      "control": "0.50",
+      "\u00b1 noise": "0.06"
+    }
+  ],
+  "phaseRows": [
+    {
+      "flow": "login",
+      "design": "minimum only",
+      "kind": "pending",
+      "samples": 42,
+      "separation": "1.00",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "3.97",
+      "p95 ms": "6.8",
+      "max ms": "14.7"
+    },
+    {
+      "flow": "login",
+      "design": "minimum only",
+      "kind": "active",
+      "samples": 43,
+      "separation": "1.00",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "5.71",
+      "p95 ms": "9.2",
+      "max ms": "11.9"
+    },
+    {
+      "flow": "login",
+      "design": "minimum only",
+      "kind": "suspended",
+      "samples": 40,
+      "separation": "1.00",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "3.95",
+      "p95 ms": "6.9",
+      "max ms": "7.4"
+    },
+    {
+      "flow": "login",
+      "design": "minimum only",
+      "kind": "locked",
+      "samples": 42,
+      "separation": "1.00",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "4.67",
+      "p95 ms": "7.5",
+      "max ms": "18.3"
+    },
+    {
+      "flow": "login",
+      "design": "minimum only",
+      "kind": "control",
+      "samples": 42,
+      "separation": "0.46",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "0.03",
+      "p95 ms": "3.0",
+      "max ms": "3.3"
+    },
+    {
+      "flow": "login",
+      "design": "fixed phases",
+      "kind": "pending",
+      "samples": 118,
+      "separation": "0.50",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.06",
+      "p95 ms": "203.6",
+      "max ms": "204.5"
+    },
+    {
+      "flow": "login",
+      "design": "fixed phases",
+      "kind": "active",
+      "samples": 118,
+      "separation": "0.51",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.14",
+      "p95 ms": "203.2",
+      "max ms": "203.9"
+    },
+    {
+      "flow": "login",
+      "design": "fixed phases",
+      "kind": "suspended",
+      "samples": 119,
+      "separation": "0.52",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.18",
+      "p95 ms": "203.1",
+      "max ms": "204.1"
+    },
+    {
+      "flow": "login",
+      "design": "fixed phases",
+      "kind": "locked",
+      "samples": 117,
+      "separation": "0.52",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.12",
+      "p95 ms": "203.7",
+      "max ms": "204.7"
+    },
+    {
+      "flow": "login",
+      "design": "fixed phases",
+      "kind": "control",
+      "samples": 117,
+      "separation": "0.53",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.22",
+      "p95 ms": "203.3",
+      "max ms": "204.2"
+    },
+    {
+      "flow": "register",
+      "design": "minimum only",
+      "kind": "pending",
+      "samples": 40,
+      "separation": "0.02",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "-2.10",
+      "p95 ms": "4.3",
+      "max ms": "9.5"
+    },
+    {
+      "flow": "register",
+      "design": "minimum only",
+      "kind": "active",
+      "samples": 42,
+      "separation": "0.04",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "-2.07",
+      "p95 ms": "4.3",
+      "max ms": "6.8"
+    },
+    {
+      "flow": "register",
+      "design": "minimum only",
+      "kind": "suspended",
+      "samples": 41,
+      "separation": "0.05",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "-1.93",
+      "p95 ms": "5.0",
+      "max ms": "16.6"
+    },
+    {
+      "flow": "register",
+      "design": "minimum only",
+      "kind": "locked",
+      "samples": 39,
+      "separation": "0.01",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "-2.00",
+      "p95 ms": "4.5",
+      "max ms": "5.5"
+    },
+    {
+      "flow": "register",
+      "design": "minimum only",
+      "kind": "control",
+      "samples": 41,
+      "separation": "0.47",
+      "\u00b1 noise": "0.06",
+      "median gap ms": "-0.18",
+      "p95 ms": "6.9",
+      "max ms": "9.6"
+    },
+    {
+      "flow": "register",
+      "design": "fixed phases",
+      "kind": "pending",
+      "samples": 124,
+      "separation": "0.45",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.06",
+      "p95 ms": "101.7",
+      "max ms": "102.7"
+    },
+    {
+      "flow": "register",
+      "design": "fixed phases",
+      "kind": "active",
+      "samples": 125,
+      "separation": "0.53",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "0.11",
+      "p95 ms": "102.1",
+      "max ms": "102.9"
+    },
+    {
+      "flow": "register",
+      "design": "fixed phases",
+      "kind": "suspended",
+      "samples": 124,
+      "separation": "0.49",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.08",
+      "p95 ms": "102.1",
+      "max ms": "102.7"
+    },
+    {
+      "flow": "register",
+      "design": "fixed phases",
+      "kind": "locked",
+      "samples": 125,
+      "separation": "0.46",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.07",
+      "p95 ms": "101.9",
+      "max ms": "102.7"
+    },
+    {
+      "flow": "register",
+      "design": "fixed phases",
+      "kind": "control",
+      "samples": 125,
+      "separation": "0.46",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.03",
+      "p95 ms": "101.8",
+      "max ms": "102.2"
+    }
+  ],
+  "parallelRows": [
+    {
+      "design": "minimum only",
+      "kind": "active",
+      "samples": 180,
+      "separation": "1.00",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "11.12",
+      "max ms": "24.6"
+    },
+    {
+      "design": "minimum only",
+      "kind": "control",
+      "samples": 90,
+      "separation": "0.48",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.00",
+      "max ms": "0.0"
+    },
+    {
+      "design": "fixed phases",
+      "kind": "active",
+      "samples": 180,
+      "separation": "0.51",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.15",
+      "max ms": "104.0"
+    },
+    {
+      "design": "fixed phases",
+      "kind": "control",
+      "samples": 90,
+      "separation": "0.43",
+      "\u00b1 noise": "0.04",
+      "median gap ms": "-0.44",
+      "max ms": "103.6"
+    }
+  ]
+}

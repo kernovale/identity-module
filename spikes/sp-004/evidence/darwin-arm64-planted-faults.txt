@@ -1,0 +1,14 @@
+ok      CONTROL, unchanged: 0 of 19 tests fail
+ok      login skips the queue: 8 of 19 tests fail, first "one queue for both: with one place busy, 8 of 60 are served, the rest refused at once, counting nothing, and memory stays bounded"
+ok      pause only after success: 1 of 19 tests fail, first "a failed decision takes the fixed time too"
+ok      transaction open while hashing: 1 of 19 tests fail, first "while a password is hashed"
+ok      pause holds the queue: 7 of 19 tests fail, first "unknown: a login makes exactly one real hash, in the queue"
+ok      no hash for an unknown address: 1 of 19 tests fail, first "unknown: a login makes exactly one real hash, in the queue"
+ok      a cheap hash for an unknown address: 1 of 19 tests fail, first "unknown: a login makes exactly one real hash, in the queue"
+ok      login ignores the minimum: 1 of 19 tests fail, first "login takes the minimum time for a known and an unknown address"
+ok      registration ignores the minimum: 1 of 19 tests fail, first "register takes the minimum time for a known and an unknown address"
+ok      no fixed time after the hash at registration: 1 of 19 tests fail, first "registration takes the fixed time after the hash for a taken and a free address"
+ok      no pause after the hash for an unknown address: 1 of 19 tests fail, first "unknown: a login takes the fixed time before and after the hash"
+ok      no pause before the hash for an unknown address: 1 of 19 tests fail, first "unknown: a login takes the fixed time before and after the hash"
+ok      a second hash beside the queue for a taken address: 1 of 19 tests fail, first "registration makes one hash in the queue and none beside it, for a taken and a free address"
+sp-004: 12 faults, 0 problems

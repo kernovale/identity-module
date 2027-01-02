@@ -1,9 +1,11 @@
 // The accepted HTTP contract (A6) with everything real: Express, Core, Argon2id, PostgreSQL, worker.
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { MemoryBffSessions } from "../../examples/nestjs-api/src/bff-sessions.js";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity, type KeyDefinition } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
-import { closeAll, CONFIRM, post, REGISTER, RESEND, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
+import { closeAll, CONFIRM, cookiesOf, CURRENT, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, SESSIONS, start, transportOf, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import type { TransportProfile } from "../../packages/identity-nestjs/src/index.js";
 import type { IdentityPersistence } from "../../packages/identity-prisma/src/index.js";
 import { admin } from "../../packages/identity-prisma/test/server.js";
 import { clear, createDatabase, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
@@ -12,28 +14,29 @@ import { FAST, TestSender } from "./support.js";
 let db: TestDatabase;
 let persistence: IdentityPersistence;
 beforeAll(async () => { db = await createDatabase(); persistence = db.replica(); });
-afterEach(async () => { await closeAll(); await clear(db); });
+afterEach(async () => { vi.useRealTimers(); await closeAll(); await clear(db); });
 afterAll(async () => { await db.close(); });
 
 const PASSWORD = "violet harbour lantern";
 const OTHER = "copper meadow telescope";
-const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
 const CODE: IdentityConfigurationInput = { ...LINK, verification: { mode: "OTP" } };
-const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
 
-async function open(input: IdentityConfigurationInput, emailCode: readonly KeyDefinition[] = ring.emailCode) {
+async function open(input: IdentityConfigurationInput, emailCode: readonly KeyDefinition[] = ring.emailCode, profile: TransportProfile = "BROWSER_COOKIE") {
   const identity = await createIdentity(input, (configuration) => {
     const security = createNodeSecurity(configuration, { keys: { ...ring, emailCode } });
-    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe: () => undefined, checks: [...security.checks, persistence.check] };
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: () => undefined, checks: [...security.checks, persistence.check] };
   });
   const sender = new TestSender();
   const worker = await createMailWorker(checkConfiguration(input), { queue: persistence.outbox, keys: ring.outbox, checks: [], mail: sender });
-  const { port, events } = await start(identity);
+  const { port, events } = await start(identity, { transport: profile === "WEB_BFF" ? transportOf(profile, new MemoryBffSessions(identity)) : transportOf(profile) });
   let client = 0;
   /** Every request comes from another address, unless one is given. */
-  const call = (path: string, body: unknown, ip = `198.51.${String(100 + (client >> 8))}.${String(client++ & 255)}`) => post(port, path, body, { "x-forwarded-for": ip });
+  const call = (path: string, body: unknown, ip?: string, headers: Record<string, string> = {}) => post(port, path, body, { "x-forwarded-for": ip ?? nextAddress(), ...headers });
+  const nextAddress = () => `198.51.${String(100 + (client >> 8))}.${String(client++ & 255)}`;
   return {
-    call, events,
+    call, events, port,
     register: (email: string, password = PASSWORD, ip?: string) => call(REGISTER, { email, password }, ip),
     resend: (email: string, ip?: string) => call(RESEND, { email }, ip),
     confirm: (body: object) => call(CONFIRM, { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", ...body }),
@@ -231,5 +234,113 @@ describe("503", () => {
     expect((await register(`user${String(failed)}@example.test`)).status).toBe(202);
     expect(await statusOf(`user${String(failed)}@example.test`)).toBe("PENDING_VERIFICATION");
     expect((await db.query("SELECT 1 FROM identity.outbox_messages")).length).toBe(statuses.filter((status) => status === 202).length + 1);
+  });
+});
+
+describe("login and sessions", () => {
+  const EMAIL = "owner@example.test";
+  /** Registers and activates, then returns what a client of this profile does. */
+  async function signedUp(profile: TransportProfile) {
+    const world = await open(LINK, ring.emailCode, profile);
+    await world.register(EMAIL);
+    expect((await world.confirm({ proofToken: await world.proof(EMAIL), password: PASSWORD })).status).toBe(204);
+    const page = profile === "NATIVE_TOKEN" ? {} : FROM_PAGE;
+    const login = (password = PASSWORD, cookie = "", email = EMAIL) => world.call(LOGIN, { email, password, deviceName: "Laptop" }, undefined, { ...page, cookie });
+    const change = (path: string, headers: Record<string, string>, body: object = {}) => world.call(path, body, undefined, { ...page, ...headers });
+    const get = (path: string, headers: Record<string, string>) => send(world.port, path, { method: "GET", headers });
+    return { ...world, login, change, get };
+  }
+  const bearer = ({ json }: Answer) => ({ authorization: `Bearer ${((json["session"] ?? json) as { accessToken: string }).accessToken}` });
+  const cookie = (answer: Answer) => cookiesOf(answer).join("; ");
+  const reasonsInDatabase = async () => (await db.query<{ reason: string | null }>("SELECT revoked_reason AS reason FROM identity.sessions ORDER BY created_at")).map(({ reason }) => reason);
+
+  it("BROWSER_COOKIE: login, refresh, a stolen cookie, and logout", async () => {
+    const { login, change, get } = await signedUp("BROWSER_COOKIE");
+    const first = await login();
+    expect((await get(CURRENT, bearer(first))).json).toMatchObject({ current: true, deviceName: "Laptop" });
+    const next = await change(REFRESH, { cookie: cookie(first) });
+    expect(next.status).toBe(200);
+    expect((await get(CURRENT, bearer(next))).status).toBe(200);
+    // Someone uses the old cookie: that ends the session for everyone.
+    const reused = await change(REFRESH, { cookie: cookie(first) });
+    expect([...code(reused), cookie(reused)]).toEqual([401, "SESSION_INVALID", "__Host-identity_refresh="]);
+    for (const answer of [first, next]) expect(code(await get(CURRENT, bearer(answer)))).toEqual([401, "SESSION_INVALID"]);
+    expect(code(await change(REFRESH, { cookie: cookie(next) }))).toEqual([401, "SESSION_INVALID"]);
+
+    const second = await login();
+    expect((await change(LOGOUT, { cookie: cookie(second) })).status).toBe(204);
+    expect(code(await get(CURRENT, bearer(second)))).toEqual([401, "SESSION_INVALID"]);
+    expect((await change(LOGOUT, { cookie: cookie(second) })).status).toBe(204);
+    expect(await reasonsInDatabase()).toEqual(["REFRESH_REUSE", "LOGOUT"]);
+  });
+  it("BROWSER_COOKIE: a second login in the same browser ends the first session, and knows the device", async () => {
+    const { login, get } = await signedUp("BROWSER_COOKIE");
+    const first = await login();
+    const second = await login(PASSWORD, cookie(first));
+    expect((await get(CURRENT, bearer(first))).status).toBe(401);
+    expect((await get(SESSIONS, bearer(second))).json).toMatchObject({ items: [{ current: true }], nextCursor: null, hasMore: false });
+    expect(await db.query("SELECT 1 FROM identity.familiar_devices")).toHaveLength(1);
+  });
+  it("NATIVE_TOKEN: pages of sessions, refresh from the body, and logout with either token", async () => {
+    const { login, change, get } = await signedUp("NATIVE_TOKEN");
+    const all = [await login(), await login(), await login()];
+    const tokens = bearer(all[0] as Answer);
+    const first = (await get(`${SESSIONS}?limit=2`, tokens)).json as { items: { sessionId: string }[]; nextCursor: string; hasMore: boolean };
+    const rest = (await get(`${SESSIONS}?limit=2&cursor=${encodeURIComponent(first.nextCursor)}`, tokens)).json as typeof first;
+    expect([first.hasMore, rest.hasMore, rest.nextCursor]).toEqual([true, false, null]);
+    expect(new Set([...first.items, ...rest.items].map(({ sessionId }) => sessionId)).size).toBe(3);
+    expect(code(await get(`${SESSIONS}?cursor=x`, tokens))).toEqual([400, "VALIDATION_FAILED"]);
+
+    const { refreshToken } = (all[1] as Answer).json["session"] as { refreshToken: string };
+    const next = await change(REFRESH, {}, { refreshToken });
+    expect(next.json).toMatchObject({ transport: "NATIVE_TOKEN", refreshToken: expect.not.stringContaining(refreshToken) as unknown });
+    expect((await change(LOGOUT, {}, { refreshToken: next.json["refreshToken"] })).status).toBe(204);
+    expect((await change(LOGOUT, tokens)).status).toBe(204);
+    expect((await reasonsInDatabase()).filter((reason) => reason === null)).toHaveLength(1);
+  });
+  it("WEB_BFF: many requests at once refresh once, and logout ends the session", async () => {
+    const { login, change, get } = await signedUp("WEB_BFF");
+    const headers = { cookie: cookie(await login()) };
+    expect((await get(CURRENT, headers)).status).toBe(200);
+    expect(await db.query("SELECT 1 FROM identity.refresh_tokens")).toHaveLength(1);
+    // Only the store of the Host reads this clock. Core asks the database.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 280_000 });
+    const answers = await Promise.all(Array.from({ length: 12 }, () => get(CURRENT, headers)));
+    expect(answers.map(({ status }) => status)).toEqual(Array(12).fill(200));
+    expect(await db.query("SELECT 1 FROM identity.refresh_tokens")).toHaveLength(2);
+    expect((await change(LOGOUT, headers)).status).toBe(204);
+    expect(code(await get(CURRENT, headers))).toEqual([401, "SESSION_INVALID"]);
+    expect(await reasonsInDatabase()).toEqual(["LOGOUT"]);
+  });
+  it("WEB_BFF: a session that ended elsewhere is forgotten, and an outage is no logout", async () => {
+    const { login, get } = await signedUp("WEB_BFF");
+    const headers = { cookie: cookie(await login()) };
+    await admin(`ALTER DATABASE ${db.name} ALLOW_CONNECTIONS false`);
+    try {
+      await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${db.name}'`);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 280_000 });
+      expect(code(await get(CURRENT, headers))).toEqual([503, "IDENTITY_UNAVAILABLE"]);
+    } finally {
+      await admin(`ALTER DATABASE ${db.name} ALLOW_CONNECTIONS true`);
+    }
+    expect((await get(CURRENT, headers)).status).toBe(200);
+    await db.query("UPDATE identity.sessions SET revoked_at = now(), revoked_reason = 'REVOKED_BY_OWNER'");
+    expect(code(await get(CURRENT, headers))).toEqual([401, "SESSION_INVALID"]);
+  });
+  it.each(["BROWSER_COOKIE", "NATIVE_TOKEN", "WEB_BFF"] as const)("%s: a failed login shows nothing about the address", async (profile) => {
+    const { login, register } = await signedUp(profile);
+    await register("pending@example.test");
+    const answers = [await login(OTHER), await login(OTHER, "", "nobody@example.test"), await login(OTHER, "", "pending@example.test"), await login(PASSWORD, "", "pending@example.test")];
+    expect(code(answers[0] as Answer)).toEqual([400, "AUTHENTICATION_FAILED"]);
+    expect(new Set(answers.map(visible)).size).toBe(1);
+    expect(await reasonsInDatabase()).toEqual([]);
+  });
+  it("counts what the CSRF check refuses", async () => {
+    const { call } = await signedUp("BROWSER_COOKIE");
+    for (const path of [LOGIN, REFRESH, REFRESH]) expect((await call(path, {}, undefined, { ...FROM_PAGE, origin: "https://other.example.test" })).status).toBe(403);
+    // Waits until the counts are written.
+    await db.closeReplicas();
+    persistence = db.replica();
+    expect(await db.query("SELECT scope, sum(count)::integer AS n FROM identity.rejection_counts WHERE event_type = 'CSRF_REJECTED' GROUP BY 1 ORDER BY 1")).toEqual([{ scope: "LOGIN", n: 1 }, { scope: "REFRESH", n: 2 }]);
   });
 });

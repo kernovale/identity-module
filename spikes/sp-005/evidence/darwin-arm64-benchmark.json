@@ -1,0 +1,49 @@
+{
+  "node": "v24.24.0",
+  "platform": "darwin-arm64",
+  "rounds": 2000,
+  "rows": [
+    {
+      "key": "ES256",
+      "operation": "sign",
+      "p50 ms": "0.029",
+      "p99 ms": "0.046",
+      "token bytes": 452
+    },
+    {
+      "key": "ES256",
+      "operation": "verify",
+      "p50 ms": "0.050",
+      "p99 ms": "0.064",
+      "token bytes": 452
+    },
+    {
+      "key": "RS256-2048",
+      "operation": "sign",
+      "p50 ms": "0.326",
+      "p99 ms": "0.489",
+      "token bytes": 708
+    },
+    {
+      "key": "RS256-2048",
+      "operation": "verify",
+      "p50 ms": "0.026",
+      "p99 ms": "0.034",
+      "token bytes": 708
+    },
+    {
+      "key": "RS256-3072",
+      "operation": "sign",
+      "p50 ms": "0.904",
+      "p99 ms": "1.215",
+      "token bytes": 878
+    },
+    {
+      "key": "RS256-3072",
+      "operation": "verify",
+      "p50 ms": "0.032",
+      "p99 ms": "0.043",
+      "token bytes": 878
+    }
+  ]
+}

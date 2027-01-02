@@ -27,6 +27,12 @@ export const defaultTemplate: MailTemplate = ({ content, expiresAt }, product) =
       text: `Someone asked to register this email address at ${product}, or to confirm it again.\n\nThe address already belongs to an account, so nothing was changed. If this was you, sign in as usual. If not, you can ignore this email.\n`,
     };
   }
+  if (content.type === "REFRESH_TOKEN_REUSE_NOTICE") {
+    return {
+      subject: `One of your sessions at ${product} was ended`,
+      text: `We ended one of your sessions at ${product}, because its sign-in data was used twice. Somebody may have copied it, or a connection failed at the wrong moment.\n\nYour other sessions still work. Sign in again on the device that was signed out. If that happens again or you notice something unusual, contact ${product}.\n`,
+    };
+  }
   const until = `${expiresAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
   const proof = "link" in content ? `Open this link to confirm your email address:\n\n${content.link}` : `Enter this code to confirm your email address:\n\n${content.code}`;
   return {

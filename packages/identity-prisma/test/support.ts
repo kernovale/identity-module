@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { createIdentity, type IdentityConfigurationInput, type IdentityModule, type MailContent } from "@kernovale/identity-core";
+import { createIdentity, type IdentityConfigurationInput, type IdentityModule, type IdentityPorts, type MailContent } from "@kernovale/identity-core";
+import { SessionService } from "../../identity-core/dist/application/sessions.js";
 import pg from "pg";
 import { inject } from "vitest";
 import { createPersistence, type IdentityPersistence } from "../src/index.js";
@@ -85,22 +86,30 @@ export async function createDatabase(): Promise<TestDatabase> {
 }
 
 export const linkMode: IdentityConfigurationInput = {
-  verification: { mode: "LINK", confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: "none" };
+  verification: { mode: "LINK", confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none" };
 export const codeMode: IdentityConfigurationInput = { ...linkMode, verification: { mode: "OTP" } };
 
 /** Core with real persistence. Cryptography is replaced by something short, M2.4 brings the real one. */
 export interface Api {
   readonly identity: IdentityModule;
+  /** With the functions that are not public before M4. */
+  readonly internal: SessionService;
+  readonly ports: IdentityPorts;
   readonly mails: (MailContent & { readonly messageId: string })[];
   readonly observed: string[];
   /** Runs while a password is hashed or compared, which is outside any transaction. */
   hashing: () => Promise<void>;
+  /** Runs before an access token is signed, which is the last step of a transaction. */
+  signing: () => Promise<void>;
+  sealing: () => void;
   secret(index?: number): string;
   register(email?: string, password?: string): ReturnType<IdentityModule["authentication"]["register"]>;
   resend(email?: string): ReturnType<IdentityModule["emails"]["resendVerification"]>;
   confirm(password?: string, token?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
   confirmCode(password?: string, code?: string, email?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
   restart(newPassword: string, token?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
+  refresh(refreshToken: string): ReturnType<IdentityModule["sessions"]["refresh"]>;
+  login(password?: string, deviceToken?: string, email?: string): ReturnType<IdentityModule["authentication"]["login"]>;
 }
 const sha = (text: string) => createHash("sha256").update(text).digest();
 
@@ -109,12 +118,15 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
   const observed: string[] = [];
   const hash = (password: string) => `${HASH}$${sha(password).toString("hex")}`;
   const code = (proofId: string, value: string) => createHmac("sha256", "test key").update(`${proofId}:${value}`).digest();
-  const identity = await createIdentity(input, () => ({
+  const ports: IdentityPorts = {
     runtime: { uuid: randomUUID, sha256: (text) => sha(text).toString("hex"), delay: () => Promise.resolve() },
     addresses: { domainToAscii: (domain) => domain.toLowerCase(), clientNetwork: (ip) => ip },
     hasher: {
       hash: async (password) => { await api.hashing(); return hash(password); },
-      verify: async (stored, password) => { await api.hashing(); return stored === hash(password); },
+      verify: async (stored, password) => { await api.hashing(); return stored.split("#")[0] === hash(password); },
+      dummyHash: HASH,
+      // A test adds this mark to a stored hash.
+      isOutdated: (stored) => stored.endsWith("#old"),
     },
     blocklist: { contains: () => false },
     proofs: {
@@ -123,19 +135,39 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
       linkDigest: (secret) => sha(secret),
       codeMatches: (stored, proofId, value) => code(proofId, value).equals(Buffer.from(stored.digest)),
     },
+    tokens: {
+      issue: () => { const secret = randomBytes(32).toString("base64url"); return { secret, digest: sha(secret) }; },
+      digest: (secret) => (secret.length === 43 ? sha(secret) : undefined),
+    },
+    accessTokens: {
+      // Not encrypted and not signed. identity-node tests the real ones.
+      issue: async (subject, issuedAt, expiresAt) => {
+        await api.signing();
+        return Buffer.from(JSON.stringify({ accountId: subject.accountId, sessionId: subject.sessionId, issuedAt, expiresAt })).toString("base64url");
+      },
+      verify: (token) => {
+        const claims = JSON.parse(Buffer.from(token, "base64url").toString()) as { accountId: string; sessionId: string; issuedAt: string; expiresAt: string };
+        return Promise.resolve({ ...claims, issuedAt: new Date(claims.issuedAt), expiresAt: new Date(claims.expiresAt), keyUsableUntil: null });
+      },
+    },
     pseudonyms: { digest: (scope, identifier) => sha(`${scope}:${identifier}`) },
     sealer: {
       seal: (message, content) => {
+        api.sealing();
         mails.push({ ...content, messageId: message.messageId });
         return { ...message, type: content.type, ciphertext: randomBytes(64), keyId: "k1", nonce: randomBytes(12), tag: randomBytes(16) };
       },
     },
-    unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, checks: [persistence.check], keyIds: ["k1"],
+    unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, checks: [persistence.check], keyIds: ["k1"],
     observe: (event) => { observed.push(event.code); },
-  }));
+  };
+  const identity = await createIdentity(input, () => ports);
   const api: Api = {
-    identity, mails, observed,
+    identity, ports, mails, observed,
+    internal: new SessionService(ports, identity.configuration),
     hashing: () => Promise.resolve(),
+    signing: () => Promise.resolve(),
+    sealing: () => undefined,
     secret(index = -1) {
       const proofs = mails.flatMap((mail) => (mail.type !== "EMAIL_VERIFICATION" ? [] : "link" in mail ? [mail.link.split("#proof=")[1] ?? ""] : [mail.code]));
       return proofs.at(index) ?? "";
@@ -145,6 +177,8 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
     confirm: (password = PASSWORD, proofToken = api.secret()) => identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", proofToken, password }, CONTEXT),
     confirmCode: (password = PASSWORD, value = api.secret(), email = EMAIL) => identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", email, code: value, password }, CONTEXT),
     restart: (newPassword, proofToken = api.secret()) => identity.emails.confirmVerification({ action: "RESTART_REGISTRATION", proofToken, newPassword }, CONTEXT),
+    refresh: (refreshToken) => identity.sessions.refresh({ refreshToken }, CONTEXT),
+    login: (password = PASSWORD, deviceToken, email = EMAIL) => identity.authentication.login({ email, password, ...(deviceToken !== undefined && { deviceToken }) }, CONTEXT),
   };
   return api;
 }
@@ -152,5 +186,5 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
 export const clearLimits = (db: TestDatabase) => db.query("TRUNCATE identity.rate_limit_buckets, identity.rate_limit_attempts");
 export async function clear(db: TestDatabase): Promise<void> {
   await db.endSessions();
-  await db.query("TRUNCATE identity.accounts, identity.security_events, identity.outbox_messages, identity.rate_limit_buckets, identity.rate_limit_attempts, identity.roles, identity.permissions CASCADE");
+  await db.query("TRUNCATE identity.rejection_counts, identity.accounts, identity.security_events, identity.outbox_messages, identity.rate_limit_buckets, identity.rate_limit_attempts, identity.roles, identity.permissions CASCADE");
 }

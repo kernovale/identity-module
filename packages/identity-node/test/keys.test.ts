@@ -150,6 +150,7 @@ describe("message encryption", () => {
     { type: "EMAIL_VERIFICATION", to: `${"a".repeat(64)}@${"b".repeat(185)}.com`, link: `https://app.example.test/${"p".repeat(1375)}#proof=${"A".repeat(43)}` },
     { type: "EMAIL_VERIFICATION", to: "a@example.test", code: "123456" },
     { type: "ACCOUNT_EXISTS_NOTICE", to: "a@example.test" },
+    { type: "REFRESH_TOKEN_REUSE_NOTICE", to: `${"a".repeat(64)}@${"b".repeat(185)}.com` },
     { type: "DISCARDED" },
   ];
 

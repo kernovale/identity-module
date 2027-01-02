@@ -1,67 +1,157 @@
-date: 2027-01-01T09:27:20Z
+date: 2027-01-02T06:29:51Z
 node: v24.24.0, platform: Darwin arm64
-postgres: 18.7 (Debian 18.7-1.pgdg13+5, local server)
-sources: 331c81f1458ea1ac (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
- ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account
- ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim
- ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account
- ✓ tests/concurrency.test.ts > refresh rotation > rotates once, then revokes the family, for 10 simultaneous uses of one token
- ✓ tests/concurrency.test.ts > refresh rotation > does not revive a revoked family with the successor token
- ✓ tests/concurrency.test.ts > refresh rotation > revalidates after waiting: a version bump committed first wins
- ✓ tests/concurrency.test.ts > refresh rotation > rejects a stale security version even when the session row was not revoked
- ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: idle deadline
- ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: absolute deadline
- ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: suspended account
- ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked session
- ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked token
- ✓ tests/concurrency.test.ts > refresh rotation > the absolute deadline counts even if the idle deadline were later
- ✓ tests/concurrency.test.ts > refresh rotation > reads the clock after waiting for the lock
- ✓ tests/concurrency.test.ts > refresh rotation > decides on rows read after the lock, for the session too
- ✓ tests/concurrency.test.ts > refresh rotation > commits nothing when the connection dies mid-transaction
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second current token in a session
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second family in a session, even after the first ended
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a predecessor from another session
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects two successors of one token
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a grant bound to another account's session
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects invalid status
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects deleted without timestamp
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects short digest
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case normalized email
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects non-ASCII normalized email
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects idle beyond absolute
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > accepts complete outbox, token and email change rows
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce and tag
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without tag
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects pending outbox row with half a lease
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects reset token without its address
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects email change token without its request
- ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case email change target
- ✓ tests/concurrency.test.ts > counters > counts simultaneous failures exactly, locks at five and never extends the lock
- ✓ tests/concurrency.test.ts > counters > forgets failures once the 15-minute window has passed
- ✓ tests/concurrency.test.ts > counters > reads the lockout clock after waiting for the lock
- ✓ tests/concurrency.test.ts > counters > escalates 1, 2, 4, 8, 15 minutes and caps there
- ✓ tests/concurrency.test.ts > counters > admits exactly the budget across replicas
- ✓ tests/concurrency.test.ts > counters > admits exactly the budget when the database defaults to repeatable read
- ✓ tests/concurrency.test.ts > lock order > CONTROL: opposite account order deadlocks
- ✓ tests/concurrency.test.ts > lock order > always waits on the lowest account id first and holds nothing else meanwhile
- ✓ tests/concurrency.test.ts > lock order > two administrators suspending each other: one wins, the other is re-checked and denied
- ✓ tests/concurrency.test.ts > lock order > two administrators revoking each other's role: account locks and the re-check stop the second
- ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > CONTROL: without the gate both succeed and nobody is left with authority
- ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > with the gate exactly one succeeds
- ✓ tests/concurrency.test.ts > lock order > refuses protected and retired roles and suspended targets, and records each change
- ✓ tests/concurrency.test.ts > lock order > takes the gate before any account, in every role operation
- ✓ tests/concurrency.test.ts > lock order > still serializes when the database defaults to repeatable read
- ✓ tests/concurrency.test.ts > lock order > keeps the gate out of reach of the product role, also by the old advisory lock
- ✓ tests/concurrency.test.ts > lock order > refuses role changes when the gate row is missing, and changes nothing
- ✓ tests/concurrency.test.ts > lock order > mixed administration with overlapping actors and targets never deadlocks
- ✓ tests/concurrency.test.ts > lock order > survives a mixed workload on the same accounts with no deadlock and intact invariants
- ✓ tests/concurrency.test.ts > error mapping > maps a real deadlock to a retryable outcome
- ✓ tests/concurrency.test.ts > error mapping > maps a lock timeout to a retryable outcome
- ✓ tests/concurrency.test.ts > error mapping > maps an exhausted connection pool to unavailable
- ✓ tests/concurrency.test.ts > error mapping > reports an unknown outcome when the connection dies at COMMIT, and the change may exist
- ✓ tests/concurrency.test.ts > error mapping > maps statement timeout to unavailable
- ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable
- ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials, a missing database and refused TLS to unavailable
- ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials
-      Tests  62 passed (62)
+postgres: 18.7, local container
+sources: 19929d1ff60ee9ba (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+
+ RUN  v5.1.2 spikes/sp-003
+
+ ✓ tests/m3.test.ts > candidate schema > passes the constraint checks of Checkpoint A 1654ms
+ ✓ tests/m3.test.ts > candidate schema > refused: runtime deletes sessions 9ms
+ ✓ tests/m3.test.ts > candidate schema > refused: runtime deletes tokens 6ms
+ ✓ tests/m3.test.ts > candidate schema > refused: runtime deletes counters 6ms
+ ✓ tests/m3.test.ts > candidate schema > refused: runtime deletes counts 5ms
+ ✓ tests/m3.test.ts > candidate schema > refused: maintenance reads token digests 5ms
+ ✓ tests/m3.test.ts > candidate schema > refused: maintenance reads device digests 6ms
+ ✓ tests/m3.test.ts > candidate schema > refused: maintenance reads whose session it is 7ms
+ ✓ tests/m3.test.ts > candidate schema > refused: maintenance changes sessions 7ms
+ ✓ tests/m3.test.ts > candidate schema > refused: maintenance reads counters 7ms
+ ✓ tests/m3.test.ts > rights and isolation > the runtime role has exactly the rights of A9 on the new tables 4ms
+ ✓ tests/m3.test.ts > rights and isolation > the maintenance role reads exactly the columns it needs to find old rows 4ms
+ ✓ tests/m3.test.ts > rights and isolation > a product role, which has no rights in the schema, gets nothing from sessions 7ms
+ ✓ tests/m3.test.ts > rights and isolation > a product role, which has no rights in the schema, gets nothing from refresh_tokens 4ms
+ ✓ tests/m3.test.ts > rights and isolation > a product role, which has no rights in the schema, gets nothing from familiar_devices 3ms
+ ✓ tests/m3.test.ts > rights and isolation > a product role, which has no rights in the schema, gets nothing from authentication_lockouts 3ms
+ ✓ tests/m3.test.ts > rights and isolation > a product role, which has no rights in the schema, gets nothing from rejection_counts 3ms
+ ✓ tests/m3.test.ts > rights and isolation > every write keeps its rule when the database defaults to repeatable read 331ms
+ ✓ tests/m3.test.ts > password failures (A3) > 20 at once: five count, one of them locks, the rest and a right password among them are refused 278ms
+ ✓ tests/m3.test.ts > password failures (A3) > the fifth failure 899999 ms after the first: LOCKS 16ms
+ ✓ tests/m3.test.ts > password failures (A3) > the fifth failure 900000 ms after the first: COUNTED 19ms
+ ✓ tests/m3.test.ts > password failures (A3) > slides: five failures across the edge of any fixed window lock 15ms
+ ✓ tests/m3.test.ts > password failures (A3) > locks for 1, 2, 4, 8, 15, 15 minutes, is free exactly at the end, and then needs five new failures 149ms
+ ✓ tests/m3.test.ts > password failures (A3) > a completed login clears the level; time alone does not 55ms
+ ✓ tests/m3.test.ts > password failures (A3) > PENDING_VERIFICATION accounts count nothing and never log in 8ms
+ ✓ tests/m3.test.ts > password failures (A3) > SUSPENDED accounts count nothing and never log in 6ms
+ ✓ tests/m3.test.ts > password failures (A3) > an administrator gets no session, also when the role arrives while the login waits 32ms
+ ✓ tests/m3.test.ts > password failures (A3) > a hash that finishes after a password change > right password: true, change first: nothing counted, no session 25ms
+ ✓ tests/m3.test.ts > password failures (A3) > a hash that finishes after a password change > right password: false, change first: nothing counted, no session 22ms
+ ✓ tests/m3.test.ts > password failures (A3) > a hash that finishes after a password change > login first: its session is revoked by the change 25ms
+ ✓ tests/m3.test.ts > password failures (A3) > a hash that finishes after a password change > only the revision changed: still refused 2ms
+ ✓ tests/m3.test.ts > password failures (A3) > only the security version changed: also refused 3ms
+ ✓ tests/m3.test.ts > password failures (A3) > judges the lock by the clock after the wait, not before 630ms
+ ✓ tests/m3.test.ts > password failures (A3) > rehash: two logins replace it once, and never a newer password 10ms
+ ✓ tests/m3.test.ts > password failures (A3) > a signing failure commits nothing and keeps the counter 13ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > failures elsewhere do not lock it, its failures lock nobody else 44ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > unknown without a sign: another account 13ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > unknown without a sign: an old version 14ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > unknown without a sign: after expiry 13ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > unknown without a sign: a made-up secret 12ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > keeps its secret until 180 days, then gets a new one, and the old one is unknown 11ms
+ ✓ tests/m3.test.ts > familiar devices (A1) > 25 new devices at once leave 20, and a device in use stays 271ms
+ ✓ tests/m3.test.ts > refresh (A4) > 10 at once across two replicas: one rotation, then reuse ends this session only 918ms
+ ✓ tests/m3.test.ts > refresh (A4) > 20 used tokens at once: one event, one notice, also after the limits are used up 191ms
+ ✓ tests/m3.test.ts > refresh (A4) > unknown tokens and ended sessions are limited per address and wait for no lock 219ms
+ ✓ tests/m3.test.ts > refresh (A4) > a notice that cannot be encrypted commits nothing, is limited without a lock, and is found again 37ms
+ ✓ tests/m3.test.ts > refresh (A4) > a signing failure keeps the token usable 9ms
+ ✓ tests/m3.test.ts > refresh (A4) > a token used up between lookup and lock is reuse 10ms
+ ✓ tests/m3.test.ts > refresh (A4) > a clock that steps back gives no error and no later deadline 8ms
+ ✓ tests/m3.test.ts > refresh (A4) > a session that expires while the refresh waits is over 617ms
+ ✓ tests/m3.test.ts > refresh (A4) > the absolute deadline counts on its own, without help from the constraint 20ms
+ ✓ tests/m3.test.ts > refresh (A4) > idle deadline: valid one millisecond before, over exactly at it 12ms
+ ✓ tests/m3.test.ts > refresh (A4) > absolute deadline: valid one millisecond before, over exactly at it 9ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > refresh then version change, and the other way round: no credential survives 39ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > refresh then logout with the same token is reuse; logout then refresh is invalid 50ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > login and refresh of another session do not disturb each other 38ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > logout twice, and by access token, ends only the own session 12ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > a login replaces the session of a current token, and a used one is reuse 14ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > two people who swap browsers do not deadlock 147ms
+ ✓ tests/m3.test.ts > login, refresh, version change and logout in both orders > a mixed storm on three accounts: no deadlock, and every rule still holds 174ms
+ ✓ tests/m3.test.ts > activity (A6) > extends once a minute, never beyond the absolute deadline 19ms
+ ✓ tests/m3.test.ts > activity (A6) > does not revive a session that expired while its row was only locked 615ms
+ ✓ tests/m3.test.ts > activity (A6) > does not extend: revoked while it waited 16ms
+ ✓ tests/m3.test.ts > activity (A6) > does not extend: version raised while it waited 16ms
+ ✓ tests/m3.test.ts > activity (A6) > does not extend: suspended while it waited 7ms
+ ✓ tests/m3.test.ts > activity (A6) > activity first, then logout and version change: both win 27ms
+ ✓ tests/m3.test.ts > activity (A6) > refuses a session of another account 5ms
+ ✓ tests/m3.test.ts > activity (A6) > a read-only server is an outage, never an answer 9ms
+ ✓ tests/m3.test.ts > refusal counts and cleanup (A9) > a flood causes one write a second and process, and no refusal is lost 62ms
+ ✓ tests/m3.test.ts > refusal counts and cleanup (A9) > keeps counts during an outage 2ms
+ ✓ tests/m3.test.ts > refusal counts and cleanup (A9) > the maintenance role removes only what is old, with everything that hangs on it 30ms
+ ✓ tests/m3.test.ts > refusal counts and cleanup (A9) > a device that expires during a login is not deleted under it, right password: true 432ms
+ ✓ tests/m3.test.ts > refusal counts and cleanup (A9) > a device that expires during a login is not deleted under it, right password: false 434ms
+ ✓ tests/concurrency.test.ts > email claim registry > lets exactly one of 20 simultaneous registrations win and leaves no orphan account 140ms
+ ✓ tests/concurrency.test.ts > email claim registry > makes registration and an email change compete for one claim 161ms
+ ✓ tests/concurrency.test.ts > email claim registry > allows one active change request per account 11ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rotates once, then revokes the family, for 10 simultaneous uses of one token 494ms
+ ✓ tests/concurrency.test.ts > refresh rotation > does not revive a revoked family with the successor token 10ms
+ ✓ tests/concurrency.test.ts > refresh rotation > revalidates after waiting: a version bump committed first wins 8ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects a stale security version even when the session row was not revoked 6ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: idle deadline 18ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: absolute deadline 17ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: suspended account 9ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked session 9ms
+ ✓ tests/concurrency.test.ts > refresh rotation > rejects on its own: revoked token 9ms
+ ✓ tests/concurrency.test.ts > refresh rotation > the absolute deadline counts even if the idle deadline were later 538ms
+ ✓ tests/concurrency.test.ts > refresh rotation > reads the clock after waiting for the lock 13ms
+ ✓ tests/concurrency.test.ts > refresh rotation > decides on rows read after the lock, for the session too 13ms
+ ✓ tests/concurrency.test.ts > refresh rotation > commits nothing when the connection dies mid-transaction 24ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second current token in a session 3ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a second family in a session, even after the first ended 3ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a predecessor from another session 1ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects two successors of one token 2ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects a grant bound to another account's session 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects invalid status 5ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects deleted without timestamp 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects short digest 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case normalized email 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects non-ASCII normalized email 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects idle beyond absolute 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > accepts complete outbox, token and email change rows 12ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce and tag 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without nonce 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects outbox payload without tag 5ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects pending outbox row with half a lease 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects reset token without its address 5ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects email change token without its request 4ms
+ ✓ tests/concurrency.test.ts > constraints hold even without application locking > rejects lower-case email change target 4ms
+ ✓ tests/concurrency.test.ts > counters > counts simultaneous failures exactly, locks at five and never extends the lock 19ms
+ ✓ tests/concurrency.test.ts > counters > forgets failures once the 15-minute window has passed 9ms
+ ✓ tests/concurrency.test.ts > counters > reads the lockout clock after waiting for the lock 18ms
+ ✓ tests/concurrency.test.ts > counters > escalates 1, 2, 4, 8, 15 minutes and caps there 42ms
+ ✓ tests/concurrency.test.ts > counters > admits exactly the budget across replicas 39ms
+ ✓ tests/concurrency.test.ts > counters > admits exactly the budget when the database defaults to repeatable read 49ms
+ ✓ tests/concurrency.test.ts > lock order > CONTROL: opposite account order deadlocks 1029ms
+ ✓ tests/concurrency.test.ts > lock order > always waits on the lowest account id first and holds nothing else meanwhile 86ms
+ ✓ tests/concurrency.test.ts > lock order > two administrators suspending each other: one wins, the other is re-checked and denied 253ms
+ ✓ tests/concurrency.test.ts > lock order > two administrators revoking each other's role: account locks and the re-check stop the second 102ms
+ ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > CONTROL: without the gate both succeed and nobody is left with authority 13ms
+ ✓ tests/concurrency.test.ts > lock order > two administrators removing the same authority from each other's role > with the gate exactly one succeeds 196ms
+ ✓ tests/concurrency.test.ts > lock order > refuses protected and retired roles and suspended targets, and records each change 66ms
+ ✓ tests/concurrency.test.ts > lock order > takes the gate before any account, in every role operation 21ms
+ ✓ tests/concurrency.test.ts > lock order > still serializes when the database defaults to repeatable read 124ms
+ ✓ tests/concurrency.test.ts > lock order > keeps the gate out of reach of the product role, also by the old advisory lock 19ms
+ ✓ tests/concurrency.test.ts > lock order > refuses role changes when the gate row is missing, and changes nothing 63ms
+ ✓ tests/concurrency.test.ts > lock order > mixed administration with overlapping actors and targets never deadlocks 370ms
+ ✓ tests/concurrency.test.ts > lock order > survives a mixed workload on the same accounts with no deadlock and intact invariants 267ms
+ ✓ tests/concurrency.test.ts > error mapping > maps a real deadlock to a retryable outcome 1017ms
+ ✓ tests/concurrency.test.ts > error mapping > maps a lock timeout to a retryable outcome 98ms
+ ✓ tests/concurrency.test.ts > error mapping > maps an exhausted connection pool to unavailable 1029ms
+ ✓ tests/concurrency.test.ts > error mapping > reports an unknown outcome when the connection dies at COMMIT, and the change may exist 280ms
+(node:92187) Warning: SECURITY WARNING: The SSL modes 'prefer', 'require', and 'verify-ca' are treated as aliases for 'verify-full'.
+In the next major version (pg-connection-string v3.0.0 and pg v9.0.0), these modes will adopt standard libpq semantics, which have weaker security guarantees.
+
+To prepare for this change:
+- If you want the current behavior, explicitly use 'sslmode=verify-full'
+- If you want libpq compatibility now, use 'uselibpqcompat=true&sslmode=require'
+
+See https://www.postgresql.org/docs/current/libpq-ssl.html for libpq SSL mode definitions.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/concurrency.test.ts > error mapping > maps statement timeout to unavailable 35ms
+ ✓ tests/concurrency.test.ts > error mapping > maps read-only server to unavailable 6ms
+ ✓ tests/concurrency.test.ts > error mapping > maps wrong credentials, a missing database and refused TLS to unavailable 51ms
+ ✓ tests/concurrency.test.ts > error mapping > maps an unreachable database to unavailable, never to invalid credentials 6ms
+
+ Test Files  2 passed (2)
+      Tests  135 passed (135)
+   Start at  14:29:51
+   Duration  16.00s (tests 100%)
+

@@ -2,10 +2,10 @@ openapi: 3.1.2
 info:
   title: Kernovale Identity Module V1 API
   version: 1.0.0-design.1
-  description: Implemented are register, email-verification/resend and email-verification/confirm.
-    Any other path or method under the server URL answers 404 RESOURCE_NOT_FOUND. Everything
-    else here is a design baseline, not implemented or frozen. Server policies select
-    transport; see specs/contracts/http-api-contract.md.
+  description: The full design. Operations with x-implemented exist, every other path or method
+    answers 404 RESOURCE_NOT_FOUND. The server selects the transport profile, never the client, see
+    specs/contracts/http-api-contract.md. Clients use the file of their profile, which
+    scripts/openapi-profiles.ts makes from this one and which holds only what exists.
 servers:
 - url: /api/v1/identity
   description: Reference mount path; Host configurable
@@ -13,6 +13,7 @@ paths:
   /auth/register:
     post:
       operationId: register
+      x-implemented: true
       summary: Submit registration
       tags:
       - auth
@@ -36,6 +37,9 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '403':
+          x-profiles: [NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem403'
         '413':
           $ref: '#/components/responses/Problem413'
         '415':
@@ -49,17 +53,27 @@ paths:
   /auth/login:
     post:
       operationId: login
+      x-implemented: true
       summary: Primary password authentication
       tags:
       - auth
       security: *id001
       x-requirement: AUTH-002
+      parameters:
+      - $ref: '#/components/parameters/Csrf'
+        x-profiles: [WEB_BFF, BROWSER_COOKIE]
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Login'
+              x-by-profile:
+                WEB_BFF: {$ref: '#/components/schemas/LoginBrowser'}
+                BROWSER_COOKIE: {$ref: '#/components/schemas/LoginBrowser'}
+                NATIVE_TOKEN: {$ref: '#/components/schemas/LoginNative'}
+              oneOf:
+              - $ref: '#/components/schemas/LoginBrowser'
+              - $ref: '#/components/schemas/LoginNative'
       responses:
         '200':
           description: Success / next authentication stage
@@ -68,6 +82,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthenticationResult'
           headers:
+            Set-Cookie:
+              x-profiles: [WEB_BFF, BROWSER_COOKIE]
+              $ref: '#/components/headers/SetCookie'
             Cache-Control:
               description: Sensitive or identity user data must not be cached
               schema:
@@ -75,6 +92,12 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
@@ -84,6 +107,7 @@ paths:
   /auth/email-verification/confirm:
     post:
       operationId: verifyEmail
+      x-implemented: true
       summary: Confirm email ownership; no automatic login
       tags:
       - auth
@@ -103,6 +127,9 @@ paths:
               $ref: '#/components/headers/NoStore'
         '400':
           $ref: '#/components/responses/Problem400'
+        '403':
+          x-profiles: [NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem403'
         '413':
           $ref: '#/components/responses/Problem413'
         '415':
@@ -116,6 +143,7 @@ paths:
   /auth/email-verification/resend:
     post:
       operationId: resendVerification
+      x-implemented: true
       summary: Request verification notification
       tags:
       - auth
@@ -139,6 +167,9 @@ paths:
                 $ref: '#/components/schemas/Accepted'
         '400':
           $ref: '#/components/responses/Problem400'
+        '403':
+          x-profiles: [NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem403'
         '413':
           $ref: '#/components/responses/Problem413'
         '415':
@@ -1235,6 +1266,11 @@ paths:
   /sessions/refresh:
     post:
       operationId: refresh
+      x-profiles: [BROWSER_COOKIE, NATIVE_TOKEN]
+      x-security-by-profile:
+        BROWSER_COOKIE: [{refreshCookie: []}]
+        NATIVE_TOKEN: []
+      x-implemented: true
       summary: Strict refresh rotation
       tags:
       - sessions
@@ -1245,20 +1281,34 @@ paths:
       - &id007
         bffSession: []
       x-requirement: SES-003
+      parameters:
+      - $ref: '#/components/parameters/Csrf'
+        x-profiles: [WEB_BFF, BROWSER_COOKIE]
       requestBody:
+        x-by-profile:
+          BROWSER_COOKIE: {required: false, content: {application/json: {schema: {$ref: '#/components/schemas/NoFields'}}}}
+          NATIVE_TOKEN: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RefreshNative'}}}}
         required: false
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RefreshRequest'
+              $ref: '#/components/schemas/RefreshNative'
       responses:
         '200':
-          description: Success / next authentication stage
+          description: New credentials. The refresh token that was sent works no more
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CredentialDelivery'
+                x-by-profile:
+                  BROWSER_COOKIE: {$ref: '#/components/schemas/BrowserCredentials'}
+                  NATIVE_TOKEN: {$ref: '#/components/schemas/RefreshedNativeCredentials'}
+                oneOf:
+                - $ref: '#/components/schemas/BrowserCredentials'
+                - $ref: '#/components/schemas/RefreshedNativeCredentials'
           headers:
+            Set-Cookie:
+              x-profiles: [BROWSER_COOKIE]
+              $ref: '#/components/headers/SetCookie'
             Cache-Control:
               description: Sensitive or identity user data must not be cached
               schema:
@@ -1266,26 +1316,27 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '429':
           $ref: '#/components/responses/Problem429'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
-          $ref: '#/components/responses/Problem503'
+          $ref: '#/components/responses/RefreshUnavailable'
         '401':
-          $ref: '#/components/responses/Problem401'
+          $ref: '#/components/responses/RefreshRefused'
         '403':
           $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
       x-transport-proof: Native needs valid body refresh (logout may use current access);
         direct browser uses cookie + CSRF; BFF invokes on trusted server. Idempotent
         logout returns 204 even if already terminal.
   /sessions/logout:
     post:
       operationId: logout
+      x-implemented: true
       summary: Idempotent logout current session
       tags:
       - sessions
@@ -1294,21 +1345,42 @@ paths:
       - *id006
       - *id007
       - *id008
-      - *id009
       x-requirement: SES-004
+      parameters:
+      - $ref: '#/components/parameters/Csrf'
+        x-profiles: [WEB_BFF, BROWSER_COOKIE]
       requestBody:
         required: false
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RefreshRequest'
+              x-by-profile:
+                WEB_BFF: {$ref: '#/components/schemas/NoFields'}
+                BROWSER_COOKIE: {$ref: '#/components/schemas/NoFields'}
+                NATIVE_TOKEN: {$ref: '#/components/schemas/LogoutNative'}
+              oneOf:
+              - $ref: '#/components/schemas/NoFields'
+              - $ref: '#/components/schemas/LogoutNative'
       responses:
         '204':
-          description: No content
+          description: The session has ended, or had ended before
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            Set-Cookie:
+              x-profiles: [WEB_BFF, BROWSER_COOKIE]
+              $ref: '#/components/headers/SetCookie'
         '400':
           $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
+        '401':
+          x-profiles: [BROWSER_COOKIE, NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '413':
+          $ref: '#/components/responses/Problem413'
+        '415':
+          $ref: '#/components/responses/Problem415'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
@@ -1346,6 +1418,7 @@ paths:
   /sessions/current:
     get:
       operationId: currentSession
+      x-implemented: true
       summary: Read current session
       tags:
       - sessions
@@ -1353,7 +1426,7 @@ paths:
       x-requirement: SES-004
       responses:
         '200':
-          description: Success / next authentication stage
+          description: The session of the caller
           content:
             application/json:
               schema:
@@ -1364,25 +1437,19 @@ paths:
               schema:
                 type: string
                 const: no-store
-        '400':
-          $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
+        '403':
+          x-profiles: [NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem403'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
         '401':
           $ref: '#/components/responses/Problem401'
-        '403':
-          $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
   /sessions:
     get:
       operationId: listSessions
+      x-implemented: true
       summary: List own sessions
       tags:
       - sessions
@@ -1402,7 +1469,7 @@ paths:
           type: string
       responses:
         '200':
-          description: Success / next authentication stage
+          description: Only live sessions
           content:
             application/json:
               schema:
@@ -1415,20 +1482,15 @@ paths:
                 const: no-store
         '400':
           $ref: '#/components/responses/Problem400'
-        '429':
-          $ref: '#/components/responses/Problem429'
+        '403':
+          x-profiles: [NATIVE_TOKEN]
+          $ref: '#/components/responses/Problem403'
         '500':
           $ref: '#/components/responses/Problem500'
         '503':
           $ref: '#/components/responses/Problem503'
         '401':
           $ref: '#/components/responses/Problem401'
-        '403':
-          $ref: '#/components/responses/Problem403'
-        '404':
-          $ref: '#/components/responses/Problem404'
-        '409':
-          $ref: '#/components/responses/Problem409'
   /sessions/{sessionId}:
     delete:
       operationId: revokeOwnSession
@@ -2231,6 +2293,19 @@ components:
       schema:
         type: string
         const: no-store
+    SetCookie:
+      description: Cookies with Secure, HttpOnly, SameSite=Strict and Path=/. See the README of identity-nestjs
+      schema:
+        type: string
+  parameters:
+    Csrf:
+      name: X-Identity-CSRF
+      in: header
+      required: true
+      description: Fixed value. The browser adds Origin itself, which must be one that the product listed. Otherwise 403 CSRF_REJECTED
+      schema:
+        type: string
+        const: '1'
   schemas:
     Problem:
       type: object
@@ -2246,6 +2321,9 @@ components:
           type: string
         traceId:
           type: string
+        retrySafe:
+          type: boolean
+          description: Only in the 503 of a refresh. True means that the same refresh token may be used again; missing means false
         errors:
           type: array
           description: Only with VALIDATION_FAILED. Never repeats a value or a name that the client made up.
@@ -2254,7 +2332,7 @@ components:
             properties:
               field:
                 type: string
-                enum: [body, email, password, newPassword, proofToken, code, verificationAction]
+                enum: [body, email, password, newPassword, proofToken, code, verificationAction, deviceName, deviceToken, refreshToken, limit, cursor]
               reason:
                 type: string
                 enum: [REQUIRED, UNKNOWN_FIELD, MALFORMED, WRONG_MODE, TOO_SHORT, TOO_LONG, TOO_PREDICTABLE, BLOCKLISTED]
@@ -2294,14 +2372,45 @@ components:
       required:
       - email
       - password
-    Login:
+    LoginBrowser:
       type: object
       properties:
         email: *id012
         password:
           type: string
+          minLength: 1
+          maxLength: 2048
           format: password
           writeOnly: true
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Shown in the session list, trusted for nothing
+      additionalProperties: false
+      required:
+      - email
+      - password
+    LoginNative:
+      type: object
+      properties:
+        email: *id012
+        password:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          format: password
+          writeOnly: true
+        deviceName:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Shown in the session list, trusted for nothing
+        deviceToken:
+          type: string
+          writeOnly: true
+          minLength: 1
+          description: From the last login on this device. Gives no access; a wrong one is ignored
       additionalProperties: false
       required:
       - email
@@ -2479,7 +2588,6 @@ components:
           - MFA_TOTP
           - MFA_ENROLLMENT
           - MFA_RECOVERY
-          - EMAIL_VERIFICATION
           - ACCOUNT_LINKING
         challengeToken:
           type: string
@@ -2491,70 +2599,169 @@ components:
       - type
       - expiresIn
       description: Token omitted when protected workflow cookie transports it.
+    NativeCredentials:
+      type: object
+      description: After a login. Keep refreshToken and deviceToken in the secure storage of the system
+      properties:
+        transport:
+          type: string
+          const: NATIVE_TOKEN
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        deviceToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires
+      additionalProperties: false
+      required:
+      - transport
+      - accessToken
+      - refreshToken
+      - deviceToken
+      - expiresIn
+    RefreshedNativeCredentials:
+      type: object
+      description: After a refresh. Replace the stored refresh token before you use the new access token
+      properties:
+        transport:
+          type: string
+          const: NATIVE_TOKEN
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires
+      additionalProperties: false
+      required:
+      - transport
+      - accessToken
+      - refreshToken
+      - expiresIn
+    BrowserCredentials:
+      type: object
+      description: Keep the access token in memory only. The refresh token is in a cookie that scripts cannot read
+      properties:
+        transport:
+          type: string
+          const: BROWSER_COOKIE
+        accessToken:
+          type: string
+        expiresIn:
+          type: integer
+          minimum: 1
+          description: Seconds until the access token expires
+      additionalProperties: false
+      required:
+      - transport
+      - accessToken
+      - expiresIn
+    BffCredentials:
+      type: object
+      description: The browser gets a cookie and no token
+      properties:
+        transport:
+          type: string
+          const: WEB_BFF
+      additionalProperties: false
+      required:
+      - transport
     CredentialDelivery:
       oneOf:
-      - type: object
-        properties:
-          transport:
-            const: NATIVE_TOKEN
-          accessToken:
-            type: string
-          refreshToken:
-            type: string
-          expiresIn:
-            type: integer
-        additionalProperties: false
-        required:
-        - transport
-        - accessToken
-        - refreshToken
-        - expiresIn
-      - type: object
-        properties:
-          transport:
-            const: BROWSER_COOKIE
-          accessToken:
-            type: string
-          expiresIn:
-            type: integer
-        additionalProperties: false
-        required:
-        - transport
-        - accessToken
-        - expiresIn
-      - type: object
-        properties:
-          transport:
-            const: WEB_BFF
-        additionalProperties: false
-        required:
-        - transport
+      - $ref: '#/components/schemas/NativeCredentials'
+      - $ref: '#/components/schemas/BrowserCredentials'
+      - $ref: '#/components/schemas/BffCredentials'
       description: Server-selected mode. BFF browser never receives identity token;
         direct browser refresh token only protected cookie.
+    AuthenticatedNative:
+      type: object
+      properties:
+        kind:
+          type: string
+          const: AUTHENTICATED
+        session:
+          $ref: '#/components/schemas/NativeCredentials'
+      additionalProperties: false
+      required:
+      - kind
+      - session
+    AuthenticatedBrowser:
+      type: object
+      properties:
+        kind:
+          type: string
+          const: AUTHENTICATED
+        session:
+          $ref: '#/components/schemas/BrowserCredentials'
+      additionalProperties: false
+      required:
+      - kind
+      - session
+    AuthenticatedBff:
+      type: object
+      properties:
+        kind:
+          type: string
+          const: AUTHENTICATED
+        session:
+          $ref: '#/components/schemas/BffCredentials'
+      additionalProperties: false
+      required:
+      - kind
+      - session
+    ChallengeRequired:
+      type: object
+      description: Not sent before the second factor exists (M4). Clients should treat it as an unknown step until then.
+      properties:
+        kind:
+          type: string
+          const: CHALLENGE_REQUIRED
+        challenge:
+          $ref: '#/components/schemas/Challenge'
+      additionalProperties: false
+      required:
+      - kind
+      - challenge
     AuthenticationResult:
+      x-by-profile:
+        WEB_BFF:
+          oneOf:
+          - $ref: '#/components/schemas/AuthenticatedBff'
+          - $ref: '#/components/schemas/ChallengeRequired'
+          discriminator:
+            propertyName: kind
+            mapping:
+              AUTHENTICATED: '#/components/schemas/AuthenticatedBff'
+              CHALLENGE_REQUIRED: '#/components/schemas/ChallengeRequired'
+        BROWSER_COOKIE:
+          oneOf:
+          - $ref: '#/components/schemas/AuthenticatedBrowser'
+          - $ref: '#/components/schemas/ChallengeRequired'
+          discriminator:
+            propertyName: kind
+            mapping:
+              AUTHENTICATED: '#/components/schemas/AuthenticatedBrowser'
+              CHALLENGE_REQUIRED: '#/components/schemas/ChallengeRequired'
+        NATIVE_TOKEN:
+          oneOf:
+          - $ref: '#/components/schemas/AuthenticatedNative'
+          - $ref: '#/components/schemas/ChallengeRequired'
+          discriminator:
+            propertyName: kind
+            mapping:
+              AUTHENTICATED: '#/components/schemas/AuthenticatedNative'
+              CHALLENGE_REQUIRED: '#/components/schemas/ChallengeRequired'
       oneOf:
-      - type: object
-        properties:
-          kind:
-            const: AUTHENTICATED
-          session:
-            $ref: '#/components/schemas/CredentialDelivery'
-        additionalProperties: false
-        required:
-        - kind
-        - session
-      - type: object
-        properties:
-          kind:
-            const: CHALLENGE_REQUIRED
-          challenge:
-            $ref: '#/components/schemas/Challenge'
-        additionalProperties: false
-        required:
-        - kind
-        - challenge
-      discriminator:
-        propertyName: kind
+      - $ref: '#/components/schemas/AuthenticatedNative'
+      - $ref: '#/components/schemas/AuthenticatedBrowser'
+      - $ref: '#/components/schemas/AuthenticatedBff'
+      - $ref: '#/components/schemas/ChallengeRequired'
     Profile:
       type: object
       properties:
@@ -2730,13 +2937,24 @@ components:
       additionalProperties: false
       required:
       - codes
-    RefreshRequest:
+    NoFields:
+      type: object
+      properties: {}
+      additionalProperties: false
+      description: A browser never sends a token in a body. No body at all is the same.
+    RefreshNative:
       type: object
       properties:
         refreshToken: *id013
       additionalProperties: false
-      description: Native required; browser cookie and BFF must not send token in
-        browser body.
+      required:
+      - refreshToken
+    LogoutNative:
+      type: object
+      properties:
+        refreshToken: *id013
+      additionalProperties: false
+      description: The refresh token also ends the session when the access token has expired.
     SessionView:
       type: object
       properties:
@@ -3090,6 +3308,7 @@ components:
       - type: object
         properties:
           kind:
+            type: string
             const: CHALLENGE_REQUIRED
           challenge:
             $ref: '#/components/schemas/ReauthChallenge'
@@ -3100,6 +3319,7 @@ components:
       - type: object
         properties:
           kind:
+            type: string
             const: REAUTHENTICATED
           result:
             $ref: '#/components/schemas/ReauthResult'
@@ -3117,13 +3337,13 @@ components:
     bffSession:
       type: apiKey
       in: cookie
-      name: identity_bff
-      description: Candidate BFF cookie name; BFF validates server-side
+      name: __Host-identity_bff
+      description: Set by the product. Requests that change something also need Origin and X-Identity-CSRF
     refreshCookie:
       type: apiKey
       in: cookie
-      name: identity_refresh
-      description: Candidate direct-browser refresh cookie
+      name: __Host-identity_refresh
+      description: Secure, HttpOnly, SameSite=Strict. Send it with credentials include
     workflowCookie:
       type: apiKey
       in: cookie
@@ -3175,7 +3395,31 @@ components:
           schema:
             type: string
     Problem403:
-      description: Permission or reauthentication denied
+      description: Permission or reauthentication denied, or CSRF check failed (CSRF_REJECTED). A native mount answers this to every request with an Origin header
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+    RefreshRefused:
+      description: SESSION_INVALID. The user must sign in again. In a browser the refresh cookie is cleared
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        Set-Cookie:
+          x-profiles: [BROWSER_COOKIE]
+          $ref: '#/components/headers/SetCookie'
+        WWW-Authenticate:
+          schema:
+            type: string
+    RefreshUnavailable:
+      description: Identity unavailable. Use the same refresh token again only when retrySafe is true. Otherwise the user must sign in again
       content:
         application/problem+json:
           schema:
@@ -3234,9 +3478,10 @@ components:
 x-design-notes:
   status: candidate wire schema; approved route/behavior baseline, no implementation
     claims
-  csrf: Required for cookie-based login, refresh, logout and mutation; verify origin
-    and CSRF token per trusted profile. Never allow caller profile selection. Cookie
-    names and grant header pending freeze.
+  csrf: Required for cookie-based login, refresh, logout and mutation; exactly listed
+    Origin and X-Identity-CSRF 1. Never allow caller profile selection. Cookies are
+    __Host-identity_bff, __Host-identity_refresh and __Host-identity_device. Grant header
+    pending freeze.
   cache: No-store on sensitive responses
   restricted: Open security item in restricted / native-body operations means proof
     is in body or selected protected workflow, not anonymous authority. Mandatory

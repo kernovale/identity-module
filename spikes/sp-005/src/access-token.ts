@@ -15,11 +15,12 @@ export function signingKeyFromPem(pem: string): SigningKey {
   return { privateKey, publicKey: createPublicKey(privateKey) };
 }
 
+const isP256 = (key: KeyObject): boolean => key.asymmetricKeyType === "ec" && key.asymmetricKeyDetails?.namedCurve === "prime256v1";
+
 export function createSigningKeyring(keys: readonly VersionedKey<SigningKey>[]): Keyring<SigningKey> {
   for (const { id, key } of keys) {
-    const { asymmetricKeyType: type, asymmetricKeyDetails: details } = key.publicKey;
-    if (key.publicKey.type !== "public" || type !== "rsa" || (details?.modulusLength ?? 0) < 2048 || details?.publicExponent !== 65537n) {
-      throw new KeyConfigurationError(`${id}: RS256 needs an RSA key of at least 2048 bits with exponent 65537`);
+    if (key.publicKey.type !== "public" || !isP256(key.publicKey) || (key.privateKey && (key.privateKey.type !== "private" || !isP256(key.privateKey)))) {
+      throw new KeyConfigurationError(`${id}: ES256 needs an EC key on the curve P-256`);
     }
   }
   const ring = new Keyring("jwt-signing", keys, (key) => key.publicKey, "BOUNDED");
@@ -27,6 +28,8 @@ export function createSigningKeyring(keys: readonly VersionedKey<SigningKey>[]):
   if (!privateKey) throw new KeyConfigurationError("the active signing key has no private part");
   const probe = Buffer.from("startup check");
   if (!verify("sha256", probe, publicKey, sign("sha256", probe, privateKey))) throw new KeyConfigurationError("the active signing key pair does not match");
+  // The Host gives only the active key a private part, so that a retired one cannot sign by mistake.
+  if (keys.some(({ state, key }) => state !== "ACTIVE" && key.privateKey)) throw new KeyConfigurationError("only the active signing key may have a private part");
   return ring;
 }
 
@@ -34,13 +37,15 @@ const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const CLAIMS = ["aud", "exp", "iat", "iss", "jti", "sid", "sub"].join();
 const HEADERS = ["alg", "kid", "typ"].join();
 class UnknownKey extends Error {}
+/** A5: an HTTPS URL without query or fragment. */
+const isIssuer = (text: string): boolean => { const url = URL.parse(text); return url?.protocol === "https:" && !/[?#]/.test(text) && !url.username && !url.password; };
 
 export class AccessTokens {
   readonly #ring: Keyring<SigningKey>;
   readonly #policy: AccessTokenPolicy;
   constructor(ring: Keyring<SigningKey>, policy: AccessTokenPolicy) {
     const { issuer, audience, lifetimeSeconds: life, clockToleranceSeconds: skew } = policy;
-    if (!issuer || !audience || !Number.isInteger(life) || life < 1 || life > 3600 || !Number.isInteger(skew) || skew < 0 || skew > 60) {
+    if (!isIssuer(issuer) || !audience || !Number.isInteger(life) || life < 60 || life > 600 || !Number.isInteger(skew) || skew < 0 || skew > 60) {
       throw new KeyConfigurationError("invalid access token policy");
     }
     this.#ring = ring;
@@ -54,7 +59,7 @@ export class AccessTokens {
     if (expires <= issued) throw new Error("session already expired");
     const { id, key } = this.#ring.active;
     return new SignJWT({ sid: sessionId })
-      .setProtectedHeader({ alg: "RS256", typ: TOKEN_TYPE, kid: id })
+      .setProtectedHeader({ alg: "ES256", typ: TOKEN_TYPE, kid: id })
       .setSubject(accountId).setIssuer(this.#policy.issuer).setAudience(this.#policy.audience)
       .setJti(randomUUID()).setIssuedAt(issued).setExpirationTime(expires).sign(key.privateKey!);
   }
@@ -68,7 +73,7 @@ export class AccessTokens {
         if (!key) throw new UnknownKey();
         return key.publicKey;
       }, {
-        algorithms: ["RS256"], typ: TOKEN_TYPE, issuer: this.#policy.issuer, audience: this.#policy.audience, currentDate: now,
+        algorithms: ["ES256"], typ: TOKEN_TYPE, issuer: this.#policy.issuer, audience: this.#policy.audience, currentDate: now,
         clockTolerance: this.#policy.clockToleranceSeconds, requiredClaims: ["sub", "sid", "jti", "iat", "exp", "iss", "aud"],
       });
       // Exact shape: extra claims or headers mean the token is not one of ours.

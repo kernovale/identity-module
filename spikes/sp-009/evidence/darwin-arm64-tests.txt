@@ -1,0 +1,68 @@
+date: 2027-01-02T06:44:58Z
+node: v24.24.0, platform: Darwin arm64
+sources: ed0816423e769b9a (run in the spike directory: git ls-files -co --exclude-standard . | grep -v evidence/ | sort | xargs shasum -a 256 | shasum -a 256)
+
+ RUN  v5.1.2 spikes/sp-009
+
+ ✓ tests/chromium.test.ts > chromium > cookies > are created with every attribute, for this host only, and no script can read them 146ms
+ ✓ tests/chromium.test.ts > chromium > cookies > go to the API, not to the product or a sibling 116ms
+ ✓ tests/chromium.test.ts > chromium > cookies > rotate, and a new page signs in again with the cookie alone 61ms
+ ✓ tests/chromium.test.ts > chromium > cookies > logout clears the refresh cookie and keeps the device 57ms
+ ✓ tests/chromium.test.ts > chromium > cookies > an invalid refresh clears the cookie, an outage does not 47ms
+ ✓ tests/chromium.test.ts > chromium > cookies > a second login replaces the session and keeps the device 46ms
+ ✓ tests/chromium.test.ts > chromium > cookies > a sibling application cannot plant one 68ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > /auth/login needs our header and a listed origin 50ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > /sessions/refresh needs our header and a listed origin 53ms
+ ✓ tests/webkit.test.ts > webkit > cookies > are created with every attribute, for this host only, and no script can read them 539ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > /sessions/logout needs our header and a listed origin 49ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a page on the similar origin https://app.example.com.example.org changes nothing 83ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a page on the similar origin https://app.example.com:8443 changes nothing 80ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > the origin is compared exactly 61ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > the CORS setup of the Host exact > scripts on https://example.org change nothing 86ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > the CORS setup of the Host exact > scripts on https://other.example.com change nothing 89ms
+ ✓ tests/webkit.test.ts > webkit > cookies > go to the API, not to the product or a sibling 443ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > the CORS setup of the Host reflects everything > scripts on https://example.org change nothing 90ms
+ ✓ tests/webkit.test.ts > webkit > cookies > rotate, and a new page signs in again with the cookie alone 162ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > the CORS setup of the Host reflects everything > scripts on https://other.example.com change nothing 90ms
+ ✓ tests/webkit.test.ts > webkit > cookies > logout clears the refresh cookie and keeps the device 164ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a form on https://example.org changes nothing and logs nobody in 157ms
+ ✓ tests/webkit.test.ts > webkit > cookies > an invalid refresh clears the cookie, an outage does not 162ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a form on https://other.example.com changes nothing and logs nobody in 158ms
+ ✓ tests/webkit.test.ts > webkit > cookies > a second login replaces the session and keeps the device 159ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a sandboxed frame has the origin null and is refused 136ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > our header does not make up for the origin null or a missing origin 91ms
+ ✓ tests/chromium.test.ts > chromium > CSRF > a native mount refuses every page 110ms
+ ✓ tests/chromium.test.ts > chromium > WEB_BFF > the browser gets one opaque cookie and never a token 83ms
+ ✓ tests/webkit.test.ts > webkit > cookies > a sibling application cannot plant one 287ms
+ ✓ tests/chromium.test.ts > chromium > WEB_BFF > login, change and logout all need our header and the own origin 86ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > /auth/login needs our header and a listed origin 166ms
+ ✓ tests/chromium.test.ts > chromium > WEB_BFF > CONSEQUENCE of SameSite=Strict: a link from another site arrives without the cookie, the next request has it 121ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > /sessions/refresh needs our header and a listed origin 170ms
+ ✓ tests/chromium.test.ts > chromium > rules for clients > CONTROL: two tabs that refresh at the same moment end the session 80ms
+ ✓ tests/chromium.test.ts > chromium > rules for clients > with a Web Lock around the refresh, five tabs all succeed 119ms
+ ✓ tests/chromium.test.ts > chromium > rules for clients > page and API on different sites do not work, as documented: the cookie is never sent 80ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > /sessions/logout needs our header and a listed origin 174ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a page on the similar origin https://app.example.com.example.org changes nothing 278ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a page on the similar origin https://app.example.com:8443 changes nothing 268ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > the origin is compared exactly 151ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > the CORS setup of the Host exact > scripts on https://example.org change nothing 276ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > the CORS setup of the Host exact > scripts on https://other.example.com change nothing 271ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > the CORS setup of the Host reflects everything > scripts on https://example.org change nothing 280ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > the CORS setup of the Host reflects everything > scripts on https://other.example.com change nothing 275ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a form on https://example.org changes nothing and logs nobody in 808ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a form on https://other.example.com changes nothing and logs nobody in 516ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a sandboxed frame has the origin null and is refused 321ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > our header does not make up for the origin null or a missing origin 278ms
+ ✓ tests/webkit.test.ts > webkit > CSRF > a native mount refuses every page 411ms
+ ✓ tests/webkit.test.ts > webkit > WEB_BFF > the browser gets one opaque cookie and never a token 269ms
+ ✓ tests/webkit.test.ts > webkit > WEB_BFF > login, change and logout all need our header and the own origin 280ms
+ ✓ tests/webkit.test.ts > webkit > WEB_BFF > CONSEQUENCE of SameSite=Strict: a link from another site arrives without the cookie, the next request has it 416ms
+ ✓ tests/webkit.test.ts > webkit > rules for clients > CONTROL: two tabs that refresh at the same moment end the session 261ms
+ ✓ tests/webkit.test.ts > webkit > rules for clients > with a Web Lock around the refresh, five tabs all succeed 302ms
+ ✓ tests/webkit.test.ts > webkit > rules for clients > page and API on different sites do not work, as documented: the cookie is never sent 272ms
+
+ Test Files  2 passed (2)
+      Tests  56 passed (56)
+   Start at  14:44:58
+   Duration  8.72s (tests 97%, import 2%)
+

@@ -1,0 +1,247 @@
+{
+ "tests": [
+  "tests/m3.test.ts"
+ ],
+ "faults": [
+  [
+   "no account lock",
+   "src/m3.ts",
+   "WHERE account_id = $1 FOR UPDATE\", [accountId]);\n  const now",
+   "WHERE account_id = $1\", [accountId]);\n  const now"
+  ],
+  [
+   "clock before the lock",
+   "src/m3.ts",
+   "  const now = await readClock(deps, tx);\n  return rows[0] && { ...rows[0], now };",
+   "  return rows[0] && { ...rows[0], now: (deps.clock?.() ?? (await tx.query<{ now: Date }>(\"SELECT transaction_timestamp() AS now\")).rows[0]!.now) };"
+  ],
+  [
+   "revision not checked",
+   "src/m3.ts",
+   " || credential?.revision !== evidence.revision",
+   ""
+  ],
+  [
+   "version not checked at login",
+   "src/m3.ts",
+   " || account.version !== evidence.version",
+   ""
+  ],
+  [
+   "device counter mixed with general",
+   "src/m3.ts",
+   "const deviceId = device?.device_id ?? null;",
+   "const deviceId = null;"
+  ],
+  [
+   "device of another account accepted",
+   "src/m3.ts",
+   "WHERE token_digest = $1 AND account_id = $2 AND security_version",
+   "WHERE token_digest = $1 AND $2::uuid IS NOT NULL AND security_version"
+  ],
+  [
+   "device version ignored",
+   "src/m3.ts",
+   "AND security_version = $3 AND expires_at > $4",
+   "AND $3 > 0 AND expires_at > $4"
+  ],
+  [
+   "list kept at the lock",
+   "src/m3.ts",
+   "locks ? [] : recent, level",
+   "locks ? recent.slice(1) : recent, level"
+  ],
+  [
+   "window includes its edge",
+   "src/m3.ts",
+   "+time > +now - 15 * MINUTE",
+   "+time >= +now - 15 * MINUTE"
+  ],
+  [
+   "lock extended by blocked attempts",
+   "src/m3.ts",
+   "if (counter?.locked_until && counter.locked_until > now) return",
+   "if (evidence.passwordIsRight && counter?.locked_until && counter.locked_until > now) return"
+  ],
+  [
+   "right password lifts the lock",
+   "src/m3.ts",
+   "if (counter?.locked_until && counter.locked_until > now) return",
+   "if (!evidence.passwordIsRight && counter?.locked_until && counter.locked_until > now) return"
+  ],
+  [
+   "login clears all counters",
+   "src/m3.ts",
+   "updated_at = $3 WHERE account_id = $1 AND category = 'PASSWORD' AND device_id IS NOT DISTINCT FROM $2\"",
+   "updated_at = $3 WHERE account_id = $1 AND category = 'PASSWORD' AND ($2::uuid IS NULL OR true)\""
+  ],
+  [
+   "administrator let in",
+   "src/m3.ts",
+   "if (admin) return",
+   "if (false) return"
+  ],
+  [
+   "oldest 20 by creation",
+   "src/m3.ts",
+   "ORDER BY expires_at DESC, created_at DESC",
+   "ORDER BY created_at DESC"
+  ],
+  [
+   "no reuse detection",
+   "src/m3.ts",
+   "    if (row.consumed_at) {\n      await endByReuse(deps, tx, row, now);\n      return { kind: \"REUSE\" };",
+   "    if (row.consumed_at) {\n      return { kind: \"REUSE\" };"
+  ],
+  [
+   "reuse thrown, not returned",
+   "src/m3.ts",
+   "      await endByReuse(deps, tx, row, now);\n      return { kind: \"REUSE\" };",
+   "      await endByReuse(deps, tx, row, now);\n      throw new Error(\"reuse\");"
+  ],
+  [
+   "limit before reuse",
+   "src/m3.ts",
+   "if (seen?.live && seen.consumed_at) {\n    if (",
+   "if (seen?.live && seen.consumed_at) {\n    if (!(await take(deps, \"REFRESH_SESSION\", seen.session_id, 10)) || "
+  ],
+  [
+   "lock for ended sessions",
+   "src/m3.ts",
+   "if (\"refreshToken\" in by && !seen?.live) return",
+   "if (\"refreshToken\" in by && !seen) return"
+  ],
+  [
+   "failed reuse not limited",
+   "src/m3.ts",
+   "if (await failedReuseIsLimited(deps.pool, seen.session_id)) return { kind: \"LIMITED\" };",
+   ""
+  ],
+  [
+   "failed reuse not counted",
+   "src/m3.ts",
+   "await take(deps, \"REUSE_FAILED_SESSION\", sessionId, 10);",
+   ";"
+  ],
+  [
+   "clock steps ignored",
+   "src/m3.ts",
+   "const at = latest(now, row.issued_at);",
+   "const at = now;"
+  ],
+  [
+   "activity in one step",
+   "src/m3.ts",
+   "await tx.query(\"SELECT 1 FROM identity.sessions WHERE session_id = $1 AND account_id = $2 FOR UPDATE\", [sessionId, accountId]);",
+   ""
+  ],
+  [
+   "activity beyond the absolute deadline",
+   "src/m3.ts",
+   "new Date(Math.min(+now + row.idle_timeout_seconds * 1000, +row.absolute_expires_at))",
+   "new Date(+now + row.idle_timeout_seconds * 1000)"
+  ],
+  [
+   "version not checked for sessions",
+   "src/m3.ts",
+   "a.security_version = s.security_version AND ",
+   ""
+  ],
+  [
+   "idle deadline inclusive",
+   "src/m3.ts",
+   "s.idle_expires_at > $2 AND",
+   "s.idle_expires_at >= $2 AND"
+  ],
+  [
+   "absolute deadline ignored",
+   "src/m3.ts",
+   " AND s.absolute_expires_at > $2)",
+   ")"
+  ],
+  [
+   "read-only server accepted",
+   "src/m3.ts",
+   "if (row.read_only !== \"off\")",
+   "if (false)"
+  ],
+  [
+   "logout of a foreign session",
+   "src/m3.ts",
+   "WHERE session_id = $1 AND account_id = $2 AND revoked_at IS NULL\", [target.sessionId, target.accountId]",
+   "WHERE session_id = $1 AND $2::uuid IS NOT NULL AND revoked_at IS NULL\", [target.sessionId, target.accountId]"
+  ],
+  [
+   "counts lost in an outage",
+   "src/m3.ts",
+   "for (const [key, count] of batch) this.#pending.set(key, (this.#pending.get(key) ?? 0) + count);",
+   ""
+  ],
+  [
+   "every refusal written",
+   "src/m3.ts",
+   "(!force && this.now() - this.#lastWrite < 1000)",
+   "false"
+  ],
+  [
+   "rehash overwrites a new password",
+   "src/m3.ts",
+   "WHERE account_id = $1 AND password_hash = $2\"",
+   "WHERE account_id = $1 AND $2 <> ''\""
+  ],
+  [
+   "refresh extends the idle deadline",
+   "src/m3.ts",
+   "    return { kind: \"ROTATED\", refreshToken,",
+   "    await tx.query(\"UPDATE identity.sessions SET idle_expires_at = least($2, absolute_expires_at) WHERE session_id = $1\", [row.session_id, plus(now, 30 * MINUTE)]);\n    return { kind: \"ROTATED\", refreshToken,"
+  ],
+  [
+   "cleanup deletes live devices",
+   "src/m3.ts",
+   "WHERE expires_at < statement_timestamp() ORDER BY device_id LIMIT 500) old\n      WHERE d.device_id = old.device_id AND d.expires_at < statement_timestamp()",
+   "ORDER BY device_id LIMIT 500) old\n      WHERE d.device_id = old.device_id"
+  ],
+  [
+   "right password of an administrator clears the counter",
+   "src/m3.ts",
+   "if (admin) return",
+   "if (admin) await tx.query(\"UPDATE identity.authentication_lockouts SET recent_failures = '{}', lock_level = 0 WHERE account_id = $1\", [accountId]);\n    if (admin) return"
+  ],
+  [
+   "isolation level of the Host",
+   "src/m3.ts",
+   "BEGIN ISOLATION LEVEL READ COMMITTED",
+   "BEGIN"
+  ],
+  [
+   "no SESSION_REVOKED event",
+   "src/m3.ts",
+   "  await event(tx, \"SESSION_REVOKED\", \"SUCCESS\", accountId, now, sessionId, reason);\n",
+   ""
+  ],
+  [
+   "device not locked during a login",
+   "src/m3.ts",
+   "expires_at > $4 FOR UPDATE",
+   "expires_at > $4"
+  ],
+  [
+   "revoked before its last activity",
+   "src/m3.ts",
+   "greatest($2, last_activity_at)",
+   "$2"
+  ],
+  [
+   "rights for everybody",
+   "sql/m3-candidate-grants.sql",
+   "GRANT SELECT, INSERT, UPDATE, DELETE ON identity.familiar_devices TO :\"runtime\";",
+   "GRANT SELECT, INSERT, UPDATE, DELETE ON identity.familiar_devices TO :\"runtime\", PUBLIC;"
+  ],
+  [
+   "maintenance reads whose device it is",
+   "sql/m3-candidate-grants.sql",
+   "GRANT SELECT (device_id, expires_at)",
+   "GRANT SELECT (device_id, expires_at, account_id)"
+  ]
+ ]
+}

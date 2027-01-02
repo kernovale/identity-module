@@ -1,0 +1,79 @@
+{
+ "tests": [
+  "tests/mixed-load.test.ts"
+ ],
+ "faults": [
+  [
+   "login skips the queue",
+   "src/flows.ts",
+   "await r.gate.run(() => verifyPassword(known?.password_hash ?? r.dummyHash, password))",
+   "await verifyPassword(known?.password_hash ?? r.dummyHash, password)"
+  ],
+  [
+   "pause only after success",
+   "src/flows.ts",
+   "try { return await work(); } finally { await pause; }\n}",
+   "const result = await work(); await pause; return result;\n}"
+  ],
+  [
+   "transaction open while hashing",
+   "src/flows.ts",
+   "  const right = await r.gate.run(() => verifyPassword(known?.password_hash ?? r.dummyHash, password));",
+   "  const held = await r.pool.connect(); await held.query(\"BEGIN\"); await held.query(\"SELECT 1\");\n  const right = await r.gate.run(() => verifyPassword(known?.password_hash ?? r.dummyHash, password)).finally(() => { held.release(true); });"
+  ],
+  [
+   "pause holds the queue",
+   "src/flows.ts",
+   "  return timed(phases, \"after\", r.phaseMs, async () => known !== undefined\n    && (await decideLogin({ pool: r.pool }, { accountId: known.account_id, revision: known.revision, version: known.version, passwordIsRight: right })).kind === \"AUTHENTICATED\");",
+   "  return r.gate.run(() => timed(phases, \"after\", r.phaseMs, async () => known !== undefined\n    && (await decideLogin({ pool: r.pool }, { accountId: known.account_id, revision: known.revision, version: known.version, passwordIsRight: right })).kind === \"AUTHENTICATED\"));"
+  ],
+  [
+   "no hash for an unknown address",
+   "src/flows.ts",
+   "const right = await r.gate.run(",
+   "const right = known !== undefined && await r.gate.run("
+  ],
+  [
+   "a cheap hash for an unknown address",
+   "src/flows.ts",
+   "r.gate.run(() => verifyPassword(known?.password_hash ?? r.dummyHash, password))",
+   "r.gate.run(async () => known !== undefined && verifyPassword(known.password_hash, password))"
+  ],
+  [
+   "login ignores the minimum",
+   "src/flows.ts",
+   "Promise<boolean> => atLeast(r.minimumMs,",
+   "Promise<boolean> => atLeast(0,"
+  ],
+  [
+   "registration ignores the minimum",
+   "src/flows.ts",
+   "Promise<void> => atLeast(r.minimumMs,",
+   "Promise<void> => atLeast(0,"
+  ],
+  [
+   "no fixed time after the hash at registration",
+   "src/flows.ts",
+   "await timed(phases, \"after\", r.phaseMs, async () => {\n    const tx",
+   "await timed(phases, \"after\", 0, async () => {\n    const tx"
+  ],
+  [
+   "no pause after the hash for an unknown address",
+   "src/flows.ts",
+   "return timed(phases, \"after\", r.phaseMs, async () => known",
+   "return timed(phases, \"after\", known ? r.phaseMs : 0, async () => known"
+  ],
+  [
+   "no pause before the hash for an unknown address",
+   "src/flows.ts",
+   "const known = await timed(phases, \"before\", r.phaseMs, async () => (await r.pool.query<Known>(",
+   "const known = await timed(phases, \"before\", (await r.pool.query(\"SELECT 1 FROM identity.account_email_claims WHERE normalized_email = $1\", [email])).rowCount ? r.phaseMs : 0, async () => (await r.pool.query<Known>("
+  ],
+  [
+   "a second hash beside the queue for a taken address",
+   "src/flows.ts",
+   "      const id = randomUUID();\n",
+   "      if (taken) await hashPassword(password);\n      const id = randomUUID();\n"
+  ]
+ ]
+}

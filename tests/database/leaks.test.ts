@@ -1,9 +1,10 @@
 // SEC-005: where secrets and personal data end up, searched in every column, event and answer.
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { MemoryBffSessions } from "../../examples/nestjs-api/src/bff-sessions.js";
 import { checkConfiguration, createIdentity, type IdentityConfigurationInput } from "../../packages/identity-core/dist/index.js";
 import { createMailWorker, createNodeSecurity } from "../../packages/identity-node/src/index.js";
-import { newKey } from "../../packages/identity-node/test/support.js";
-import { closeAll, CONFIRM, post, REGISTER, RESEND, start, type Answer } from "../../packages/identity-nestjs/test/support.js";
+import { newKey, newSigningKey } from "../../packages/identity-node/test/support.js";
+import { closeAll, CONFIRM, CURRENT, FROM_PAGE, LOGIN, LOGOUT, post, REFRESH, REGISTER, RESEND, send, start, transportOf, type Answer } from "../../packages/identity-nestjs/test/support.js";
 import { clear, clearLimits, createDatabase, server, type TestDatabase } from "../../packages/identity-prisma/test/support.js";
 import { due, FAST, fail, TestSender } from "./support.js";
 
@@ -42,14 +43,14 @@ async function searchDatabase(secrets: Readonly<Record<string, string>>): Promis
 
 it.each(["LINK", "OTP"] as const)("only the three address columns hold anything readable, and no event or answer does, in %s mode", async (mode) => {
   const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
-  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
-  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
+  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+  const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const events: unknown[] = [];
   const observe = (event: unknown) => { events.push(event); };
   const identity = await createIdentity(input, (configuration) => {
     const security = createNodeSecurity(configuration, { keys });
-    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, observe, checks: [...security.checks, persistence.check] };
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe, checks: [...security.checks, persistence.check] };
   });
   const sender = new TestSender();
   const worker = await createMailWorker(checkConfiguration(input), { queue: persistence.outbox, keys: keys.outbox, checks: [], mail: sender, observe });
@@ -104,7 +105,45 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
   expect(await call(CONFIRM, { verificationAction: "RESTART_REGISTRATION", ...proof(), newPassword: PASSWORD })).toBe(204);
   expect(await db.query("SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
 
-  expect(await searchDatabase(known)).toEqual(ADDRESSES);
+  // The browser profile, where two secrets travel only in cookies.
+  const browse = (path: string, body: unknown, cookie = "", headers: Record<string, string> = FROM_PAGE) => post(port, path, body, { "x-forwarded-for": IP, cookie, ...headers });
+  const login = (password: string, headers?: Record<string, string>) => browse(LOGIN, { email: EMAIL, password, deviceName: "laptop-of-quentin" }, "", headers);
+  const cookieOf = ({ headers }: Answer, name: string) => new RegExp(`__Host-identity_${name}=([^;]+)`).exec((headers["set-cookie"] ?? []).join("\n"))?.[1] ?? "";
+  const accessOf = ({ json }: Answer) => ((json["session"] ?? json) as { accessToken: string }).accessToken;
+  for (const refused of [await login(STRANGER), await login(PASSWORD, { origin: "https://other.example.test", "x-identity-csrf": "1" })]) answers.push(refused);
+  const signedIn = await login(PASSWORD);
+  expect(signedIn.status).toBe(200);
+  known["refresh token"] = cookieOf(signedIn, "refresh");
+  known["access token"] = accessOf(signedIn);
+  known["signing key"] = keys.accessToken[0]?.key.split("\n")[1] ?? "";
+  known["device name"] = "laptop-of-quentin";
+  known["device token"] = cookieOf(signedIn, "device");
+  expect(await db.query("SELECT 1 FROM identity.refresh_tokens, identity.familiar_devices")).toHaveLength(1);
+
+  // A refresh, a request with a broken token, and a reuse with its notice.
+  const cookie = `__Host-identity_refresh=${known["refresh token"]}; __Host-identity_device=${known["device token"]}`;
+  const refreshed = await browse(REFRESH, {}, cookie);
+  expect(refreshed.status).toBe(200);
+  known["second refresh token"] = cookieOf(refreshed, "refresh");
+  known["second access token"] = accessOf(refreshed);
+  for (const value of Object.values(known)) expect(value.length).toBeGreaterThan(5);
+  // Each secret is where the browser needs it and nowhere else.
+  expect([signedIn, refreshed].map(({ text }) => search(text, known))).toEqual([["access token"], ["second access token"]]);
+  expect([signedIn, refreshed].map(({ headers }) => search(JSON.stringify(headers), known))).toEqual([["refresh token", "device token"], ["second refresh token"]]);
+  const session = await send(port, CURRENT, { method: "GET", headers: { authorization: `Bearer ${known["second access token"]}` } });
+  expect([session.status, search(JSON.stringify(session.headers) + session.text, known)]).toEqual([200, ["device name"]]);
+  const broken = { authorization: `Bearer ${known["second access token"]}x` };
+  const [invalid, reused] = [await send(port, CURRENT, { method: "GET", headers: broken }), await browse(REFRESH, {}, cookie)];
+  expect([invalid.status, reused.status]).toEqual([401, 401]);
+  for (const answer of [invalid, reused, await browse(LOGOUT, { refreshToken: known["refresh token"] }, cookie)]) expect(search(JSON.stringify(answer.headers) + answer.text, known)).toEqual([]);
+  expect(await searchDatabase(known)).toEqual({ ...ADDRESSES, "sessions.device_name": ["device name"] });
+  expect(await worker.runOnce()).toContain("DELIVERED");
+  expect(sender.sent.at(-1)?.content).toEqual({ type: "REFRESH_TOKEN_REUSE_NOTICE", to: EMAIL });
+  // Writes the counts of refused requests.
+  await db.closeReplicas();
+  expect(await db.query("SELECT 1 FROM identity.rejection_counts")).not.toEqual([]);
+
+  expect(await searchDatabase(known)).toEqual({ ...ADDRESSES, "sessions.device_name": ["device name"] });
   expect(events.length).toBeGreaterThan(1);
   expect(http.map(({ code }) => code)).toContain("INTERNAL_ERROR");
   expect(search(JSON.stringify([events, http]), known)).toEqual([]);
@@ -112,7 +151,35 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
     expect(search(JSON.stringify(headers) + text, known)).toEqual([]);
     // No login by accident: nothing that a client could keep.
     expect(headers["set-cookie"]).toBeUndefined();
-    expect(text).not.toMatch(/token|session|accountId/i);
+    expect(text.replace("Session invalid", "")).not.toMatch(/token|session|accountId/i);
   }
   for (const spy of output) expect(search(JSON.stringify(spy.mock.calls), known)).toEqual([]);
+});
+
+it("WEB_BFF: the tokens that only the Host gets are in no answer, event, output or column", async () => {
+  const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
+  const persistence = db.replica();
+  const events: unknown[] = [];
+  const identity = await createIdentity({ verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, accessTokens: { issuer: "https://identity.example.test", audience: "product" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } }, (configuration) => {
+    const security = createNodeSecurity(configuration, { keys: { outbox: [newKey("o1")], rateLimit: [newKey("r1")], accessToken: [newSigningKey("a1")] } });
+    return { ...security, unitOfWork: persistence.unitOfWork, rateLimits: persistence.rateLimits, sessionAccess: persistence.sessionAccess, refusals: persistence.refusals, observe: (event) => { events.push(event); }, checks: [...security.checks, persistence.check] };
+  });
+  const sessions = new MemoryBffSessions(identity);
+  const known: Record<string, string> = { email: EMAIL, password: PASSWORD };
+  const store = sessions.store.bind(sessions);
+  sessions.store = (response, credentials) => { known["access token"] = credentials.accessToken; known["refresh token"] = credentials.refreshToken; return store(response, credentials); };
+  const { port, events: http } = await start(identity, { transport: transportOf("WEB_BFF", sessions) });
+  expect((await identity.authentication.register({ email: EMAIL, password: PASSWORD }, { ipAddress: IP })).ok).toBe(true);
+  await db.query("UPDATE identity.accounts SET status = 'ACTIVE', activated_at = now()");
+  await db.query("UPDATE identity.account_email_claims SET verified_at = now(), expires_at = NULL");
+
+  const login = await post(port, LOGIN, { email: EMAIL, password: PASSWORD }, FROM_PAGE);
+  expect(Object.keys(known)).toHaveLength(4);
+  const headers = { ...FROM_PAGE, cookie: (login.headers["set-cookie"] ?? []).map((cookie) => cookie.split(";")[0]).join("; ") };
+  const answers = [login, await send(port, CURRENT, { method: "GET", headers }), await post(port, LOGOUT, {}, headers), await send(port, CURRENT, { method: "GET", headers })];
+  expect(answers.map(({ status }) => status)).toEqual([200, 200, 204, 401]);
+  for (const answer of answers) expect(search(JSON.stringify(answer.headers) + answer.text, known)).toEqual([]);
+  expect(search(JSON.stringify([events, http]), known)).toEqual([]);
+  for (const spy of output) expect(search(JSON.stringify(spy.mock.calls), known)).toEqual([]);
+  for (const names of Object.values(await searchDatabase(known))) expect(names).toEqual(["email"]);
 });

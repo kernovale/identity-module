@@ -1,0 +1,17 @@
+ok      CONTROL, unchanged: 0 of 76 tests fail
+ok      allow RS256 too: 1 of 76 tests fail, first "alg RS256, correctly signed with a key of that type"
+ok      allow every ES algorithm: 2 of 76 tests fail, first "alg ES384, correctly signed with a key of that type"
+ok      any EC curve: 2 of 76 tests fail, first "refuses to start with curve P-384"
+ok      no pair check: 1 of 76 tests fail, first "refuses to start with mismatched pair"
+ok      private part on retired key: 1 of 76 tests fail, first "refuses to start with private part on a retired key"
+ok      type not checked: 2 of 76 tests fail, first "header: typ JWT"
+ok      extra claims accepted: 1 of 76 tests fail, first "claims: extra role claim"
+ok      lifetime not capped: 1 of 76 tests fail, first "claims: lifetime above policy"
+ok      provider failure becomes 401: 1 of 76 tests fail, first "loads a PEM key and surfaces provider failures instead of calling them invalid tokens"
+ok      overlap never ends: 1 of 76 tests fail, first "ends the overlap at its deadline even for an unexpired token"
+ok      revoked key works: 1 of 76 tests fail, first "rejects a revoked key at once"
+ok      outlives the session: 1 of 76 tests fail, first "never outlives the absolute session deadline"
+ok      session and token ID of any form: 2 of 76 tests fail, first "claims: non-UUID session"
+ok      issue time 55 seconds ahead: 1 of 76 tests fail, first "claims: issued one second beyond the tolerance"
+ok      any issuer text: 4 of 76 tests fail, first "refuses to start with policy {"issuer":"a.example.test"}"
+sp-005: 15 faults, 0 problems

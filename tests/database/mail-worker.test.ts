@@ -174,7 +174,10 @@ describe("the end of a message", () => {
       const { worker, sender } = await startWorker(api.outbox, keys);
       sender.answer = async () => { await api.unitOfWork.run((tx) => tx.messages.cancel(correlation)); await answer(); };
       const other = await enqueue(api, keys, to("owner@example.test"), 3_600_000, correlation);
-      expect(new Set(await worker.runOnce())).toEqual(new Set(["LOST"]));
+      const outcomes = await worker.runOnce();
+      // Two are delivered at once. The first cancels both, perhaps before the second has left.
+      expect(sender.sent.length).toBeGreaterThan(0);
+      expect([...outcomes].sort()).toEqual(outcomes.map((_, at) => (at < sender.sent.length ? "LOST" : "NOT_SENT")));
       for (const message of [id, other]) expect(await row(db, message)).toMatchObject({ status: "CANCELLED", ...ENDED });
     }
   });
