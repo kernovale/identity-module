@@ -13,7 +13,7 @@
 | SES-002/004/005 | Session timeouts, revocation and management | Core, persistence, Host | clock, idle/absolute, logout/version and revocation | SP-003 deadlines and version | Pending |
 | REAUTH-002/ADMIN-001–003 | sensitive change / access controls | Core, persistence | mutation grants, target bind, admin MFA, escalation denial | SP-003 administrator races | Pending |
 | AUTHZ-001–004 | authorization | Core + Host | current DB RBAC; resource ownership and cross-account negative tests | None | Pending |
-| SEC-001/PWD-002 | abuse resistance | Core, prisma, node, Host | budgets, proxy trust, lockout, load resource limits | SP-003 budgets and lockout (fixed windows only); SP-004 gate | M2 part |
+| SEC-001/PWD-002 | abuse resistance | Core, prisma, node, Host | budgets, proxy trust, lockout, load resource limits | SP-003 budgets (fixed windows) and lockout (sliding window); SP-004 gate | M2 part |
 | SEC-002 | cryptography and key management | node + Host | known vectors, key rotation/compromise, no key output | SP-005 (ES256) | M2 part |
 | SEC-003 | token lifecycle | Core, HTTP | wrong purpose/expired/replay and safe GET/POST | None | M2 part |
 | SEC-004/API-002 | API/browser protection | HTTP + Host | origin/CSRF, cookie/header/no-store, no caller mode switch | SP-009 cookies and CSRF | M2 part |

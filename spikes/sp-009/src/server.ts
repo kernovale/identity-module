@@ -1,4 +1,4 @@
-// The names need a public domain ending. WebKit on Linux does not know ".test" and then treats app and api as two sites.
+// The names need a public domain ending. With ".test", WebKit on Linux stores no cookie of the API, see SP-009.
 // EXPERIMENTAL candidate for the browser transport of M3 (Checkpoint A, A7). Sessions live in memory; the rules of cookies and CSRF are what is tested.
 //
 //   app.example.com    page of the product, and its BFF under /bff

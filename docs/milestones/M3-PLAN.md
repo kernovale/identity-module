@@ -1,5 +1,5 @@
 # M3 Plan: Login and Sessions
-**Status:** M3.1. [Checkpoint A](M3-CHECKPOINT-A.md) was accepted on 2027-01-02. No production code before Checkpoint B.
+**Status:** M3.1 done, [Checkpoint B](M3-CHECKPOINT-B.md) waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) was accepted on 2027-01-02. No production code before Checkpoint B.
 
 Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
 
@@ -110,7 +110,9 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 | Planning and architecture | `c23445b` | No P0 or P1, 5 P2, 11 P3 | All corrected |
 | Planning, second round | `475a696` | No P0 or P1, 1 P2, 10 P3 | All corrected |
 | Planning, third round | `8b0c5f2` | No P0, P1 or P2, 3 P3 (text) | Corrected, not reviewed again |
-| Spikes | `4b1eaa2` | No P0, 2 P1, 6 P2, 11 P3 | P1 and P2 corrected, except the device rule, which is decision B1. Second round pending |
+| Spikes | `4b1eaa2` | No P0, 2 P1, 6 P2, 11 P3 | P1 and P2 corrected, except the device rule, which is decision B1 |
+| Spikes, second round | `0b7cbb7` | No P0, 1 P1, 2 P2, 6 P3 | All corrected |
+| Spikes, third round | `66ae339` | No P0, P1 or P2, 4 P3 | Corrected, not reviewed again |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

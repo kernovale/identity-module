@@ -43,7 +43,7 @@
    "with Domain",
    "src/server.ts",
    "Path=/; Max-Age",
-   "Domain=example.test; Path=/; Max-Age"
+   "Domain=example.com; Path=/; Max-Age"
   ],
   [
    "narrow path",

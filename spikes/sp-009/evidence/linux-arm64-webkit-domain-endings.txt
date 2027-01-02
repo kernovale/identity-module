@@ -1,0 +1,9 @@
+The WebKit tests of this spike in a local container, with only the ending of example.com replaced.
+"final" is the unchanged suite with example.com. The 10 failures are those that need a cookie of the API.
+Debian GNU/Linux 12 (bookworm), node v24.24.0, aarch64, playwright Version 1.66.1
+final:       Tests  28 passed (28)
+z-test:       Tests  10 failed | 18 passed (28)
+z-internal:       Tests  10 failed | 18 passed (28)
+z-local:       Tests  10 failed | 18 passed (28)
+z-lan:       Tests  10 failed | 18 passed (28)
+z-dev:       Tests  28 passed (28)
