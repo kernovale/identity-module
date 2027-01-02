@@ -18,7 +18,7 @@ Verified on 2027-01-02, macOS arm64, Node.js 24.24.0, pnpm 12.31.0, PostgreSQL 1
 | Spikes SP-002, 003, 004, 005, 008 | 58, 62, 28, 76, 83 passed |
 | `pnpm measure:timing` | **Not run.** Login changes the measurement, so M3.1 repeats it |
 
-The numbers equal those of the [M2 report](M2-REPORT.md#6-tests). No baseline failure.
+The numbers equal those of the [M2 report](M2-REPORT.md#6-tests), and for the spikes those of the [M1](../technical-spikes/M1-REPORT.md#verification) and [SP-008](../technical-spikes/SP-008.md) reports. No baseline failure.
 
 ## Order of work
 | Phase | Content | Waits for |
@@ -38,10 +38,10 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 
 | Requirement | Accepted when | Package | Phase | Tests | Depends on | Evidence | Deferred |
 |---|---|---|---|---|---|---|---|
-| AUTH-002 | Same answer for every refusal. Stale proof refused. One bounded hash per attempt | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | – | Google login: M5 |
+| AUTH-002 | Same answer for every refusal. Stale proof refused. One hash decides, bounded by the queue | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | – | Google login: M5 |
 | AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | – | Issue, verify, attempts, single use: M4. Linking: M5 |
 | AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | – | MFA completion: M4 |
-| PWD-001 (rehash) | An outdated hash is replaced without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | – | – |
+| PWD-001 (rehash) | An outdated hash is replaced after the commit, without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | – | – |
 | PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | – | Reset by password reset, MFA counter: M4 |
 | SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | – | – |
 | SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | – | – |
@@ -77,8 +77,8 @@ Deferred work fails closed: the routes answer 404, and a start with a missing MF
 | Spike | Question | Passes when |
 |---|---|---|
 | SP-005 | Do all rules hold with ES256? | Published vector, all attacks of the first run, wrong curve, RS256, rotation, retirement, provider failure, unsafe start. Encryption and HMAC tests unchanged. Cost of a check measured |
-| SP-003 | Do counters, sessions and refresh hold in real races? | Every item of A3, A4 and A6, with overlap observed in `pg_stat_activity`. Includes the revival trap of A6, and login against refresh and version change in both orders |
-| SP-004 | Does a mixed load stay bounded, and what does timing show? | Login and registration share one queue, memory stays bounded, no transaction open while hashing. Separation for five kinds of accounts, idle and behind a full queue, with and without rounding |
+| SP-003 | Do counters, sessions and refresh hold in real races? | Every item of A3, A4 and A6, with overlap observed in `pg_stat_activity`, on the [candidate SQL](../../spikes/sp-003/sql/m3-candidate.sql). Includes the revival trap of A6, and login against refresh and version change in both orders |
+| SP-004 | Does a mixed load stay bounded, and what does timing show? | Login and registration share one queue, memory stays bounded, no transaction open while hashing. Separation for five kinds of accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum, with and without the fixed time for database work |
 | Browser | Do cookies and CSRF behave as designed? | Chromium and WebKit create, send, rotate and clear the cookies, page scripts cannot read them, foreign origins are refused |
 
 Each has deliberate faults and is reviewed by a sub-agent that did not write it.
@@ -86,7 +86,7 @@ Each has deliberate faults and is reviewed by a sub-agent that did not write it.
 ## Test strategy
 - **Races** use separate connections and wait until PostgreSQL reports the block. Otherwise a test could pass without any overlap.
 - **Time** is moved in the database rows or passed in, not waited for. One real wait tests each deadline behind a lock.
-- **Deliberate faults**, each of which must fail a test: no account lock, clock before the lock, no revision check, device counter mixed with the general one, no reuse detection, reuse thrown instead of returned, limit before reuse, activity in one statement, no version check, signature only, no `Origin` check, credentials before the commit.
+- **Deliberate faults**, each of which must fail a test: no account lock, clock before the lock, no revision check, device counter mixed with the general one, no reuse detection, reuse thrown instead of returned, limit before reuse, rehash before the commit, activity in one statement, no version check, signature only, no `Origin` check, credentials before the commit.
 - **Migration** starts from a database that real M2 code filled.
 - **Parallel runs:** package tests, cross-package tests and packed Host use separate roles and databases and run side by side. Timing runs alone.
 
@@ -107,7 +107,7 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 
 | Review | Commit | Findings | State |
 |---|---|---|---|
-| Planning and architecture | – | – | Pending |
+| Planning and architecture | `c23445b` | No P0 or P1, 5 P2, 11 P3 | Corrected, second round pending |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

@@ -8,11 +8,11 @@
 | [A1](#a1-familiar-devices) | How do we recognise a familiar device? | A random secret, issued only after a completed login, valid for one account |
 | [A2](#a2-login-results-and-challenges) | What does login answer when more is needed? | Generic failure. No challenge can be issued before M4. Hosts must choose `mfa.mode`, and M3 accepts only `DISABLED` |
 | [A3](#a3-password-failures-and-lockout) | How are failures counted? | The last failure times in one row per counter, decided under the account lock |
-| [A4](#a4-sessions-and-refresh-tokens) | Accept the session tables? | Yes, five new tables. Reuse is judged before the refresh limit |
+| [A4](#a4-sessions-and-refresh-tokens) | Accept the session tables? | Yes, five new tables. Reuse is judged before any refresh limit |
 | [A5](#a5-access-tokens-and-keys) | How are tokens signed and keys configured? | `jose`, one P-256 key ring, database clock, signing before the commit |
 | [A6](#a6-activity-and-revocation) | Who extends and ends sessions? | The Host marks activity. Revoking other sessions and logout-all get no route before M4 |
 | [A7](#a7-transport-and-http) | Accept the HTTP contract? | Yes, one profile per mount, Host port for the BFF, module checks `Origin` itself |
-| [A8](#a8-limits-hashing-and-timing) | Is the minimum answer time enough? | No. Round answers up to the next multiple of it, also for the M2 routes |
+| [A8](#a8-limits-hashing-and-timing) | Is the minimum answer time enough? | No. Also give the database work before and after the hash a fixed time, for registration too |
 | [A9](#a9-migration-retention-and-events) | How are refusals logged without flooding? | Counted per minute, written at most once a second per process |
 
 ## Conflicts in approved documents
@@ -24,7 +24,7 @@ These need a decision, because the documents disagree or a rule cannot be met in
 | C2 | The [M1 gate](../technical-spikes/M1-REPORT.md#work-that-follows-from-the-decisions) "Parallel sessions" requires in M3 that a user can revoke every own session. REAUTH-002 requires a grant for that, which M4 builds | Split the gate: list and current logout in M3, revoking others in M4 |
 | C3 | The draft gives logout no 401 and no 403. The accepted CSRF rule needs 403. Without 401, a logout that ended nothing would look successful | Add both, see [A7](#a7-transport-and-http) |
 | C4 | SES-003: after an uncertain refresh, do not retry, sign in again. Error catalog: 503 is transient, do not log out | The 503 of a refresh says whether a retry is safe, see [A7](#a7-transport-and-http) |
-| C5 | SEC-001 limits refreshes to 10 a minute per session. SES-003 requires that any reused token ends the family. A thief could use up the limit so that the victim's reused token gets 429 and is never noticed | The limit counts only the current token, see [A4](#a4-sessions-and-refresh-tokens) |
+| C5 | SEC-001 limits refreshes to 10 a minute per session. SES-003 requires that any reused token ends the family. A thief could use up the limit so that the victim's reused token gets 429 and is never noticed | Reuse in a live session is judged before any limit, see [A4](#a4-sessions-and-refresh-tokens) |
 | C6 | SEC-006 answers a missing dependency with 503. An administrator without MFA has no transient problem, and 503 would confirm the password | Generic failure and an operational event, see [A2](#a2-login-results-and-challenges) |
 
 ## A1. Familiar devices
@@ -39,9 +39,9 @@ These need a decision, because the documents disagree or a rule cannot be met in
 | Unknown, expired, or of another account | Ignored without a sign. The general counter applies |
 | Browser | Cookie `__Host-identity_device`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Same for `WEB_BFF`, because it gives no access |
 | Native | Field `deviceToken` in login and its answer, kept in the secure storage of the system |
-| Lifetime | 90 days after the last completed login, at most 365 days after issue. Then the next login issues a new one |
+| Lifetime | 90 days after the last completed login. A completed login replaces a secret older than 180 days, so none lives longer than 270 days and a device in use never becomes unfamiliar |
 | Number | The newest 20 per account. Older ones are removed |
-| Logout | The device stays familiar. That is its purpose |
+| Logout | The device stays familiar. That is its purpose. **M3 offers no way to withdraw a shared or lost device**; it ends by expiry. From M4, a password change, reset or logout-all does it |
 | Security version changes | All devices become unfamiliar, because each stores the version. One exception for M4: a password reset or change done **on** a familiar device keeps that one |
 | Failure counter | Its own row ([A3](#a3-password-failures-and-lockout)), deleted together with the device |
 
@@ -65,7 +65,7 @@ flowchart TD
 | New secret at every login | A lost answer or two logins at once make the device unfamiliar. It detects no theft, because nobody compares |
 | One secret for all accounts in a browser | Links accounts, and a planted cookie could be registered for a victim |
 
-**Limits that remain.** Somebody without a familiar device can still be locked out for up to 15 minutes at a time. One browser remembers one account; the last login wins. Whoever steals a secret gets five more guesses per window. The cookie identifies a browser for up to a year, so the Host must name it in its privacy notice.
+**Limits that remain.** Somebody without a familiar device can still be locked out for up to 15 minutes at a time. One browser remembers one account; the last login wins. Whoever steals a secret gets five more guesses per window. The cookie identifies a browser for months, so the Host must name it in its privacy notice.
 
 **Accepted when** failures elsewhere never lock a familiar device and its failures never lock others; a secret of another account, an old version or after expiry counts as unknown; two accounts cannot share a counter; the secret appears in no row, log, event or browser-readable place.
 
@@ -77,7 +77,8 @@ flowchart TD
 | Active, nothing else required | `AUTHENTICATED` | Clears the counter used |
 | Pending, suspended, deleted, unknown | Generic failure | No |
 | Administrator: holds a role with an `identity.*` permission | Generic failure, operational event `MFA_UNAVAILABLE` | No |
-| Any state, wrong password | Generic failure | Yes, if the account is live and has a password |
+| Active, wrong password | Generic failure | Yes |
+| Any other state, wrong password | Generic failure | No. A guess reveals nothing there, and a stranger could otherwise raise the lock level before the owner's first login |
 
 "Generic failure" is always the same 400 `AUTHENTICATION_FAILED`.
 
@@ -126,7 +127,7 @@ sequenceDiagram
   C->>I: Login
   I->>DB: Limit per IP (own transaction)
   I->>DB: Read account, hash, credential revision (no lock)
-  I->>K: Exactly one Argon2id check, against a fixed dummy hash if there is no password
+  I->>K: One Argon2id check, against a fixed dummy hash if there is no password
   I->>DB: Lock account. Read clock, state, revision, counter again
   alt Revision, version or status changed
     I-->>C: Generic failure, nothing counted
@@ -147,7 +148,7 @@ sequenceDiagram
 3. The level stays until a completed login clears it, or a password reset in M4. It does not fall with time (M1 decision 17).
 4. Parallel guesses do not help: results are judged one after another under the lock. After the fifth failure the rest are refused, even a correct one.
 5. A full hash queue or an outage counts nothing.
-6. A hash with outdated parameters is replaced after the right password, only if it is still the same hash, without a new revision or security version. If the queue is full, the login goes on without it.
+6. A hash with outdated parameters is replaced **only after the login has committed**, if it is still the same hash, without a new revision or security version. Earlier, the second hash would reveal a right password on a locked account. If it fails, the login still succeeds.
 
 Rule 2 is an interpretation, because "five in any 15 minutes" does not say what happens after a lock:
 
@@ -162,10 +163,10 @@ Rule 2 is an interpretation, because "five in any 15 minutes" does not say what 
 | Counters on the device row | Two places for one algorithm, and M4 adds MFA counters |
 | Limit tables of SEC-001 | Keyed by a pseudonym that a key rotation resets, and they commit separately from the login |
 
-**Accepted when** tests cover 14:59 and 15:00 minutes, each level, the cap, blocked attempts, 20 simultaneous failures, a correct password among them, a late failure and a late success after a password change, and each reset rule. Removing the lock or reading the clock too early must make tests fail.
+**Accepted when** tests cover 14:59 and 15:00 minutes, each level, the cap, blocked attempts, 20 simultaneous failures, a correct password among them, a late failure and a late success after a password change, and each reset rule. A locked account with an outdated hash and the right password causes exactly one hash. Removing the lock or reading the clock too early must make tests fail.
 
 ## A4. Sessions and refresh tokens
-**Tables.** Based on the [SP-002 candidate](../../spikes/sp-002/identity/prisma/migrations/20270101000000_identity_init/migration.sql).
+**Tables.** The exact proposal, with all columns, checks and indexes, is [`m3-candidate.sql`](../../spikes/sp-003/sql/m3-candidate.sql). It started from the [SP-002 candidate](../../spikes/sp-002/identity/prisma/migrations/20270101000000_identity_init/migration.sql). The diagram shows the main fields.
 
 ```mermaid
 erDiagram
@@ -214,6 +215,12 @@ erDiagram
       int lock_level
       timestamptz locked_until
     }
+    rejection_counts {
+      text event_type PK
+      text scope PK
+      timestamptz minute PK
+      bigint count
+    }
 ```
 
 | Change to the candidate | Reason |
@@ -222,6 +229,7 @@ erDiagram
 | No `revoked_at` on refresh tokens | The session decides alone. Two flags could disagree |
 | Checks for times, reasons and name length | The database refuses impossible states |
 | `device_id` in lockouts, unique also when empty | One general counter per account. A counter cannot name a device of another account |
+| Two tables are new: `familiar_devices` and `rejection_counts` | The data model and ADR 0008 then name 25 tables plus the gate |
 | Runtime may delete only `familiar_devices` | Sessions and tokens are evidence of reuse |
 
 **Lock order.** Account, then devices and counters, credential, session, refresh token. Every login, refresh, logout and revocation takes the account lock first. Later security changes use the same shared function: raise the version, revoke all sessions, in one transaction. M4 and M5 call it; M3 tests it without a route.
@@ -229,11 +237,13 @@ erDiagram
 **Refresh**
 ```mermaid
 flowchart TD
-  T[Refresh token] --> L{Digest known?}
-  L -->|No| X[401 SESSION_INVALID]
-  L -->|Yes, already used| R
-  L -->|Yes, current| B{Limit of 10 a minute<br/>for this session}
-  B -->|Exceeded| Y[429]
+  T[Refresh token] --> L{Look up digest, no lock}
+  L -->|Used, session still live| R
+  L -->|Unknown, or session ended| A{Limit per IP}
+  L -->|Current| B{Limits per IP and session}
+  A -->|Exceeded| Y[429]
+  A -->|Free| X[401 SESSION_INVALID]
+  B -->|Exceeded| Y
   B -->|Free| R[Lock account, read clock and everything again]
   R --> S{Account active, version equal,<br/>not revoked, both deadlines ahead?}
   S -->|No| X
@@ -242,13 +252,15 @@ flowchart TD
   U -->|No| N[Use it up, store successor, sign. Commit] --> O[New credentials]
 ```
 
-- **C5:** the limit never applies to a used token, so a thief cannot hide a reuse by exhausting it.
-- Reuse, event and notice commit together, as SES-003 requires. If the notice cannot be encrypted, nothing commits, the answer is 503, and the next use of the old token is detected again. The start already refuses without that key.
+- **C5:** a used token of a live session passes no limit, so nobody can hide a reuse by exhausting one. This cannot be abused, because it ends the session at once.
+- Tokens of an ended session take no account lock, so an old token cannot be used to block an account.
+- Reuse, event and notice commit together, as SES-003 requires. If the notice cannot be encrypted, nothing commits, the answer is 503, and the next use of the old token is detected again. **Until then the thief's session stays alive.** SES-003 and SEC-005 require one commit for all three, so changing this needs a decision. The start already refuses without that key.
+- The notice does not use the email limit of the address. Otherwise a stranger could use it up and suppress the warning. There is at most one per session.
 - The answer for reuse is the same as for any invalid token.
 
-**Retention.** The maintenance job deletes a session with its tokens 30 days after `idle_expires_at`. A session revoked early is therefore kept up to 24 hours longer than 30 days. A session that still works is never touched.
+**Retention.** The maintenance job deletes a session with its tokens 30 days after `idle_expires_at`. A session revoked early is therefore kept up to 60 minutes longer than 30 days, the longest idle timeout. A session that still works is never touched.
 
-**Checked for this document.** The candidate SQL was applied to a database with the M2 schema and 1,000 accounts, on PostgreSQL 18.7. It refused a second current token, a second root, a predecessor of another session, two successors, a second general counter and a counter for a foreign device. Deleting a session removed its whole chain. This is no replacement for the spike: one machine, one run for each constraint, no roles, no load.
+**Checked for this document** with [`check-m3-candidate.ts`](../../spikes/sp-003/scripts/check-m3-candidate.ts). `m3-candidate.sql` was applied to a database with the M2 schema and 1,000 accounts, on PostgreSQL 18.7. It refused a second current token, a second root, a predecessor of another session, two successors, a second general counter and a counter for a foreign device. Deleting a session removed its whole chain. This is no replacement for the spike: one machine, one run for each constraint, no roles, no load.
 
 **Accepted when** SP-003 passes with these tables, a populated M2 database migrates without changed rows, and rights tests cover all roles.
 
@@ -289,7 +301,7 @@ flowchart TD
 
 It extends to `now + idle timeout`, never beyond the absolute deadline, and writes at most once a minute per session. A session can therefore end up to one minute early, never late.
 
-**A trap found while preparing this.** A single conditional `UPDATE` looked sufficient. It **revived an expired session** when the row was only locked, not changed, while the statement waited: PostgreSQL then does not check the condition again. Locking the session row first and deciding in a second statement refused this case in three of three runs. So activity locks the session row, never the account, and then decides. SP-003 gets a permanent test.
+**A trap found while preparing this.** A single conditional `UPDATE` looked sufficient. It **revived an expired session** when the row was only locked, not changed, while the statement waited: PostgreSQL then does not check the condition again. Locking the session row first and deciding in a second statement refused this case in three of three runs. The independent reviewer saw the same. So activity locks the session row, never the account, and then decides. SP-003 gets a permanent test.
 
 | Operation | M3 | Reason |
 |---|---|---|
@@ -307,17 +319,20 @@ It extends to `now + idle timeout`, never beyond the absolute deadline, and writ
 
 | Presented | Result |
 |---|---|
-| Valid access token, or the current refresh token even if the access token has expired | 204, session revoked |
-| Any credential of a session that already ended, or an unknown refresh token | 204 |
+| Valid access token, or the current refresh token even if the access token has expired | 204, session revoked. If both are presented and belong to two sessions, both end |
 | Used refresh token of a live session | 204, handled as reuse |
+| Unknown refresh token, or any credential of an ended session | 204 |
+| Nothing, in a browser | 204 |
 | Only an expired access token | 401 `ACCESS_TOKEN_EXPIRED`. Nothing ended, so 204 would mislead |
-| Browser without a cookie | 204 |
+| Only an invalid access token, or nothing outside a browser | 401 `SESSION_INVALID` |
 
-A browser cookie is cleared with every 204.
+A browser cookie is cleared with every 204. Logout has no rate limit, because a refused logout would leave the session alive.
+
+**Login over an existing session.** After a completed login in a browser, the module ends the session whose cookie came with the request, reason `REPLACED`, as ASVS V7.2.4 asks. Otherwise it would stay alive where nobody can reach it. This runs right after the commit in its own transaction, because the other session can belong to another account. If it fails, that session ends by its idle timeout. Native clients log out first.
 
 **Number of sessions.** No limit, documented in the README (ASVS V7.1.2).
 
-**Accepted when** tests cover each boundary one millisecond before and at the deadline, activity against logout and version change, no extension by any identity route, another user's session never visible, and that both privileged routes answer 404.
+**Accepted when** tests cover each boundary one millisecond before and at the deadline, activity against logout and version change, each row of the logout table, a second login in one browser, no extension by any identity route, another user's session never visible, and that both privileged routes answer 404.
 
 ## A7. Transport and HTTP
 **Profile.** Each mount of the module has exactly one profile, set in the code of the Host. A product with a web and a native client mounts it twice under two paths. No request can choose.
@@ -367,13 +382,13 @@ flowchart LR
 |---|---|---|
 | `POST /auth/login` | 200 | 400 `VALIDATION_FAILED` or `AUTHENTICATION_FAILED`, 403 `CSRF_REJECTED`, 413, 415, 429 |
 | `POST /sessions/refresh` | 200 | 400, 401 `SESSION_INVALID`, 403 `CSRF_REJECTED`, 413, 415, 429 |
-| `POST /sessions/logout` | 204 | 400, 401 `ACCESS_TOKEN_EXPIRED`, 403 `CSRF_REJECTED`, 413, 415 |
+| `POST /sessions/logout` | 204 | 400, 401 `ACCESS_TOKEN_EXPIRED` or `SESSION_INVALID`, 403 `CSRF_REJECTED`, 413, 415. The 429 of the draft goes |
 | `GET /sessions/current`, `GET /sessions` | 200 | 401 `ACCESS_TOKEN_EXPIRED` or `SESSION_INVALID`, and 400 for list parameters |
 
 - 404 and 409 disappear from refresh. New codes in use: `ACCESS_TOKEN_EXPIRED`, `SESSION_INVALID`, `CSRF_REJECTED`. 401 carries `WWW-Authenticate: Bearer`.
 - A missing credential is `SESSION_INVALID`. An invalid refresh clears the refresh cookie; a 503 never does.
 - Login accepts an optional `deviceName` of 1 to 64 characters, shown in the session list and trusted for nothing. We do not store `User-Agent`.
-- **C4:** the 503 of a refresh has the field `retrySafe`. `true` means that nothing was committed and the same token may be used again. `false`, or no answer at all, means: sign in again. Retrying then could trigger reuse detection.
+- **C4:** the 503 of a refresh has the field `retrySafe`. `true` means that nothing was committed and the same token may be used again. `false`, no answer at all, or a 503 without the field, for example from a proxy, means: sign in again. Retrying then could trigger reuse detection.
 
 **TypeScript**
 ```ts
@@ -396,25 +411,28 @@ sessions.recordActivity(principal): Promise<boolean>
 ## A8. Limits, hashing and timing
 | Limit | Value | Source |
 |---|---|---|
-| Login per IP | 30 per minute, 1 to 60 | SEC-001 |
+| Login per IP | 30 per minute, 1 to 30 | SEC-001 |
 | Refresh per session, current token only | 10 per minute, 1 to 10 | SEC-001, C5 |
-| Refresh and logout per IP | 300 per minute, 30 to 600 | **New.** Unknown tokens have no session to count. A used token passes this limit too, so reuse is still judged |
+| Refresh per IP | 300 per minute, 30 to 600 | **New**, because unknown tokens have no session to count. Not for a used token of a live session |
 
 Order for login: input, CSRF, limit per IP, then the paced part: read, hash, decide. No lock is held while hashing. Login and registration share the one bounded queue.
 
-**Timing.** Login always does exactly one hash check, so a full queue delays every kind of account alike. What differs is the database work after it: a few writes for a known account, none for an unknown one. The minimum answer time of 500 ms hides that only while the whole answer takes less. M2 showed that one client can push registrations beyond it on a slow server.
+**Timing.** Login hashes once for every kind of account, so a full queue delays all of them alike. What differs is the database work around the hash: a few writes for an active account, none for an unknown one. The minimum answer time of 500 ms hides that only while the whole answer takes less. M2 showed that one client can push registrations beyond it on a slow server.
 
 | Option | Consequence |
 |---|---|
-| **Round up to the next multiple of the minimum (recommended)** | Work of 620 ms is answered at 1,000 ms. A difference of 2 ms shows only if it crosses a step: about 2 in 500, or 0.4% of the answers, by calculation. Also fixes the open [M2 risk](M2-REPORT.md#9-remaining-risks) for register, resend and confirm. Under load, answers take up to 500 ms longer |
-| Keep the minimum only | The difference is visible whenever the work takes longer |
-| Separate queues for login and registration | Twice the memory for hashing, and the difference after the hash remains |
+| **Fixed time for the database work, besides the minimum (recommended)** | The read before the hash and the decision after it each take at least 100 ms. What is left is the queue and the hash, which do not depend on the account. So a full queue no longer matters. Nothing is added to an answer that takes less than 500 ms anyway; behind a full queue up to 200 ms. No hash waits longer, because the pause is outside the queue |
+| Round up to the next multiple of the minimum | Our first proposal, rejected in review. An attacker can fill the queue so that the work ends just at a step. In the simulation of the reviewer, a difference of 2 ms then changed 3% to 16% of the answers |
+| Set the minimum above the time of a full queue | The README already advises it. Depends on every Host measuring correctly, and makes every login slow: 1,125 ms at 125 ms for each hash |
+| Equal writes for unknown accounts | Anyone could fill tables, and equal statements are still not equal time |
 
-This extends M2 decision A9 and needs approval. It makes the difference rare, it does not remove it. A patient attacker with many addresses can still average over many answers. We measure it in M3.1, before the login code is final.
+The same fixed time covers the database work after the hash at registration, which is the open [M2 risk](M2-REPORT.md#9-remaining-risks). This extends M2 decision A9 and needs approval. Resend and confirm keep the minimum only.
+
+**What remains visible:** database work over 100 ms, for example in an overload; and hashes with outdated parameters after a policy change, which take a different time than the dummy hash. Such a change needs its own timing review. The 100 ms are a proposal. Nothing of this is measured yet: M3.1 does that before the login code is final.
 
 **Availability.** At the 7.8 hashes a second measured on the CI host (SP-004), 16 clients that each use their full 30 logins a minute occupy the queue completely. Everyone else then gets 503, on familiar devices too. Nothing is counted or locked. The global limit and load tests stay in M7.
 
-**Accepted when** the measurement covers unknown, pending, active, suspended and locked accounts, idle and behind a full queue, and the limits hold across two replicas.
+**Accepted when** the measurement covers unknown, pending, active, suspended and locked accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum answer time; tests cover the limits for unknown, used, ended and current refresh tokens; and the limits hold across two replicas.
 
 ## A9. Migration, retention and events
 **Migration.** One new file. The M2 file stays unchanged. It adds five tables and allows one more message type. M2 processes keep working on the new schema. Order: migrate, workers, then API. The startup check must look for an M3 table, or an API on an old database would start.
@@ -432,21 +450,22 @@ Maintenance sees only IDs and times, never digests. The product role gets nothin
 
 | Event | When | Bounded by |
 |---|---|---|
-| `AUTHENTICATION_ATTEMPT` | Completed login, or counted failure of a known account | Lockout: five per lock |
+| `AUTHENTICATION_ATTEMPT` | Completed login | Login limit per IP |
+| | Counted failure of an active account | Lockout: five per lock |
 | `AUTHENTICATION_LOCKED` (new name) | A lock starts | Lockout |
 | `SESSION_CREATED`, `SESSION_REVOKED` | With reason | Logins |
 | `REFRESH_TOKEN_REUSE_DETECTED` | With a notice by email | Once per session |
-| `RATE_LIMIT_EXCEEDED`, `CSRF_REJECTED`, and `AUTHENTICATION_ATTEMPT` for blocked or unknown accounts | Counted only | `rejection_counts` |
+| `RATE_LIMIT_EXCEEDED`, `CSRF_REJECTED`, and `AUTHENTICATION_ATTEMPT` for every other failure | Counted only | `rejection_counts` |
 
 `rejection_counts` holds type, scope and count per minute, without addresses, accounts or pseudonyms.
 
 | Option | Consequence |
 |---|---|
-| **Count in the process, write at most once a second and at shutdown (recommended)** | Few writes even in an attack. A crash loses up to one second of counts |
+| **Count in the process, write at most once a second and at shutdown (recommended)** | Few writes even in an attack. A crash loses up to one second of counts. While the database is down, counts stay in memory, one number per type, scope and minute, and are written when it returns; a crash in that time loses them |
 | Write every refusal at once | Nothing is lost, but anyone can cause a database write with each refused request, also before any limit |
 | First refusal per window only | The volume of an attack stays unknown |
 
-SEC-005 says "never by dropping them silently". The recommendation accepts a loss of one second at a crash and needs approval for that.
+SEC-005 says "never by dropping them silently". The recommendation accepts the loss at a crash and needs approval for that.
 
 **Data classification**, additions to [A8 of M2](M2-CHECKPOINT-A.md#a8-data-classification):
 
@@ -463,9 +482,10 @@ SEC-005 says "never by dropping them silently". The recommendation accepts a los
 ## Security risks
 | Risk | Response | Remains |
 |---|---|---|
-| Login shows whether an address exists | Same answer, one hash, rounded time (A2, A8) | Rare differences, measured |
+| Login shows whether an address exists | Same answer, one hash, fixed time for database work (A2, A8) | Overloaded database; to be measured |
 | Stranger locks an owner out | Familiar devices (A1) | Owners without one |
 | Stolen refresh token | Rotation, reuse ends the session, limit cannot hide it (A4) | Use until the next refresh of the victim |
+| Reuse detected, but the notice cannot be encrypted | 503 and an alert; detected again at the next use (A4) | The thief's session until then |
 | Token accepted without the database | No such path; 503 (A6) | None known |
 | Missing MFA mistaken for success | No session, start refuses the modes (A2) | `DISABLED` does not meet ASVS V6.3.3 |
 | CSRF or wrong CORS | Own `Origin` check, header, `SameSite` (A7) | Scripts injected into the page of the product |
@@ -475,9 +495,12 @@ SEC-005 says "never by dropping them silently". The recommendation accepts a los
 ## What approval means
 Approving A1 to A9 accepts the recommendations, the six conflict proposals, `jose` 6.3.1 as runtime dependency and Playwright 1.66.1 as development dependency. Specifications, ADRs, data model and the OpenAPI draft are then changed accordingly, and M3.1 starts. Production code waits for Checkpoint B.
 
-These five change or interpret an approved rule, so they deserve a separate look:
+These change or interpret an approved rule, so they deserve a separate look:
 1. **C1:** login never says "verify your email".
 2. **C2:** revoking other sessions moves to M4, so one M1 gate is split.
-3. **A3, rule 2:** after a lock, five new failures are needed.
-4. **A8:** answer times are rounded up, also for the M2 routes.
-5. **A9:** a crash can lose one second of refusal counts.
+3. **C5:** reuse detection comes before the refresh limits of SEC-001.
+4. **C6:** an administrator without MFA gets the generic failure, not the 503 of SEC-006.
+5. **A3, rule 2:** after a lock, five new failures are needed.
+6. **A4:** a reuse that cannot be announced is not committed, as SES-003 requires, and the session stays alive until the next use.
+7. **A8:** fixed time for database work, also at registration.
+8. **A9:** a crash can lose refusal counts that were not written yet.
