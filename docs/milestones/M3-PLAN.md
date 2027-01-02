@@ -1,5 +1,5 @@
 # M3 Plan: Login and Sessions
-**Status:** M3.1 to M3.3 done, M3.4 waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
+**Status:** M3.1 to M3.4 done, M3.5 waits for the maintainer. [Checkpoint A](M3-CHECKPOINT-A.md) and [Checkpoint B](M3-CHECKPOINT-B.md) were accepted on 2027-01-02.
 
 Scope and exit criteria follow the [roadmap](../ROADMAP.md). Not part of M3: password reset and change, TOTP, recovery codes, reauthentication, Google, email change, account deletion, role administration, user interfaces, release.
 
@@ -39,19 +39,19 @@ Evidence is empty until tests exist. "Partial" requirements stay partial in the 
 | Requirement | Accepted when | Package | Phase | Tests | Depends on | Evidence | Deferred |
 |---|---|---|---|---|---|---|---|
 | AUTH-002 | Same answer for every refusal. Stale proof refused. One hash decides, bounded by the queue | core, node, prisma | 3.2 | Unit, PostgreSQL races, timing | A2, A3, A8 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts), [timing](#login-timing) | Google login: M5 |
-| AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | – | Issue, verify, attempts, single use: M4. Linking: M5 |
+| AUTH-003 **partial** | No challenge token reaches a protected route. A missing step never creates a session | core, nestjs | 3.2, 3.4 | Unit, HTTP negative | A2 | [Core](../../packages/identity-core/test/login.test.ts), [HTTP](../../packages/identity-nestjs/test/transport.test.ts) | Issue, verify, attempts, single use: M4. Linking: M5 |
 | AUTH-004 **partial** | Session and credentials commit together. Nothing is released after a failed commit | core, prisma | 3.2, 3.3 | Lost commit, key failure | A2, A5 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [lost commit](../../packages/identity-prisma/test/outages.test.ts) | MFA completion: M4 |
 | PWD-001 (rehash) | An outdated hash is replaced after the commit, without a new revision | core, node, prisma | 3.2 | Unit, race of two logins | A3 | [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | – |
 | PWD-002 **partial** | Window edges, levels, cap, no extension, device isolation, late failure | core, prisma | 3.2 | Unit, PostgreSQL races | A1, A3 | [rules](../../packages/identity-core/test/lockout.test.ts), [Core](../../packages/identity-core/test/login.test.ts), [PostgreSQL](../../packages/identity-prisma/test/login.test.ts) | Reset by password reset, MFA counter: M4 |
 | SES-001 | Each listed token fault refused. Database checked on every request. Outage is 503 | core, node, prisma | 3.3 | Vectors, attacks, outage | A5, A6 | [tokens and keys](../../packages/identity-node/test/access-tokens.test.ts), [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts) | – |
-| SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts). Marked routes: M3.4 | – |
+| SES-002 | Deadlines at the boundary. Only marked activity extends. No revival | core, prisma, nestjs | 3.3, 3.4 | Boundary, races | A6 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [marked routes](../../packages/identity-nestjs/test/transport.test.ts) | – |
 | SES-003 | One rotation at most, reuse ends the family, others unaffected, digest only | core, prisma | 3.3 | 10 parallel uses, outage, leak search | A4 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [leaks](../../tests/database/leaks.test.ts), [mail](../../tests/database/registration.test.ts) | – |
-| SES-004 **partial** | Idempotent logout, also with an expired access token. Safe list. No access to others | core, prisma, nestjs | 3.3, 3.4 | HTTP, ownership | A6, C2 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts). HTTP: M3.4 | Revoke others, logout-all routes: M4 |
+| SES-004 **partial** | Idempotent logout, also with an expired access token. Safe list. No access to others | core, prisma, nestjs | 3.3, 3.4 | HTTP, ownership | A6, C2 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [HTTP](../../tests/database/http.test.ts) | Revoke others, logout-all routes: M4 |
 | SES-005 **partial** | A raised version ends all sessions and devices. History kept 30 days | core, prisma | 3.3 | PostgreSQL, cleanup | A4 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [cleanup](../../packages/identity-prisma/test/cleanup.test.ts) | The changes that raise it: M4 to M6 |
 | SEC-001 | Login and refresh limits hold across replicas, before hashing | core, prisma | 3.2, 3.3 | Two replicas | A8 | [login](../../packages/identity-prisma/test/login.test.ts), [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts), [limits](../../packages/identity-prisma/test/limits.test.ts) | Global limit: M7 |
 | SEC-002 | P-256 ring, rotation, separation | node | 3.1, 3.3 | SP-005 tests | A5 | [tokens and keys](../../packages/identity-node/test/access-tokens.test.ts) | Key operations: M7 |
 | SEC-003 **partial** | No session, refresh or device secret in URLs or logs | all | 3.5 | Leak search | A9 | – | Other token purposes: M4, M5 |
-| SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | – | Workflow cookie: M4, M5 |
+| SEC-004, API-002 | Cookies, CSRF, `no-store`, profiles that cannot be switched | nestjs | 3.4 | Contract, browsers | A7 | [HTTP](../../packages/identity-nestjs/test/transport.test.ts), [contract](../../tests/contract/openapi.test.ts), [everything real](../../tests/database/http.test.ts). Browsers: M3.5 | Workflow cookie: M4, M5 |
 | SEC-005 **partial** | Events and notice commit with the change. Refusals counted | core, prisma, node | 3.3 | PostgreSQL, flood | A9 | [Core](../../packages/identity-core/test/sessions.test.ts), [PostgreSQL](../../packages/identity-prisma/test/sessions.test.ts) | Grant mismatch: M4. Denied permission: M6 |
 | SEC-006 | Database, key, queue or replica fault gives 503 and no access | all | 3.3 to 3.5 | Fault injection | A5, A6 | – | – |
 | API-001, API-003, API-004 | Public types, error codes and packed Host match the contract | all | 3.4, 3.5 | Contract, packed Host | A7 | – | – |
@@ -69,7 +69,7 @@ Measured on 2027-01-02 with `tests/timing/login.test.ts`, 150 refused logins for
 | Suspended | 0.98 | 0.47 |
 | Locked | 0.99 | 0.48 |
 
-These are direct calls of Core, because login has no route yet. M3.5 repeats the measurement over HTTP.
+These are direct calls of Core. M3.5 repeats the measurement over HTTP.
 
 ## Gates
 | Gate | Source | Closed by |
@@ -79,9 +79,9 @@ These are direct calls of Core, because login has no route yet. M3.5 repeats the
 | Familiar devices: isolation test | M1 | **Closed** by M3.2, [tests](../../packages/identity-prisma/test/login.test.ts) |
 | Failure window and level reset | M1 | **Done** in M3.2. The part about password reset: M4 |
 | Late password failure | M1 | **Done** in M3.2, with a direct change of the credential. Real reset: M4 |
-| Parallel sessions | M1 | List and documentation in M3.4. Revoking others: M4 (C2) |
-| Rejection events: limits and CSRF | M1 | Limits: **done** in M3.3. CSRF: M3.4 |
-| HTTP table, M3 rows | M1 | M3.4, browsers in M3.5 |
+| Parallel sessions | M1 | List and documentation: **done** in M3.4. Revoking others: M4 (C2) |
+| Rejection events: limits and CSRF | M1 | **Done**: limits in M3.3, CSRF in M3.4 |
+| HTTP table, M3 rows | M1 | **Done** in M3.4, browsers in M3.5 |
 | M3 tables reviewed | M1, decision 1 | Checkpoint A, then M3.2 |
 | Login uses the minimum answer time | M2 | M3.2, M3.5 |
 | Checkpoint B, Checkpoint C | M3 | Maintainer |
@@ -165,6 +165,16 @@ The three P1, each with a test that failed before the correction:
 | While the signing key is missing, a correct password gets 503 and a wrong one the normal refusal | Follows from "signing last" in A4, so that no session exists without its token. Documented in the README of `identity-nestjs` |
 | Of two cleanups at the same time, one can stop early and leave rows to the other | Accepted: the other one, or the next run, removes them |
 | The fixed order of counts inside one write has no test | Accepted: two processes that block each other are repeated by the transaction |
+
+### Details settled in M3.4
+Choices inside A7 and A8 that the text left open:
+
+- **CSRF before the body.** A8 names input before CSRF. But a form on a foreign page sends another content type, would get 415, and would never be counted. Nothing but the route is looked at before.
+- **A refresh without a cookie** in `BROWSER_COOKIE` answers 401 without a limit, a query or a count, because every visitor who is not signed in may send one.
+- **A BFF browser** gets `SESSION_INVALID` instead of `ACCESS_TOKEN_EXPIRED`, because it cannot refresh.
+- **Two mounts** need different profiles, different paths and the same `identity`. A product route must name its profile when one of them is a BFF, because nothing may guess it from the request.
+- **The `Origin` rule of a native mount** covers all its routes, also registration, but not the routes of the product.
+- **The `deviceToken` of a login** is not given to the `BffSessions` of the Host, which has no use for it.
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

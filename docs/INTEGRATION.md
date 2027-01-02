@@ -1,5 +1,5 @@
 # Host Integration Reference
-Registration and activation exist (M2). Everything else here is design; do not treat those names as compiled APIs.
+Registration, activation (M2), login and sessions (M3) exist. Everything else here is design; do not treat those names as compiled APIs.
 
 ## Installation (M2)
 The packages are not published. `tests/packed/host.test.ts` runs these steps with packed files.
@@ -33,6 +33,20 @@ flowchart LR
 A product-defined permission such as goal.item.manage (illustrative code) is granted through roles; business service must still verify account owns target. Using accountId as FK/logical reference does not allow identity deletion to cascade product records. Two products install same package version but own independent IDs/accounts, issuers, keys, audiences, DB and sessions. Token from product A cannot authenticate to B.
  
 ## Web/native integration
+What a web or mobile client needs for login and sessions (M3). Contract: the OpenAPI file of its profile, see [transport profiles](../packages/identity-nestjs/README.md#transport-profiles).
+
+| Situation | Client does |
+|---|---|
+| Any change in a browser | `X-Identity-CSRF: 1`, and `credentials: "include"` when the API is on another host |
+| `ACCESS_TOKEN_EXPIRED` | One refresh for the whole client, then the request once more. A BFF client never sees this code |
+| `SESSION_INVALID` | Forget the credentials, show the login |
+| 503 of a refresh with `retrySafe: true` | The same refresh again, later |
+| 503 of a refresh otherwise, or no answer | Show the login. Never the same refresh token again |
+| Other 503 | Try again later, stay signed in |
+| 403 | Never refresh |
+| Start of a page (`BROWSER_COOKIE`) | Refresh to get an access token. 401 means: not signed in |
+| `CHALLENGE_REQUIRED` | Not sent before M4. Treat unknown values of `kind` as an error |
+
 See [transport contract](../specs/contracts/http-api-contract.md). BFF preferred; direct SPA memory access + secure refresh cookie; native secure storage refresh, no generic native Google callback V1.0 promise. Coordinate refresh/reauth across tabs or process; on uncertain old refresh result sign in again. 403 not refresh, 503 not automatically logout. OIDC callback allowlist, no token in redirect. Complete MFA/recovery or provider linking before full access.
 
 ## Independent consumer criteria (M8)
