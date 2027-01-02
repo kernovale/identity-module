@@ -1,4 +1,5 @@
-// Evidence for M3 Checkpoint A (A4, A6): applies sql/m3-candidate.sql to a filled M2 database and tries to break it.
+// Evidence for M3 Checkpoint A (A4, A6): applies sql/m3-candidate.sql to an M2 database and tries to break it.
+// That database holds 1,000 accounts and one message, but no claims, credentials or proofs. CI does not run this; M3.1 moves it into the tests.
 // Usage: SPIKE_ADMIN_URL=postgresql://... node scripts/check-m3-candidate.ts
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -36,7 +37,14 @@ try {
   const before = await snapshot();
   await a.query(read("../sql/m3-candidate.sql"));
   assert.equal(await snapshot(), before);
-  pass("applies to a filled M2 database, accounts unchanged");
+  pass("applies to an M2 database with accounts, which stay unchanged");
+
+  // A foreign key without a full index makes every delete of its parent scan the table. A partial index does not help.
+  const uncovered = await a.query<{ conname: string }>(`SELECT c.conname FROM pg_constraint c
+    WHERE c.contype = 'f' AND c.connamespace = 'identity'::regnamespace AND NOT EXISTS (
+      SELECT 1 FROM pg_index i WHERE i.indrelid = c.conrelid AND i.indpred IS NULL AND i.indisvalid AND i.indkey[0] = ANY (c.conkey))`);
+  assert.deepEqual(uncovered.rows, []);
+  pass("every foreign key has a full index that starts with one of its columns");
 
   const session = async (owner: string, idle = "30 minutes") => (await a.query<{ session_id: string }>(`INSERT INTO identity.sessions
     (session_id, account_id, security_version, primary_method, created_at, last_activity_at, idle_timeout_seconds, idle_expires_at, absolute_expires_at)

@@ -77,8 +77,8 @@ Deferred work fails closed: the routes answer 404, and a start with a missing MF
 | Spike | Question | Passes when |
 |---|---|---|
 | SP-005 | Do all rules hold with ES256? | Published vector, all attacks of the first run, wrong curve, RS256, rotation, retirement, provider failure, unsafe start. Encryption and HMAC tests unchanged. Cost of a check measured |
-| SP-003 | Do counters, sessions and refresh hold in real races? | Every item of A3, A4 and A6, with overlap observed in `pg_stat_activity`, on the [candidate SQL](../../spikes/sp-003/sql/m3-candidate.sql). Includes the revival trap of A6, and login against refresh and version change in both orders |
-| SP-004 | Does a mixed load stay bounded, and what does timing show? | Login and registration share one queue, memory stays bounded, no transaction open while hashing. Separation for five kinds of accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum, with and without the fixed time for database work |
+| SP-003 | Do counters, sessions and refresh hold in real races? | Every item of A3, A4 and A6, with overlap observed in `pg_stat_activity`, on the [candidate SQL](../../spikes/sp-003/sql/m3-candidate.sql). The checks of `check-m3-candidate.ts` become tests that run in CI. Includes the revival trap of A6, and login against refresh and version change in both orders |
+| SP-004 | Does a mixed load stay bounded, and what does timing show? | Login and registration share one queue, memory stays bounded, no transaction open while hashing. Separation for five kinds of accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum, and parallel logins for one account from two replicas, with and without the fixed time for database work |
 | Browser | Do cookies and CSRF behave as designed? | Chromium and WebKit create, send, rotate and clear the cookies, page scripts cannot read them, foreign origins are refused |
 
 Each has deliberate faults and is reviewed by a sub-agent that did not write it.
@@ -107,7 +107,8 @@ Separate sub-agents, review-only, one for each: planning, spikes, login and lock
 
 | Review | Commit | Findings | State |
 |---|---|---|---|
-| Planning and architecture | `c23445b` | No P0 or P1, 5 P2, 11 P3 | Corrected, second round pending |
+| Planning and architecture | `c23445b` | No P0 or P1, 5 P2, 11 P3 | All corrected |
+| Planning, second round | `475a696` | No P0 or P1, 1 P2, 10 P3 | Corrected, re-review pending |
 
 ## Entry gates for M4
 To be completed at closeout: SP-007, challenge table and its use in the login function, `OPTIONAL` and `REQUIRED`, grants, routes for revoking sessions, password reset that clears counters and keeps the device used.

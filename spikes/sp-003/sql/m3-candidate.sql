@@ -21,9 +21,10 @@ CREATE TABLE identity.sessions (
   CONSTRAINT sessions_deadline_check CHECK (idle_timeout_seconds > 0 AND created_at <= last_activity_at
     AND last_activity_at < idle_expires_at AND idle_expires_at <= absolute_expires_at),
   CONSTRAINT sessions_revoked_check CHECK ((revoked_at IS NULL) = (revoked_reason IS NULL)),
-  CONSTRAINT sessions_reason_check CHECK (revoked_reason IN ('LOGOUT', 'REPLACED', 'REFRESH_REUSE', 'REVOKED_BY_OWNER', 'LOGOUT_ALL', 'SECURITY_CHANGE'))
+  CONSTRAINT sessions_reason_check CHECK (revoked_reason IN ('LOGOUT', 'REPLACED', 'NOT_DELIVERED', 'REFRESH_REUSE', 'REVOKED_BY_OWNER', 'LOGOUT_ALL', 'SECURITY_CHANGE'))
 );
-CREATE INDEX sessions_open_idx ON identity.sessions (account_id, created_at, session_id) WHERE revoked_at IS NULL;
+-- Not partial: deleting an account must find all its sessions, otherwise the registration cleanup scans this table for each account.
+CREATE INDEX sessions_account_idx ON identity.sessions (account_id, created_at, session_id);
 CREATE INDEX sessions_expiry_idx ON identity.sessions (idle_expires_at);
 
 CREATE TABLE identity.refresh_tokens (

@@ -39,7 +39,7 @@ These need a decision, because the documents disagree or a rule cannot be met in
 | Unknown, expired, or of another account | Ignored without a sign. The general counter applies |
 | Browser | Cookie `__Host-identity_device`: `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`. Same for `WEB_BFF`, because it gives no access |
 | Native | Field `deviceToken` in login and its answer, kept in the secure storage of the system |
-| Lifetime | 90 days after the last completed login. A completed login replaces a secret older than 180 days, so none lives longer than 270 days and a device in use never becomes unfamiliar |
+| Lifetime | 90 days after the last completed login. A completed login replaces a secret older than 180 days, so none lives longer than 270 days. If the answer with the new secret is lost, the device is unfamiliar until its next completed login |
 | Number | The newest 20 per account. Older ones are removed |
 | Logout | The device stays familiar. That is its purpose. **M3 offers no way to withdraw a shared or lost device**; it ends by expiry. From M4, a password change, reset or logout-all does it |
 | Security version changes | All devices become unfamiliar, because each stores the version. One exception for M4: a password reset or change done **on** a familiar device keeps that one |
@@ -129,7 +129,7 @@ sequenceDiagram
   I->>DB: Read account, hash, credential revision (no lock)
   I->>K: One Argon2id check, against a fixed dummy hash if there is no password
   I->>DB: Lock account. Read clock, state, revision, counter again
-  alt Revision, version or status changed
+  alt Account not active, or revision or version changed
     I-->>C: Generic failure, nothing counted
   else Counter locked
     I-->>C: Generic failure, lock unchanged, even with the right password
@@ -252,17 +252,20 @@ flowchart TD
   U -->|No| N[Use it up, store successor, sign. Commit] --> O[New credentials]
 ```
 
-- **C5:** a used token of a live session passes no limit, so nobody can hide a reuse by exhausting one. This cannot be abused, because it ends the session at once.
+- **C5:** a used token of a live session passes no limit, so nobody can hide a reuse by exhausting one. The first one committed ends the session. Used tokens sent at the same moment wait for the account lock once, then find the session ended.
+- **If that reuse cannot be committed** (next point but one), the session stays alive and the request could be repeated without end. Only such failed attempts are therefore counted, 10 per minute and session; then 429. This hides nothing, because the failure was already reported. It can delay the detection by up to a minute after the key is back.
 - Tokens of an ended session take no account lock, so an old token cannot be used to block an account.
 - Reuse, event and notice commit together, as SES-003 requires. If the notice cannot be encrypted, nothing commits, the answer is 503, and the next use of the old token is detected again. **Until then the thief's session stays alive.** SES-003 and SEC-005 require one commit for all three, so changing this needs a decision. The start already refuses without that key.
 - The notice does not use the email limit of the address. Otherwise a stranger could use it up and suppress the warning. There is at most one per session.
 - The answer for reuse is the same as for any invalid token.
 
+**Clock steps.** After a failover the database clock can be slightly behind a stored time. Deadlines are judged by the clock alone, but a time that is written never precedes the stored one it follows. Otherwise a check would refuse the row and the answer would be 500.
+
 **Retention.** The maintenance job deletes a session with its tokens 30 days after `idle_expires_at`. A session revoked early is therefore kept up to 60 minutes longer than 30 days, the longest idle timeout. A session that still works is never touched.
 
-**Checked for this document** with [`check-m3-candidate.ts`](../../spikes/sp-003/scripts/check-m3-candidate.ts). `m3-candidate.sql` was applied to a database with the M2 schema and 1,000 accounts, on PostgreSQL 18.7. It refused a second current token, a second root, a predecessor of another session, two successors, a second general counter and a counter for a foreign device. Deleting a session removed its whole chain. This is no replacement for the spike: one machine, one run for each constraint, no roles, no load.
+**Checked for this document** with [`check-m3-candidate.ts`](../../spikes/sp-003/scripts/check-m3-candidate.ts). `m3-candidate.sql` was applied to a database with the M2 schema and 1,000 accounts, on PostgreSQL 18.7. It refused a second current token, a second root, a predecessor of another session, two successors, a second general counter and a counter for a foreign device. Deleting a session removed its whole chain. Every foreign key has a full index; without one, the reviewer measured 27 ms for each deleted account with a million sessions, which would stop the registration cleanup of M2 by its timeout. This is no replacement for the spike: one machine, one run for each constraint, no roles, no load.
 
-**Accepted when** SP-003 passes with these tables, a populated M2 database migrates without changed rows, and rights tests cover all roles.
+**Accepted when** SP-003 passes with these tables, including 20 used tokens at once, a notice that cannot be encrypted, and a database clock that steps back; a populated M2 database migrates without changed rows, and rights tests cover all roles.
 
 ## A5. Access tokens and keys
 | Topic | Recommendation |
@@ -326,13 +329,18 @@ It extends to `now + idle timeout`, never beyond the absolute deadline, and writ
 | Only an expired access token | 401 `ACCESS_TOKEN_EXPIRED`. Nothing ended, so 204 would mislead |
 | Only an invalid access token, or nothing outside a browser | 401 `SESSION_INVALID` |
 
-A browser cookie is cleared with every 204. Logout has no rate limit, because a refused logout would leave the session alive.
+A browser cookie is cleared with every 204. Each session ends in its own transaction, so two accounts are never locked together. An unknown token or an ended session takes no lock.
 
-**Login over an existing session.** After a completed login in a browser, the module ends the session whose cookie came with the request, reason `REPLACED`, as ASVS V7.2.4 asks. Otherwise it would stay alive where nobody can reach it. This runs right after the commit in its own transaction, because the other session can belong to another account. If it fails, that session ends by its idle timeout. Native clients log out first.
+Logout has no rate limit. For a live session, a refusal would leave it alive. For an unknown token a limit would save nothing: counting costs a write, the lookup is one read by index.
+
+**Login over an existing session.** After a completed login in a browser, the module ends the session whose cookie came with the request, reason `REPLACED`, as ASVS V7.2.4 asks. Otherwise it would stay alive where nobody can reach it. Native clients log out first.
+- It runs after the login committed, in its own transaction, because the other session can belong to another account. If it fails, that session ends by its idle timeout.
+- In `WEB_BFF`, `BffSessions` supplies the old session, and it ends only after the Host stored the new one.
+- If the cookie holds a **used** token of a live session, SES-003 applies: reason `REFRESH_REUSE`, event and notice. The login still succeeds. This also happens after a lost refresh answer (C4), so that user gets a warning without a theft. The server cannot tell the two apart, and staying silent would hide a real theft.
 
 **Number of sessions.** No limit, documented in the README (ASVS V7.1.2).
 
-**Accepted when** tests cover each boundary one millisecond before and at the deadline, activity against logout and version change, each row of the logout table, a second login in one browser, no extension by any identity route, another user's session never visible, and that both privileged routes answer 404.
+**Accepted when** tests cover each boundary one millisecond before and at the deadline, activity against logout and version change, each row of the logout table, a second login in one browser with a current and a used token, no extension by any identity route, another user's session never visible, and that both privileged routes answer 404.
 
 ## A7. Transport and HTTP
 **Profile.** Each mount of the module has exactly one profile, set in the code of the Host. A product with a web and a native client mounts it twice under two paths. No request can choose.
@@ -368,7 +376,7 @@ flowchart LR
 | CSRF check | All changes that use or set a cookie, also product routes behind our guard | Login, refresh, logout | None. Requests with `Origin` are refused |
 | Cookies read | Host session, device | Refresh, device | None |
 
-**BFF responsibilities.** The module verifies, rotates and revokes. The Host implements `BffSessions`: store the credentials, set and read `__Host-identity_bff`, find the access token of a request, end the session, and refresh one at a time. If storing fails after a login, the module revokes the new session and answers 503. A BFF on another server uses `NATIVE_TOKEN` over the internal network and must be listed in `trustedProxies`.
+**BFF responsibilities.** The module verifies, rotates and revokes. The Host implements `BffSessions`: store the credentials, set and read `__Host-identity_bff`, find the access token of a request, end the session, and refresh one at a time. If storing fails after a login, the module revokes the new session, reason `NOT_DELIVERED`, and answers 503. A BFF on another server uses `NATIVE_TOKEN` over the internal network and must be listed in `trustedProxies`.
 
 **Cookies.** `Secure`, `HttpOnly`, `SameSite=Strict`, `Path=/`, no `Domain`. The refresh cookie ends with the absolute deadline. There is no switch to weaken them. Page and API must share one site, such as `app.example.com` and `api.example.com`; other combinations need the BFF.
 
@@ -421,18 +429,18 @@ Order for login: input, CSRF, limit per IP, then the paced part: read, hash, dec
 
 | Option | Consequence |
 |---|---|
-| **Fixed time for the database work, besides the minimum (recommended)** | The read before the hash and the decision after it each take at least 100 ms. What is left is the queue and the hash, which do not depend on the account. So a full queue no longer matters. Nothing is added to an answer that takes less than 500 ms anyway; behind a full queue up to 200 ms. No hash waits longer, because the pause is outside the queue |
+| **Fixed time for the database work, besides the minimum (recommended)** | The read before the hash and all work after it each take at least 100 ms, also when they fail. What is left is the queue and the hash, which do not depend on the account. So a full queue no longer matters. Answers stay at 500 ms while queue and hash take less than 300 ms; above that, up to 200 ms are added. The pause comes after the transaction and outside the queue, so it holds no lock, connection or hash place |
 | Round up to the next multiple of the minimum | Our first proposal, rejected in review. An attacker can fill the queue so that the work ends just at a step. In the simulation of the reviewer, a difference of 2 ms then changed 3% to 16% of the answers |
 | Set the minimum above the time of a full queue | The README already advises it. Depends on every Host measuring correctly, and makes every login slow: 1,125 ms at 125 ms for each hash |
 | Equal writes for unknown accounts | Anyone could fill tables, and equal statements are still not equal time |
 
-The same fixed time covers the database work after the hash at registration, which is the open [M2 risk](M2-REPORT.md#9-remaining-risks). This extends M2 decision A9 and needs approval. Resend and confirm keep the minimum only.
+The same fixed time covers all database work after the hash at registration: the email limit and the business transaction with its repeats. That is the open [M2 risk](M2-REPORT.md#9-remaining-risks). This extends M2 decision A9 and needs approval. Resend and confirm keep the minimum only.
 
-**What remains visible:** database work over 100 ms, for example in an overload; and hashes with outdated parameters after a policy change, which take a different time than the dummy hash. Such a change needs its own timing review. The 100 ms are a proposal. Nothing of this is measured yet: M3.1 does that before the login code is final.
+**What remains visible:** database work over 100 ms, for example in an overload or when many logins for one account wait for its lock, which cannot happen for an unknown one (the reviewer measured 80 ms for 100 at once); and hashes with outdated parameters after a policy change, which take a different time than the dummy hash. Such a change needs its own timing review. The 100 ms are a proposal. Nothing of this is measured yet: M3.1 does that before the login code is final.
 
 **Availability.** At the 7.8 hashes a second measured on the CI host (SP-004), 16 clients that each use their full 30 logins a minute occupy the queue completely. Everyone else then gets 503, on familiar devices too. Nothing is counted or locked. The global limit and load tests stay in M7.
 
-**Accepted when** the measurement covers unknown, pending, active, suspended and locked accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum answer time; tests cover the limits for unknown, used, ended and current refresh tokens; and the limits hold across two replicas.
+**Accepted when** the measurement covers unknown, pending, active, suspended and locked accounts, idle, behind a full queue, and with the queue filled so that the work ends near the minimum answer time, and with parallel logins for one account from two replicas; tests cover the limits for unknown, used, ended and current refresh tokens; and the limits hold across two replicas.
 
 ## A9. Migration, retention and events
 **Migration.** One new file. The M2 file stays unchanged. It adds five tables and allows one more message type. M2 processes keep working on the new schema. Order: migrate, workers, then API. The startup check must look for an M3 table, or an API on an old database would start.
