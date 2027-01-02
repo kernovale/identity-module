@@ -1,5 +1,6 @@
 import type { AccountState } from "../domain/account/account.js";
 import type { EmailAddress } from "../domain/email/email-address.js";
+import type { FailureCounter } from "../domain/lockout/lockout.js";
 import type { SealedMessage, StoredDigest, VerificationMode } from "./security.js";
 
 /** Another transaction took the address first. Ends the transaction; the use case starts again. */
@@ -24,6 +25,9 @@ export interface Transaction {
   readonly messages: MessageStore;
   readonly roles: RoleStore;
   readonly events: EventStore;
+  readonly devices: DeviceStore;
+  readonly lockouts: LockoutStore;
+  readonly sessions: SessionStore;
 }
 
 export interface AccountStore {
@@ -40,9 +44,49 @@ export interface AccountStore {
   activate(accountId: string, now: Date): Promise<void>;
 }
 
+export interface PasswordCredential {
+  readonly passwordHash: string;
+  /** Changes with the password, not with a new hash of the same password. */
+  readonly revision: number;
+}
 export interface CredentialStore {
-  find(accountId: string): Promise<string | undefined>;
+  find(accountId: string): Promise<PasswordCredential | undefined>;
   replace(accountId: string, passwordHash: string, now: Date): Promise<void>;
+  /** The same password with current parameters. Needs no account lock: changes nothing when the old hash is gone. */
+  renewHash(accountId: string, oldHash: string, newHash: string, now: Date): Promise<void>;
+}
+
+/** Selects a failure counter and never signs anybody in (M3 decision A1). */
+export interface FamiliarDevice { readonly deviceId: string; readonly digest: Uint8Array; readonly issuedAt: Date; readonly expiresAt: Date }
+export interface DeviceStore {
+  /** Undefined unless it belongs to this account, has the current security version, and has not expired. Locks the row, because cleanup takes no account lock. */
+  lock(digest: Uint8Array, account: Pick<AccountState, "accountId" | "securityVersion">, now: Date): Promise<FamiliarDevice | undefined>;
+  add(device: FamiliarDevice, account: Pick<AccountState, "accountId" | "securityVersion">): Promise<void>;
+  renew(device: FamiliarDevice): Promise<void>;
+  /** Removes all but `count` devices, with their counters. Keeps `currentId` and then those whose last login is the latest. */
+  keepLastUsed(accountId: string, currentId: string, count: number): Promise<void>;
+}
+
+export interface LockoutStore {
+  /** `deviceId` null is the general counter of the account. */
+  find(counter: { readonly accountId: string; readonly deviceId: string | null }): Promise<FailureCounter | undefined>;
+  save(counter: { readonly accountId: string; readonly deviceId: string | null; readonly newId: string }, value: FailureCounter, now: Date): Promise<void>;
+}
+
+export interface NewSession {
+  readonly sessionId: string;
+  readonly accountId: string;
+  readonly securityVersion: number;
+  readonly deviceName: string | null;
+  readonly idleTimeoutSeconds: number;
+  readonly idleExpiresAt: Date;
+  readonly absoluteExpiresAt: Date;
+  readonly refreshTokenId: string;
+  readonly refreshDigest: Uint8Array;
+}
+export interface SessionStore {
+  /** The session and the first token of its refresh family. */
+  create(session: NewSession, now: Date): Promise<void>;
 }
 
 export interface VerificationProof extends StoredDigest {
@@ -85,14 +129,18 @@ export interface DefaultRole {
 export interface RoleStore {
   find(code: string): Promise<DefaultRole | undefined>;
   assign(accountId: string, roleId: string, now: Date): Promise<void>;
+  /** True for an administrator: an active role of the account holds an active `identity.*` permission. */
+  givesIdentityPermission(accountId: string): Promise<boolean>;
 }
 
 /** Without personal data. */
 export interface SecurityEvent {
   readonly eventId: string;
-  readonly type: "ACCOUNT_REGISTERED" | "ACCOUNT_ACTIVATED" | "ACCOUNT_DELETED" | "EMAIL_VERIFICATION_REQUESTED" | "EMAIL_VERIFICATION_COMPLETED";
+  readonly type: "ACCOUNT_REGISTERED" | "ACCOUNT_ACTIVATED" | "ACCOUNT_DELETED" | "EMAIL_VERIFICATION_REQUESTED" | "EMAIL_VERIFICATION_COMPLETED"
+    | "AUTHENTICATION_ATTEMPT" | "AUTHENTICATION_LOCKED" | "SESSION_CREATED";
   readonly outcome: "SUCCESS" | "FAILURE";
   readonly accountId: string;
+  readonly sessionId?: string;
   readonly occurredAt: Date;
   readonly traceId: string | null;
   readonly reason?: "REGISTRATION_EXPIRED" | "WRONG_PASSWORD" | "WRONG_CODE" | "REGISTRATION_RESTARTED";

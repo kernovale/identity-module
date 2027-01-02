@@ -26,7 +26,7 @@ const PASSWORD = "violet harbour lantern";
 
 async function start(verification: NonNullable<IdentityConfigurationInput["verification"]>) {
   smtp = await createSmtpServer();
-  const input: IdentityConfigurationInput = { verification, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } };
+  const input: IdentityConfigurationInput = { verification, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none", limits: { minimumAnswerMs: 100 } };
   let workerFingerprint = "";
   const identity = await createIdentity({ ...input, outbox: FAST }, (configuration) => {
     const security = createNodeSecurity(configuration, { keys });

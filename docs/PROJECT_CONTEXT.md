@@ -1,5 +1,5 @@
 # Project Context
-**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 to M2 merged, M3 spikes running. All four packages contain registration and activation, including the mail worker and the HTTP routes. [`examples/nestjs-api`](../examples/nestjs-api) runs them.
+**Baseline:** V1.0 design, consolidated 2026-12-26 (Asia/Taipei). **Status:** M0 to M2 merged, M3 in progress: password login exists in Core, without access tokens and without a route. All four packages contain registration and activation, including the mail worker and the HTTP routes. [`examples/nestjs-api`](../examples/nestjs-api) runs them.
 
 ## What is authoritative?
 - Accepted ADRs govern architecture; feature specifications govern behavior; public interfaces and OpenAPI govern interface shapes once reviewed and frozen; migrations govern physical persistence once implemented. Tests are evidence, not a substitute for requirements.
@@ -18,7 +18,7 @@ Independent embedded deployments; no SSO, no external IdP server, no organizatio
 | M0 | Merged (PRs [2](https://github.com/kernovale/identity-module/pull/2), [3](https://github.com/kernovale/identity-module/pull/3)) without the quality CI and test commands the roadmap requires; M1 added them |
 | M1 | Merged on 2027-01-01 as `7e82215` ([PR 4](https://github.com/kernovale/identity-module/pull/4)). CI on `main` passed ([run 53119930740](https://github.com/kernovale/identity-module/actions/runs/53119930740)). See the [M1 report](technical-spikes/M1-REPORT.md) |
 | M2 | Merged on 2027-01-02 as `bc04072` ([PR 5](https://github.com/kernovale/identity-module/pull/5)). CI on `main` passed ([run 53247629752](https://github.com/kernovale/identity-module/actions/runs/53247629752)). See the [report](milestones/M2-REPORT.md) and the [plan](milestones/M2-PLAN.md). [Checkpoint A](milestones/M2-CHECKPOINT-A.md) and [SP-008](technical-spikes/SP-008.md) are accepted |
-| M3 | Spikes. [Checkpoint A](milestones/M3-CHECKPOINT-A.md) accepted on 2027-01-02, Checkpoint B comes next. See the [plan](milestones/M3-PLAN.md) |
+| M3 | M3.2, password login. [Checkpoint A](milestones/M3-CHECKPOINT-A.md) and [Checkpoint B](milestones/M3-CHECKPOINT-B.md) accepted on 2027-01-02. See the [plan](milestones/M3-PLAN.md) |
 | M4–M8 | Not started |
 | Product implementation / security findings | Registration and activation, see the [M2 report](milestones/M2-REPORT.md) |
 

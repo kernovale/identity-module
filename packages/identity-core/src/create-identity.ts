@@ -1,6 +1,8 @@
-import { RegistrationService, type ConfirmEmailCommand, type RegisterCommand, type RequestContext, type ResendCommand } from "./application/registration.js";
+import { LoginService, type AuthenticationResult, type LoginCommand } from "./application/login.js";
+import { RegistrationService, type ConfirmEmailCommand, type RegisterCommand, type ResendCommand } from "./application/registration.js";
+import type { RequestContext } from "./application/shared.js";
 import { canonicalText, checkConfiguration, IdentityConfigurationError, type ConfigurationProblem, type IdentityConfiguration, type IdentityConfigurationInput } from "./configuration/configuration.js";
-import type { ConfirmationError, RegistrationError } from "./contracts/errors.js";
+import type { ConfirmationError, LoginError, RegistrationError } from "./contracts/errors.js";
 import type { Result } from "./contracts/result.js";
 import type { IdentityPorts, PortFactory } from "./ports/runtime.js";
 
@@ -8,6 +10,8 @@ export interface IdentityModule {
   readonly authentication: {
     /** The result never says whether the address already has an account. */
     register(command: RegisterCommand, context: RequestContext): Promise<Result<void, RegistrationError>>;
+    /** One generic refusal for every reason that depends on the account. */
+    login(command: LoginCommand, context: RequestContext): Promise<Result<AuthenticationResult, LoginError>>;
   };
   readonly emails: {
     resendVerification(command: ResendCommand, context: RequestContext): Promise<Result<void, RegistrationError>>;
@@ -30,8 +34,9 @@ export async function createIdentity(input: IdentityConfigurationInput, createPo
   if (found.length > 0) throw new IdentityConfigurationError(found);
 
   const registration = new RegistrationService(ports, configuration);
+  const login = new LoginService(ports, configuration);
   return Object.freeze({
-    authentication: Object.freeze({ register: registration.register.bind(registration) }),
+    authentication: Object.freeze({ register: registration.register.bind(registration), login: login.login.bind(login) }),
     emails: Object.freeze({
       resendVerification: registration.resendVerification.bind(registration),
       confirmVerification: registration.confirmEmail.bind(registration),

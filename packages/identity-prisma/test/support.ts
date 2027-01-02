@@ -85,7 +85,7 @@ export async function createDatabase(): Promise<TestDatabase> {
 }
 
 export const linkMode: IdentityConfigurationInput = {
-  verification: { mode: "LINK", confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: "none" };
+  verification: { mode: "LINK", confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none" };
 export const codeMode: IdentityConfigurationInput = { ...linkMode, verification: { mode: "OTP" } };
 
 /** Core with real persistence. Cryptography is replaced by something short, M2.4 brings the real one. */
@@ -101,6 +101,7 @@ export interface Api {
   confirm(password?: string, token?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
   confirmCode(password?: string, code?: string, email?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
   restart(newPassword: string, token?: string): ReturnType<IdentityModule["emails"]["confirmVerification"]>;
+  login(password?: string, deviceToken?: string, email?: string): ReturnType<IdentityModule["authentication"]["login"]>;
 }
 const sha = (text: string) => createHash("sha256").update(text).digest();
 
@@ -114,7 +115,10 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
     addresses: { domainToAscii: (domain) => domain.toLowerCase(), clientNetwork: (ip) => ip },
     hasher: {
       hash: async (password) => { await api.hashing(); return hash(password); },
-      verify: async (stored, password) => { await api.hashing(); return stored === hash(password); },
+      verify: async (stored, password) => { await api.hashing(); return stored.split("#")[0] === hash(password); },
+      dummyHash: HASH,
+      // A test adds this mark to a stored hash.
+      isOutdated: (stored) => stored.endsWith("#old"),
     },
     blocklist: { contains: () => false },
     proofs: {
@@ -122,6 +126,10 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
       issueCode: (proofId) => { const secret = String(randomInt(1_000_000)).padStart(6, "0"); return { secret, digest: code(proofId, secret), keyId: "c1" }; },
       linkDigest: (secret) => sha(secret),
       codeMatches: (stored, proofId, value) => code(proofId, value).equals(Buffer.from(stored.digest)),
+    },
+    tokens: {
+      issue: () => { const secret = randomBytes(32).toString("base64url"); return { secret, digest: sha(secret) }; },
+      digest: (secret) => (secret.length === 43 ? sha(secret) : undefined),
     },
     pseudonyms: { digest: (scope, identifier) => sha(`${scope}:${identifier}`) },
     sealer: {
@@ -145,6 +153,7 @@ export async function createApi(persistence: IdentityPersistence, input: Identit
     confirm: (password = PASSWORD, proofToken = api.secret()) => identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", proofToken, password }, CONTEXT),
     confirmCode: (password = PASSWORD, value = api.secret(), email = EMAIL) => identity.emails.confirmVerification({ action: "CONFIRM_EXISTING_CREDENTIAL", email, code: value, password }, CONTEXT),
     restart: (newPassword, proofToken = api.secret()) => identity.emails.confirmVerification({ action: "RESTART_REGISTRATION", proofToken, newPassword }, CONTEXT),
+    login: (password = PASSWORD, deviceToken, email = EMAIL) => identity.authentication.login({ email, password, ...(deviceToken !== undefined && { deviceToken }) }, CONTEXT),
   };
   return api;
 }

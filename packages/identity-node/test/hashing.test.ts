@@ -52,6 +52,23 @@ describe("Argon2id", () => {
   });
 });
 
+describe("for login", () => {
+  it("has a dummy hash with the approved parameters, another in each process, that matches nothing", async () => {
+    expect(hasher.dummyHash).toMatch(/^\$argon2id\$v=19\$m=65536,t=3,p=4\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/);
+    expect(createPasswordHasher(limits).dummyHash).not.toBe(hasher.dummyHash);
+    expect(hasher.isOutdated(hasher.dummyHash)).toBe(false);
+    expect(await hasher.verify(hasher.dummyHash, password)).toBe(false);
+  });
+  it.each([
+    ["memory", "m=65536", "m=32768"], ["passes", "t=3", "t=2"], ["lanes", "p=4", "p=1"],
+    ["a shorter tag", /[A-Za-z0-9+/]{43}$/, "CTFhFdXPJO1aFaMaO6Mm5Q"], ["a shorter salt", /\$[A-Za-z0-9+/]{22}\$/, "$c29tZXNhbHQ$"],
+  ])("calls a hash with other %s outdated", (_name, from, to) => {
+    const changed = hasher.dummyHash.replace(from, to);
+    expect(changed).not.toBe(hasher.dummyHash);
+    expect(hasher.isOutdated(changed)).toBe(true);
+  });
+});
+
 describe("the limit", () => {
   const busy = { name: "IdentityUnavailableError", reason: "HASHING_BUSY" };
   const settled = async (promise: Promise<unknown>) => { let done = false; void promise.then(() => { done = true; }, () => { done = true; }); await new Promise(setImmediate); return done; };

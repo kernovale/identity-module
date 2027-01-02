@@ -7,13 +7,8 @@ import { deliverableFrom, parseEmailAddress, type EmailAddress } from "../domain
 import { EmailClaimConflictError, type DefaultRole, type LimitDecision, type SecurityEvent, type Transaction, type VerificationProof } from "../ports/persistence.js";
 import type { IdentityPorts } from "../ports/runtime.js";
 import type { MailContent } from "../ports/security.js";
+import { after, atLeast, invalid, limited, takePerIp, traceIdOf, type RequestContext } from "./shared.js";
 
-export interface RequestContext {
-  /** Of the client, after trusted proxies were evaluated. */
-  readonly ipAddress: string;
-  /** Up to 64 letters, digits, dots, hyphens or underscores. Anything else is dropped. */
-  readonly traceId?: string;
-}
 export interface RegisterCommand { readonly email: string; readonly password: string }
 export interface ResendCommand { readonly email: string }
 /** A proof alone never activates an account: the caller also needs the original password or sets a new one. */
@@ -24,15 +19,9 @@ export type ConfirmEmailCommand =
 
 const NOTICE_LIFETIME_SECONDS = 86_400;
 const QUARTER_HOUR = 900;
-const after = (from: Date, seconds: number) => new Date(from.getTime() + seconds * 1000);
-const invalid = (...issues: ValidationIssue[]) => fail({ code: "VALIDATION_FAILED" as const, issues });
-const limited = (decision: LimitDecision) => fail({ code: "RATE_LIMIT_EXCEEDED" as const, retryAfterSeconds: decision.retryAfterSeconds });
 
 /** Only what we answer with 503 is refunded (A6). A programming error must not become a way to guess. */
 const isOutage = (error: unknown): boolean => error instanceof IdentityUnavailableError;
-/** Often comes from a request header. Anything the database could refuse would end the transaction it is written in. */
-const traceIdOf = (context: RequestContext): string | null =>
-  context.traceId !== undefined && /^[A-Za-z0-9._-]{1,64}$/.test(context.traceId) ? context.traceId : null;
 
 /** What the transaction that reserved an attempt found out. */
 interface Reserved { readonly accountId: string; readonly proofId: string; readonly passwordHash: string }
@@ -62,31 +51,34 @@ export class RegistrationService {
       // Before the email limit: a full queue must not cost an email. And always, because a faster answer
       // would show that the address was used a moment ago.
       const passwordHash = await this.#ports.hasher.hash(password.value);
-      const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
+      // Its own minimum, because a full queue makes the whole answer longer than the other one (M3 decision A8).
+      return atLeast(this.#ports, this.#config.limits.minimumDatabaseMs, async () => {
+        const budget = await this.#emailBudget("EMAIL_RECIPIENT", email.normalized);
 
-      for (let round = 1; ; round++) {
-        try {
-          await this.#ports.unitOfWork.run(async (tx) => {
-            const holder = await tx.accounts.lockByEmail(email.normalized);
-            const now = await tx.now();
-            // Whoever registers last must not replace the first password.
-            if (holder && isLive(holder, now)) {
-              if (budget.allowed) await this.#writeTo(tx, holder, now, context);
+        for (let round = 1; ; round++) {
+          try {
+            await this.#ports.unitOfWork.run(async (tx) => {
+              const holder = await tx.accounts.lockByEmail(email.normalized);
+              const now = await tx.now();
+              // Whoever registers last must not replace the first password.
+              if (holder && isLive(holder, now)) {
+                if (budget.allowed) await this.#writeTo(tx, holder, now, context);
+                else await this.#discard(tx);
+                return;
+              }
+              if (holder) await this.#release(tx, holder.accountId, now, context);
+              const { account, pendingUntil } = await this.#create(tx, email, passwordHash, now, context);
+              // Without an email the account still exists, so that a later resend can send one.
+              if (budget.allowed) await this.#issue(tx, account, pendingUntil, now, context);
               else await this.#discard(tx);
-              return;
-            }
-            if (holder) await this.#release(tx, holder.accountId, now, context);
-            const { account, pendingUntil } = await this.#create(tx, email, passwordHash, now, context);
-            // Without an email the account still exists, so that a later resend can send one.
-            if (budget.allowed) await this.#issue(tx, account, pendingUntil, now, context);
-            else await this.#discard(tx);
-          });
-          return ok(undefined);
-        } catch (error) {
-          if (!(error instanceof EmailClaimConflictError)) throw error;
-          if (round === 3) throw new IdentityUnavailableError("CONTENTION", { cause: error });
+            });
+            return ok(undefined);
+          } catch (error) {
+            if (!(error instanceof EmailClaimConflictError)) throw error;
+            if (round === 3) throw new IdentityUnavailableError("CONTENTION", { cause: error });
+          }
         }
-      }
+      });
     });
   }
 
@@ -164,17 +156,9 @@ export class RegistrationService {
     });
   }
 
-  /**
-   * Every answer that depends on the address takes at least this long, also a failure. Otherwise its time would show whether an account exists.
-   * Work that takes longer, as under heavy load, is not hidden.
-   */
-  async #paced<T>(work: () => Promise<T>): Promise<T> {
-    const minimum = this.#ports.runtime.delay(this.#config.limits.minimumAnswerMs);
-    try {
-      return await work();
-    } finally {
-      await minimum;
-    }
+  /** Every answer that depends on the address takes at least this long, also a failure. Otherwise its time would show whether an account exists. */
+  #paced<T>(work: () => Promise<T>): Promise<T> {
+    return atLeast(this.#ports, this.#config.limits.minimumAnswerMs, work);
   }
 
   // --- Input ---------------------------------------------------------------
@@ -204,10 +188,7 @@ export class RegistrationService {
   // --- Limits. They commit before the business transaction (SEC-001). -------
 
   #perIp(scope: string, context: RequestContext, limit: number, windowSeconds: number): Promise<LimitDecision> {
-    const network = this.#ports.addresses.clientNetwork(context.ipAddress);
-    // The adapter always knows its peer, so this is a wiring mistake and not bad input.
-    if (network === undefined) throw new TypeError("the request context needs the client IP address");
-    return this.#ports.rateLimits.takeFixed(scope, this.#ports.pseudonyms.digest(scope, network), { limit, windowSeconds });
+    return takePerIp(this.#ports, scope, context, limit, windowSeconds);
   }
 
   #emailBudget(scope: "EMAIL_RECIPIENT" | "EMAIL_UNKNOWN", normalizedEmail: string): Promise<LimitDecision> {
@@ -321,10 +302,10 @@ export class RegistrationService {
     }
     // Only now, because this answer depends on the address of the account.
     if (newPassword !== undefined && checkPassword(newPassword, [...this.#config.productWords, ...emailTerms(account.email)])) return { kind: "PREDICTABLE" };
-    const passwordHash = await tx.credentials.find(account.accountId);
-    if (passwordHash === undefined) return { kind: "INVALID" };
+    const credential = await tx.credentials.find(account.accountId);
+    if (!credential) return { kind: "INVALID" };
     await tx.proofs.addAttempt(proof.proofId);
-    return { kind: "RESERVED", reserved: { accountId: account.accountId, proofId: proof.proofId, passwordHash } };
+    return { kind: "RESERVED", reserved: { accountId: account.accountId, proofId: proof.proofId, passwordHash: credential.passwordHash } };
   }
 
   /** False when anything changed since the attempt was reserved. */
@@ -333,7 +314,7 @@ export class RegistrationService {
     const account = await tx.accounts.lock(accountId);
     const now = await tx.now();
     const proof = await this.#usableProof(tx, account, now);
-    if (proof?.proofId !== proofId || (await tx.credentials.find(accountId)) !== reserved.passwordHash) return false;
+    if (proof?.proofId !== proofId || (await tx.credentials.find(accountId))?.passwordHash !== reserved.passwordHash) return false;
 
     if (this.#config.defaultRole !== null) {
       const role = await tx.roles.find(this.#config.defaultRole);

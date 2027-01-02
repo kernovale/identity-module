@@ -42,7 +42,7 @@ async function searchDatabase(secrets: Readonly<Record<string, string>>): Promis
 
 it.each(["LINK", "OTP"] as const)("only the three address columns hold anything readable, and no event or answer does, in %s mode", async (mode) => {
   const output = [vi.spyOn(process.stdout, "write"), vi.spyOn(process.stderr, "write"), ...(["log", "info", "warn", "error", "debug"] as const).map((name) => vi.spyOn(console, name))];
-  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+  const input: IdentityConfigurationInput = { verification: mode === "OTP" ? { mode } : { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
   const keys = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
   const persistence = db.replica();
   const events: unknown[] = [];
@@ -103,6 +103,15 @@ it.each(["LINK", "OTP"] as const)("only the three address columns hold anything 
   known["second proof"] = secretOf(proof());
   expect(await call(CONFIRM, { verificationAction: "RESTART_REGISTRATION", ...proof(), newPassword: PASSWORD })).toBe(204);
   expect(await db.query("SELECT status FROM identity.accounts")).toEqual([{ status: "ACTIVE" }]);
+
+  // No route yet, so directly.
+  const login = (password: string) => identity.authentication.login({ email: EMAIL, password, deviceName: "laptop" }, { ipAddress: IP });
+  expect(await login(STRANGER)).toMatchObject({ ok: false });
+  const signedIn = await login(PASSWORD);
+  if (!signedIn.ok || signedIn.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
+  known["refresh token"] = signedIn.value.session.refreshToken;
+  known["device token"] = signedIn.value.session.deviceToken;
+  expect(await db.query("SELECT 1 FROM identity.refresh_tokens, identity.familiar_devices")).toHaveLength(1);
 
   expect(await searchDatabase(known)).toEqual(ADDRESSES);
   expect(events.length).toBeGreaterThan(1);

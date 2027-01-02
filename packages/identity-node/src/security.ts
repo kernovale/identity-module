@@ -4,7 +4,7 @@ import { addresses } from "./addresses.js";
 import { createPasswordBlocklist } from "./blocklist.js";
 import { createPasswordHasher } from "./hashing.js";
 import { keyProblems, Keyring, type KeyDefinition } from "./keys.js";
-import { createPseudonyms, createVerificationProofs } from "./proofs.js";
+import { createPseudonyms, createVerificationProofs, opaqueTokens } from "./proofs.js";
 import { createMessageSealer, fitsInMessage } from "./sealer.js";
 
 export interface IdentityKeys {
@@ -20,7 +20,7 @@ export interface NodeSecurityOptions {
   /** Replaces the built-in list. */
   readonly blocklist?: PasswordBlocklist & StartupCheck;
 }
-export type NodeSecurity = Pick<IdentityPorts, "runtime" | "addresses" | "hasher" | "blocklist" | "proofs" | "pseudonyms" | "sealer" | "checks" | "keyIds"> & {
+export type NodeSecurity = Pick<IdentityPorts, "runtime" | "addresses" | "hasher" | "blocklist" | "proofs" | "tokens" | "pseudonyms" | "sealer" | "checks" | "keyIds"> & {
   /** Equal to `fingerprint` of a worker with the same policy and `outbox` keys. */
   readonly workerFingerprint: string;
 };
@@ -50,6 +50,7 @@ export function createNodeSecurity(configuration: IdentityConfiguration, { keys,
     hasher: createPasswordHasher(configuration.hashing),
     blocklist,
     proofs: createVerificationProofs(emailCode),
+    tokens: opaqueTokens,
     pseudonyms: createPseudonyms(rateLimit),
     sealer: createMessageSealer(outbox),
     checks: [{ check: () => Promise.resolve(problems) }, blocklist],

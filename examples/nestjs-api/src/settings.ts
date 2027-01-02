@@ -20,6 +20,8 @@ export function identitySettings(): IdentityConfigurationInput {
   return {
     // createIdentity checks every value, so a wrong mode stops the start.
     verification: { mode: (optional("IDENTITY_VERIFICATION_MODE") ?? "LINK") as "LINK" | "OTP", ...(confirmationPage && { confirmationPage }) },
+    // No second factor before M4. Administrators cannot sign in until then.
+    mfa: { mode: "DISABLED" },
     productWords: list(required("IDENTITY_PRODUCT_WORDS")),
     trustedProxies: proxies === "none" ? "none" : list(proxies),
     ...(defaultRole && { defaultRole }),

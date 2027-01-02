@@ -2,7 +2,7 @@ import type { PasswordRejection } from "../domain/credential/password-policy.js"
 
 /** Depends only on the caller's own input, or on a proof the caller holds. */
 export interface ValidationIssue {
-  readonly field: "email" | "password" | "newPassword" | "proof";
+  readonly field: "email" | "password" | "newPassword" | "proof" | "deviceName";
   readonly reason: "MALFORMED" | "WRONG_MODE" | PasswordRejection;
 }
 
@@ -15,6 +15,11 @@ export type ConfirmationError =
   /** The proof is wrong, expired, used, replaced or has no attempts left. Never says which. */
   | { readonly code: "INVALID_CHALLENGE" }
   /** The proof is valid, the original password is not. */
+  | { readonly code: "AUTHENTICATION_FAILED" };
+
+export type LoginError =
+  | RegistrationError
+  /** Unknown address, wrong password, locked, not active, or a missing step. Never says which. */
   | { readonly code: "AUTHENTICATION_FAILED" };
 
 export type UnavailableReason =

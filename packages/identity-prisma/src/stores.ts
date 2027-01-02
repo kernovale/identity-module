@@ -93,10 +93,60 @@ export function createStores(tx: Tx): Transaction {
 
     credentials: {
       async find(accountId) {
-        return (await tx.password_credentials.findFirst({ where: { account_id: accountId } }))?.password_hash;
+        const row = await tx.password_credentials.findFirst({ where: { account_id: accountId } });
+        return row ? { passwordHash: row.password_hash, revision: row.revision } : undefined;
       },
       async replace(accountId, passwordHash, now) {
         await one(tx.password_credentials.updateMany({ where: { account_id: accountId }, data: { password_hash: passwordHash, revision: { increment: 1 }, updated_at: now } }), "replace credential");
+      },
+      async renewHash(accountId, oldHash, newHash, now) {
+        // The condition is enough without the account lock: a password that changed meanwhile has another hash.
+        await tx.password_credentials.updateMany({ where: { account_id: accountId, password_hash: oldHash }, data: { password_hash: newHash, updated_at: now } });
+      },
+    },
+
+    devices: {
+      async lock(digest, { accountId, securityVersion }, now) {
+        const [row] = await tx.$queryRaw<{ device_id: string; created_at: Date; expires_at: Date }[]>`
+          SELECT device_id, created_at, expires_at FROM identity.familiar_devices
+           WHERE token_digest = ${bytes(digest)} AND account_id = ${accountId}::uuid AND security_version = ${securityVersion}::integer AND expires_at > ${now}
+             FOR UPDATE`;
+        return row && { deviceId: row.device_id, digest, issuedAt: row.created_at, expiresAt: row.expires_at };
+      },
+      async add({ deviceId, digest, issuedAt, expiresAt }, { accountId, securityVersion }) {
+        await tx.familiar_devices.createMany({ data: { device_id: deviceId, account_id: accountId, token_digest: bytes(digest), security_version: securityVersion, created_at: issuedAt, expires_at: expiresAt } });
+      },
+      async renew({ deviceId, digest, issuedAt, expiresAt }) {
+        await one(tx.familiar_devices.updateMany({ where: { device_id: deviceId }, data: { token_digest: bytes(digest), created_at: issuedAt, expires_at: expiresAt } }), "renew device");
+      },
+      async keepLastUsed(accountId, currentId, count) {
+        // Every login moves the expiry by the same time, so it shows the order of use.
+        await tx.$executeRaw`
+          DELETE FROM identity.familiar_devices WHERE device_id IN (
+            SELECT device_id FROM identity.familiar_devices WHERE account_id = ${accountId}::uuid AND device_id <> ${currentId}::uuid
+             ORDER BY expires_at DESC, created_at DESC, device_id OFFSET ${count - 1}::integer)`;
+      },
+    },
+
+    lockouts: {
+      async find({ accountId, deviceId }) {
+        const row = await tx.authentication_lockouts.findFirst({ where: { account_id: accountId, category: "PASSWORD", device_id: deviceId } });
+        return row ? { recentFailures: row.recent_failures, level: row.lock_level, lockedUntil: row.locked_until } : undefined;
+      },
+      async save({ accountId, deviceId, newId }, { recentFailures, level, lockedUntil }, now) {
+        const values = { recent_failures: [...recentFailures], lock_level: level, locked_until: lockedUntil, updated_at: now };
+        // The account lock keeps others out between the two statements.
+        const { count } = await tx.authentication_lockouts.updateMany({ where: { account_id: accountId, category: "PASSWORD", device_id: deviceId }, data: values });
+        if (count === 0) await tx.authentication_lockouts.createMany({ data: { lockout_id: newId, account_id: accountId, category: "PASSWORD", device_id: deviceId, ...values } });
+      },
+    },
+
+    sessions: {
+      async create(session, now) {
+        await tx.sessions.createMany({ data: {
+          session_id: session.sessionId, account_id: session.accountId, security_version: session.securityVersion, primary_method: "PASSWORD", device_name: session.deviceName,
+          created_at: now, last_activity_at: now, idle_timeout_seconds: session.idleTimeoutSeconds, idle_expires_at: session.idleExpiresAt, absolute_expires_at: session.absoluteExpiresAt } });
+        await tx.refresh_tokens.createMany({ data: { refresh_token_id: session.refreshTokenId, session_id: session.sessionId, token_digest: bytes(session.refreshDigest), issued_at: now } });
       },
     },
 
@@ -165,13 +215,17 @@ export function createStores(tx: Tx): Transaction {
       async assign(accountId, roleId, now) {
         await tx.account_roles.createMany({ data: { account_id: accountId, role_id: roleId, assigned_at: now } });
       },
+      async givesIdentityPermission(accountId) {
+        const count = await tx.account_roles.count({ where: { account_id: accountId, roles: { status: "ACTIVE", role_permissions: { some: { permissions: { status: "ACTIVE", code: { startsWith: "identity." } } } } } } });
+        return count > 0;
+      },
     },
 
     events: {
       async append(event) {
         await tx.security_events.createMany({ data: {
           event_id: event.eventId, event_type: event.type, outcome: event.outcome, occurred_at: event.occurredAt,
-          subject_account_id: event.accountId, trace_id: event.traceId, metadata: event.reason === undefined ? {} : { reason: event.reason } } });
+          subject_account_id: event.accountId, session_id: event.sessionId ?? null, trace_id: event.traceId, metadata: event.reason === undefined ? {} : { reason: event.reason } } });
       },
     },
   };

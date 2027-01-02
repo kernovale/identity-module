@@ -9,7 +9,7 @@ import type { TestDatabase } from "../../packages/identity-prisma/test/support.j
 /** The shortest times that the configuration allows. */
 export const FAST = { concurrency: 5, maxAttempts: 3, deliveryTimeoutMs: 1000, leaseMs: 2000, backoffBaseMs: 1000, backoffCapMs: 4000, pollMs: 100 };
 export const settings = (outbox: Partial<typeof FAST> = {}, more: Partial<IdentityConfigurationInput> = {}) =>
-  checkConfiguration({ verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: "none", ...more, outbox: { ...FAST, ...outbox } });
+  checkConfiguration({ verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none", ...more, outbox: { ...FAST, ...outbox } });
 export const LINK = "https://app.example.test/verify#proof=secret";
 
 export class TestSender implements MailSender {

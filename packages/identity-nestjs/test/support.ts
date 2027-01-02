@@ -11,7 +11,7 @@ export const BASE = "/api/v1/identity";
 export const REGISTER = `${BASE}/auth/register`;
 export const RESEND = `${BASE}/auth/email-verification/resend`;
 export const CONFIRM = `${BASE}/auth/email-verification/confirm`;
-export const LINK_MODE: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: "none" };
+export const LINK_MODE: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: "none" };
 export const OK = { ok: true, value: undefined } as const;
 
 /** Core is replaced, so that these tests show what the adapter itself does. */
@@ -19,7 +19,9 @@ export function fakeIdentity(input: Partial<IdentityConfigurationInput> = {}) {
   const register = vi.fn<IdentityModule["authentication"]["register"]>(() => Promise.resolve(OK));
   const resend = vi.fn<IdentityModule["emails"]["resendVerification"]>(() => Promise.resolve(OK));
   const confirm = vi.fn<IdentityModule["emails"]["confirmVerification"]>(() => Promise.resolve(OK));
-  const identity: IdentityModule = { authentication: { register }, emails: { resendVerification: resend, confirmVerification: confirm }, configuration: checkConfiguration({ ...LINK_MODE, ...input }), fingerprint: "test" };
+  // No route calls it before M3.4.
+  const login = vi.fn<IdentityModule["authentication"]["login"]>(() => Promise.reject(new Error("not expected")));
+  const identity: IdentityModule = { authentication: { register, login }, emails: { resendVerification: resend, confirmVerification: confirm }, configuration: checkConfiguration({ ...LINK_MODE, ...input }), fingerprint: "test" };
   return { identity, register, resend, confirm };
 }
 

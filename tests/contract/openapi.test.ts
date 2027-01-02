@@ -45,7 +45,7 @@ const LINK = { verificationAction: "CONFIRM_EXISTING_CREDENTIAL", proofToken: "p
 const VALID: Record<string, object> = { [REGISTER]: { email: "owner@example.test", password: "violet harbour lantern" }, [RESEND]: { email: "owner@example.test" }, [CONFIRM]: LINK };
 const failing = (error: ConfirmationError | Error): IdentityModule => {
   const answer = () => (error instanceof Error ? Promise.reject(error) : Promise.resolve({ ok: false as const, error }));
-  return { ...fakeIdentity().identity, authentication: { register: answer as never }, emails: { resendVerification: answer as never, confirmVerification: answer } };
+  return { ...fakeIdentity().identity, authentication: { register: answer as never, login: answer as never }, emails: { resendVerification: answer as never, confirmVerification: answer } };
 };
 
 describe.each(Object.entries(VALID))("%s", (path, body) => {

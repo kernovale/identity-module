@@ -17,7 +17,7 @@ afterAll(async () => { await db.close(); });
 
 const PASSWORD = "violet harbour lantern";
 const OTHER = "copper meadow telescope";
-const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
+const LINK: IdentityConfigurationInput = { verification: { confirmationPage: "https://app.example.test/verify" }, mfa: { mode: "DISABLED" }, productWords: ["Kernovale"], trustedProxies: ["127.0.0.1"], outbox: FAST, limits: { minimumAnswerMs: 100 } };
 const CODE: IdentityConfigurationInput = { ...LINK, verification: { mode: "OTP" } };
 const ring = { outbox: [newKey("o1")], rateLimit: [newKey("r1")], emailCode: [newKey("c1")] };
 

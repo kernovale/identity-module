@@ -12,6 +12,17 @@ export interface AddressStandards extends DomainStandard {
 export interface PasswordHasher {
   hash(password: NormalizedPassword): Promise<string>;
   verify(hash: string, password: NormalizedPassword): Promise<boolean>;
+  /** Current parameters and no password that matches. Checking it costs as much as a real one. */
+  readonly dummyHash: string;
+  /** True when a new hash would use other parameters. */
+  isOutdated(hash: string): boolean;
+}
+
+/** For refresh and device tokens: 256 random bits, of which only the SHA-256 digest is stored. */
+export interface OpaqueTokens {
+  issue(): { readonly secret: string; readonly digest: Uint8Array };
+  /** Undefined when the text cannot be such a token. */
+  digest(secret: string): Uint8Array | undefined;
 }
 
 export interface PasswordBlocklist {

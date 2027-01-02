@@ -596,7 +596,7 @@ describe("minimum answer time", () => {
     const ended = new Promise<void>((done) => { end = done; });
     // What had happened when the wait began.
     let before: unknown;
-    world.delay = (milliseconds) => { asked.push(milliseconds); before = { limits: world.limitCalls.length, transactions: world.transactions, hashed: world.hashed.length }; return ended; };
+    world.delay = (milliseconds) => { asked.push(milliseconds); before ??= { limits: world.limitCalls.length, transactions: world.transactions, hashed: world.hashed.length }; return ended; };
     return { asked, end, before: () => before };
   };
   const settled = async (answer: Promise<unknown>) => {
@@ -627,7 +627,8 @@ describe("minimum answer time", () => {
     const held = hold();
     const answer = register();
     expect(await settled(answer)).toBe(false);
-    expect(held.asked).toEqual([700]);
+    // The second one is for the database work alone, see login.test.ts.
+    expect(held.asked).toEqual([700, 100]);
     expect(held.before()).toEqual({ limits: 1, transactions: 0, hashed: 0 });
     // The work itself does not wait.
     expect(world.state.accounts).toHaveLength(1);

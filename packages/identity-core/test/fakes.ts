@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 import { domainToASCII } from "node:url";
 import {
   createIdentity, EmailClaimConflictError, type AccountState, type DefaultRole, type IdentityConfigurationInput, type IdentityPorts,
-  type MailContent, type OperationalEvent, type SealedMessage, type SecurityEvent, type SlidingDecision, type StartupCheck, type Transaction, type VerificationProof,
+  type MailContent, type FailureCounter, type FamiliarDevice, type NewSession, type OperationalEvent, type SealedMessage, type SecurityEvent, type SlidingDecision, type StartupCheck, type Transaction, type VerificationProof,
 } from "../src/index.js";
 
 export const WORDS = ["Kernovale"];
@@ -12,8 +12,8 @@ export const PASSWORD = "correct horse battery";
 export const OTHER = "a different long phrase";
 export const context = { ipAddress: "192.0.2.1", traceId: "trace" };
 export const linkMode: IdentityConfigurationInput = {
-  productWords: WORDS, trustedProxies: "none", verification: { confirmationPage: "https://app.example.test/verify" } };
-export const codeMode: IdentityConfigurationInput = { productWords: WORDS, trustedProxies: "none", verification: { mode: "OTP" } };
+  mfa: { mode: "DISABLED" }, productWords: WORDS, trustedProxies: "none", verification: { confirmationPage: "https://app.example.test/verify" } };
+export const codeMode: IdentityConfigurationInput = { mfa: { mode: "DISABLED" }, productWords: WORDS, trustedProxies: "none", verification: { mode: "OTP" } };
 
 interface ProofRow extends VerificationProof { attempts: number; consumedAt: Date | null; invalidatedAt: Date | null }
 interface MessageRow { readonly sealed: SealedMessage; readonly content: MailContent; cancelled: boolean }
@@ -27,6 +27,12 @@ export class State {
   messages: MessageRow[] = [];
   events: SecurityEvent[] = [];
   assigned = new Map<string, string>();
+  revisions = new Map<string, number>();
+  devices: (FamiliarDevice & { readonly accountId: string; readonly securityVersion: number })[] = [];
+  /** By account and device, `ACCOUNT:` for the general one. */
+  counters = new Map<string, FailureCounter>();
+  sessions: (NewSession & { readonly createdAt: Date })[] = [];
+  administrators = new Set<string>();
   role: DefaultRole | undefined = { roleId: "role-1", retired: false, markedAsDefault: true, hasIdentityPermission: false };
 }
 
@@ -36,6 +42,9 @@ export class World {
   readonly observed: OperationalEvent[] = [];
   readonly limitCalls: { scope: string; allowed: boolean }[] = [];
   readonly hashed: string[] = [];
+  /** The hashes that were compared with a password. */
+  readonly verified: string[] = [];
+  readonly outdated = new Set<string>();
   readonly blocked = new Set<string>();
   readonly checks: StartupCheck[] = [];
   keyIds = ["outbox-1", "limit-1"];
@@ -105,9 +114,29 @@ export class World {
         activate: (id) => { change(id, { status: "ACTIVE", pendingUntil: null }); return Promise.resolve(); },
       },
       credentials: {
-        find: (id) => Promise.resolve(s.credentials.get(id)),
-        replace: (id, hash) => { s.credentials.set(id, hash); return Promise.resolve(); },
+        find: (id) => {
+          const passwordHash = s.credentials.get(id);
+          return Promise.resolve(passwordHash === undefined ? undefined : { passwordHash, revision: s.revisions.get(id) ?? 1 });
+        },
+        replace: (id, hash) => { s.credentials.set(id, hash); s.revisions.set(id, (s.revisions.get(id) ?? 1) + 1); return Promise.resolve(); },
+        renewHash: (id, oldHash, newHash) => { if (s.credentials.get(id) === oldHash) s.credentials.set(id, newHash); return Promise.resolve(); },
       },
+      devices: {
+        lock: (digest, account, now) => Promise.resolve(s.devices.find((d) => Buffer.from(d.digest).equals(digest) && d.accountId === account.accountId && d.securityVersion === account.securityVersion && d.expiresAt > now)),
+        add: (device, { accountId, securityVersion }) => { s.devices.push({ ...device, accountId, securityVersion }); return Promise.resolve(); },
+        renew: (device) => { s.devices = s.devices.map((d) => (d.deviceId === device.deviceId ? { ...d, ...device } : d)); return Promise.resolve(); },
+        keepLastUsed: (id, currentId, limit) => {
+          const others = s.devices.filter((d) => d.accountId === id && d.deviceId !== currentId).sort((a, b) => b.expiresAt.getTime() - a.expiresAt.getTime());
+          const gone = new Set(others.slice(limit - 1).map((d) => d.deviceId));
+          s.devices = s.devices.filter((d) => !gone.has(d.deviceId));
+          return Promise.resolve();
+        },
+      },
+      lockouts: {
+        find: ({ accountId, deviceId }) => Promise.resolve(s.counters.get(`${accountId}:${deviceId ?? ""}`)),
+        save: ({ accountId, deviceId }, value) => { s.counters.set(`${accountId}:${deviceId ?? ""}`, value); return Promise.resolve(); },
+      },
+      sessions: { create: (session, now) => { s.sessions.push({ ...session, createdAt: now }); return Promise.resolve(); } },
       proofs: {
         findAccountByLink: (digest) => Promise.resolve(s.proofs.find((p) => Buffer.from(p.digest).equals(digest))?.accountId),
         findOpen: (id) => Promise.resolve(open(id)),
@@ -140,6 +169,7 @@ export class World {
       roles: {
         find: (code) => Promise.resolve(code === "MEMBER" ? s.role : undefined),
         assign: (id, role) => { s.assigned.set(id, role); return Promise.resolve(); },
+        givesIdentityPermission: (id) => Promise.resolve(s.administrators.has(id)),
       },
       events: { append: (event) => { this.recording(event); s.events.push(event); return Promise.resolve(); } },
     };
@@ -165,7 +195,9 @@ export class World {
     },
     hasher: {
       hash: (password) => { this.hashing(); this.hashed.push(password); return Promise.resolve(`${randomUUID()}|${password}`); },
-      verify: (hash, password) => { this.hashing(); return Promise.resolve(hash.slice(37) === password); },
+      verify: (hash, password) => { this.hashing(); this.verified.push(hash); return Promise.resolve(hash.slice(37) === password); },
+      dummyHash: "dummy",
+      isOutdated: (hash) => this.outdated.has(hash),
     },
     blocklist: { contains: (password) => this.blocked.has(password) },
     proofs: {
@@ -179,6 +211,10 @@ export class World {
       },
       linkDigest: (secret) => (secret.length === 43 ? createHash("sha256").update(secret).digest() : undefined),
       codeMatches: (stored, id, code) => timingSafeEqual(stored.digest, createHmac("sha256", "test").update(id + code).digest()),
+    },
+    tokens: {
+      issue: () => { const secret = randomBytes(32).toString("base64url"); return { secret, digest: createHash("sha256").update(secret).digest() }; },
+      digest: (secret) => (secret.length === 43 ? createHash("sha256").update(secret).digest() : undefined),
     },
     pseudonyms: { digest: (scope, identifier) => createHmac("sha256", "limit").update(`${scope}:${identifier}`).digest() },
     sealer: { seal: (message, content) => {

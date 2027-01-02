@@ -20,6 +20,9 @@ const derive = (password: string, salt: Uint8Array, { memoryKiB, passes, lanes }
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64").replace(/=+$/, "");
 const PHC = /^\$argon2id\$v=19\$m=([1-9]\d{0,6}),t=([1-9]\d?),p=([1-9]\d?)\$([A-Za-z0-9+/]{11,86})\$([A-Za-z0-9+/]{22,86})$/;
 
+const phc = (salt: Uint8Array, tag: Uint8Array) =>
+  `$argon2id$v=19$m=${String(POLICY.memoryKiB)},t=${String(POLICY.passes)},p=${String(POLICY.lanes)}$${base64(salt)}$${base64(tag)}`;
+
 /** Accepts only canonical Argon2id version 1.3. The messages do not repeat the hash. */
 function parse(hash: string): { readonly parameters: Parameters; readonly salt: Buffer; readonly tag: Buffer } {
   const [, m, t, p, salt = "", tag = ""] = PHC.exec(hash) ?? [];
@@ -67,12 +70,18 @@ export function createPasswordHasher(limits: IdentityConfiguration["hashing"]): 
   return {
     hash: (password: NormalizedPassword) => gate.run(async () => {
       const salt = randomBytes(POLICY.saltBytes);
-      const tag = await derive(password, salt, POLICY, POLICY.tagBytes);
-      return `$argon2id$v=19$m=${String(POLICY.memoryKiB)},t=${String(POLICY.passes)},p=${String(POLICY.lanes)}$${base64(salt)}$${base64(tag)}`;
+      return phc(salt, await derive(password, salt, POLICY, POLICY.tagBytes));
     }),
     async verify(hash: string, password: NormalizedPassword) {
       const { parameters, salt, tag } = parse(hash);
       return gate.run(async () => timingSafeEqual(await derive(password, salt, parameters, tag.length), tag));
+    },
+    // Random bytes instead of a real result, so no password is known to match.
+    dummyHash: phc(randomBytes(POLICY.saltBytes), randomBytes(POLICY.tagBytes)),
+    isOutdated(hash) {
+      const { parameters, salt, tag } = parse(hash);
+      return parameters.memoryKiB !== POLICY.memoryKiB || parameters.passes !== POLICY.passes || parameters.lanes !== POLICY.lanes
+        || salt.length !== POLICY.saltBytes || tag.length !== POLICY.tagBytes;
     },
   };
 }
