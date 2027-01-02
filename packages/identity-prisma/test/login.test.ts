@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { IdentityModule, SessionCredentials } from "@kernovale/identity-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { clear, clearLimits, CONTEXT, createApi, createDatabase, DONE, FAILED, HASH, PASSWORD, server, type Api, type TestDatabase } from "./support.js";
+import { clear, clearLimits, CONTEXT, createApi, createDatabase, DONE, FAILED, HASH, linkMode, PASSWORD, server, type Api, type TestDatabase } from "./support.js";
 
 const WRONG = "a different long phrase";
+const OTHER = "Other@example.test";
 let db: TestDatabase;
 let apis: [Api, Api];
 beforeAll(async () => { db = await createDatabase(); });
@@ -26,12 +27,17 @@ const sessionOf = (result: Login): SessionCredentials => {
   if (!result.ok || result.value.kind !== "AUTHENTICATED") throw new Error("expected a login");
   return result.value.session;
 };
+/** A second active account. Conditions on the account are missed easily when a test has only one. */
+const addOther = async () => {
+  expect(await api().register(OTHER)).toEqual(DONE);
+  expect(await api().confirm()).toEqual(DONE);
+};
 const signIn = async (deviceToken?: string) => sessionOf(await api().login(PASSWORD, deviceToken));
 const count = async (sql: string) => (await db.query(sql)).length;
 const events = async () => Object.fromEntries((await db.query<{ name: string; n: number }>("SELECT event_type || ' ' || outcome AS name, count(*)::integer AS n FROM identity.security_events GROUP BY 1")).map(({ name, n }) => [name, n]));
 interface Counter extends Record<string, unknown> { device_id: string | null; failures: number; lock_level: number; locked: boolean }
 const counters = () => db.query<Counter>("SELECT device_id, cardinality(recent_failures) AS failures, lock_level, coalesce(locked_until > now(), false) AS locked FROM identity.authentication_lockouts ORDER BY device_id NULLS FIRST");
-const endLock = () => db.query("UPDATE identity.authentication_lockouts SET locked_until = now() - interval '1 second'");
+const endLock = () => db.query("UPDATE identity.authentication_lockouts SET locked_until = now() - interval '1 second' WHERE locked_until IS NOT NULL");
 /** Locks the account, runs `start`, waits until `waiters` connections hang, runs `change` under the lock, then lets go. */
 async function whileLocked<T>(start: () => Promise<T>, change: string | (() => Promise<void>), waiters = 1): Promise<T> {
   const session = await db.session();
@@ -53,7 +59,7 @@ describe("a completed login", () => {
       .toEqual([{ session_id: session.sessionId, primary_method: "PASSWORD", security_version: 1, revoked_at: null, fresh: true, same_time: true, size: 32, idle: 1800, absolute: 86_400, previous_token_id: null, consumed_at: null }]);
     expect(await db.query("SELECT extract(epoch FROM expires_at - created_at)::integer AS age FROM identity.familiar_devices")).toEqual([{ age: 90 * 86_400 }]);
     expect(await events()).toEqual({ "AUTHENTICATION_ATTEMPT SUCCESS": 1, "SESSION_CREATED SUCCESS": 1 });
-    expect(await count(`SELECT 1 FROM identity.security_events WHERE session_id = '${session.sessionId}'`)).toBe(2);
+    expect(await count(`SELECT 1 FROM identity.security_events JOIN identity.accounts ON account_id = subject_account_id WHERE session_id = '${session.sessionId}' AND trace_id = 'trace'`)).toBe(2);
   });
 
   it("stores the device name, the current security version, and why an attempt failed", async () => {
@@ -156,6 +162,40 @@ describe("failures at the same time", () => {
   });
 });
 
+describe("another account", () => {
+  const perAccount = () => db.query("SELECT normalized_email AS email, cardinality(recent_failures) AS failures, lock_level FROM identity.authentication_lockouts JOIN identity.account_email_claims USING (account_id) ORDER BY 1");
+  beforeEach(addOther);
+
+  it("is not touched by a lock, whether or not it has a counter itself", async () => {
+    for (let i = 0; i < 5; i++) await api().login(WRONG);
+    expect(await api().login()).toEqual(FAILED);
+    expect((await api().login(PASSWORD, undefined, OTHER)).ok).toBe(true);
+    expect(await perAccount()).toEqual([{ email: "OWNER@EXAMPLE.TEST", failures: 0, lock_level: 1 }]);
+    await api().login(WRONG, undefined, OTHER);
+    expect(await perAccount()).toEqual([{ email: "OTHER@EXAMPLE.TEST", failures: 1, lock_level: 0 }, { email: "OWNER@EXAMPLE.TEST", failures: 0, lock_level: 1 }]);
+    await endLock();
+    await api().login(WRONG);
+    expect((await api().login(PASSWORD, undefined, OTHER)).ok).toBe(true);
+    expect(await perAccount()).toEqual([{ email: "OTHER@EXAMPLE.TEST", failures: 0, lock_level: 0 }, { email: "OWNER@EXAMPLE.TEST", failures: 1, lock_level: 1 }]);
+  });
+
+  it("keeps its hash when one is renewed, even if the two are equal", async () => {
+    await db.query("UPDATE identity.password_credentials SET password_hash = password_hash || '#old'");
+    await signIn();
+    expect(await db.query("SELECT normalized_email AS email, password_hash LIKE '%#old' AS old FROM identity.password_credentials JOIN identity.account_email_claims USING (account_id) ORDER BY 1"))
+      .toEqual([{ email: "OTHER@EXAMPLE.TEST", old: true }, { email: "OWNER@EXAMPLE.TEST", old: false }]);
+  });
+});
+
+it("uses the settings of the Host for the limit, the session and the device", async () => {
+  const strict = await createApi(db.replica(), { ...linkMode, sessions: { idleTimeoutSeconds: 600, absoluteLifetimeSeconds: 7200, familiarDeviceSeconds: 86_400 }, limits: { loginsPerIpPerMinute: 2 } });
+  sessionOf(await strict.login());
+  expect(await db.query(`SELECT idle_timeout_seconds AS setting, extract(epoch FROM s.idle_expires_at - s.created_at)::integer AS idle, extract(epoch FROM s.absolute_expires_at - s.created_at)::integer AS absolute,
+    extract(epoch FROM d.expires_at - d.created_at)::integer AS device FROM identity.sessions s JOIN identity.familiar_devices d USING (account_id)`)).toEqual([{ setting: 600, idle: 600, absolute: 7200, device: 86_400 }]);
+  await strict.login();
+  expect(await strict.login()).toMatchObject({ ok: false, error: { code: "RATE_LIMIT_EXCEEDED" } });
+});
+
 describe("familiar devices", () => {
   const deviceOf = async () => (await db.query<{ device_id: string }>("SELECT device_id FROM identity.familiar_devices ORDER BY created_at DESC, expires_at DESC LIMIT 1"))[0]?.device_id ?? "";
 
@@ -178,10 +218,8 @@ describe("familiar devices", () => {
   });
 
   it("does not accept the secret of another account", async () => {
-    const other = "Other@example.test";
-    await api().register(other);
-    await api().confirm();
-    const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, other));
+    await addOther();
+    const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, OTHER));
     await api().login(WRONG, deviceToken);
     expect(await counters()).toMatchObject([{ device_id: null, failures: 1 }]);
   });
@@ -196,10 +234,10 @@ describe("familiar devices", () => {
 
   it("replaces the secret after 180 days: the new one is familiar, the old one is not", async () => {
     const { deviceToken: old } = await signIn();
-    await db.query("UPDATE identity.familiar_devices SET created_at = created_at - interval '181 days'");
+    await db.query("UPDATE identity.familiar_devices SET created_at = created_at - interval '181 days', expires_at = expires_at - interval '30 days'");
     const { deviceToken: renewed } = await signIn(old);
     expect(renewed).not.toBe(old);
-    expect(await count("SELECT 1 FROM identity.familiar_devices WHERE created_at > now() - interval '1 minute'")).toBe(1);
+    expect(await db.query("SELECT created_at > now() - interval '1 minute' AS fresh, extract(epoch FROM expires_at - created_at)::integer AS age FROM identity.familiar_devices")).toEqual([{ fresh: true, age: 90 * 86_400 }]);
     expect((await signIn(renewed)).deviceToken).toBe(renewed);
     expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(1);
     await api().login(WRONG, old);
@@ -207,13 +245,11 @@ describe("familiar devices", () => {
   });
 
   it("keeps the devices of other accounts when one account has too many", async () => {
-    const other = "Other@example.test";
-    await api().register(other);
-    await api().confirm();
-    const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, other));
+    await addOther();
+    const { deviceToken } = sessionOf(await api().login(PASSWORD, undefined, OTHER));
     await times(21, (i) => api(i).login());
     expect(await count("SELECT 1 FROM identity.familiar_devices")).toBe(21);
-    expect(sessionOf(await api().login(PASSWORD, deviceToken, other)).deviceToken).toBe(deviceToken);
+    expect(sessionOf(await api().login(PASSWORD, deviceToken, OTHER)).deviceToken).toBe(deviceToken);
   });
 
   it("removes the one whose last login is the oldest, also when 20 new ones arrive at once (B1)", async () => {
@@ -288,6 +324,13 @@ describe("administrators (C6)", () => {
     await role("identity.accounts.suspend");
     expect(await whileLocked(() => api().login(), assign)).toEqual(FAILED);
     expect([await count("SELECT 1 FROM identity.sessions"), await events(), api().observed]).toEqual([0, {}, ["MFA_UNAVAILABLE"]]);
+  });
+  it("does not stop anybody else", async () => {
+    await role("identity.accounts.suspend");
+    await db.query(assign);
+    await addOther();
+    expect(await api().login()).toEqual(FAILED);
+    expect((await api().login(PASSWORD, undefined, OTHER)).ok).toBe(true);
   });
   it.each<[string, Parameters<typeof role>]>([["a permission of the product", ["goals.goal.edit"]], ["a retired role", ["identity.accounts.suspend", "RETIRED"]], ["a retired permission", ["identity.accounts.suspend", "ACTIVE", "RETIRED"]]])("%s does not make one", async (_name, values) => {
     await role(...values);
