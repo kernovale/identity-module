@@ -1,4 +1,4 @@
-import type { ConfigurationProblem, OutboxQueue, RateLimits, RefusalCounts, SessionAccess, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
+import type { ConfigurationProblem, OperationalEvent, OutboxQueue, RateLimits, RefusalCounts, SessionAccess, StartupCheck, UnitOfWork } from "@kernovale/identity-core";
 import { connect, type DatabaseOptions } from "./client.js";
 import type { PrismaClient } from "./generated/client.js";
 import { createOutboxQueue } from "./outbox.js";
@@ -21,10 +21,17 @@ export interface IdentityPersistence {
   close(): Promise<void>;
 }
 
+export interface PersistenceOptions extends DatabaseOptions {
+  /** The same as for Core. Gets REFUSALS_NOT_WRITTEN. */
+  readonly observe?: (event: OperationalEvent) => void;
+}
+
 /** Uses the runtime role. Never migrates: `identity-migrate` does that before the start. */
-export function createPersistence(options: DatabaseOptions): IdentityPersistence {
+export function createPersistence(options: PersistenceOptions): IdentityPersistence {
   const db = connect(options);
-  const refusals = createRefusalCounts(db);
+  const refusals = createRefusalCounts(db, () => {
+    try { options.observe?.({ code: "REFUSALS_NOT_WRITTEN" }); } catch { /* A broken logger must not stop the counts. */ }
+  });
   return {
     unitOfWork: { run: (work) => inTransaction(db, (tx) => work(createStores(tx))) },
     rateLimits: createRateLimits(db),
@@ -33,8 +40,7 @@ export function createPersistence(options: DatabaseOptions): IdentityPersistence
     outbox: createOutboxQueue(db),
     check: { check: () => checkDatabase(db) },
     async close() {
-      // A database that is away must not stop the process from ending.
-      await refusals.flush().catch(() => undefined);
+      await refusals.close();
       await db.$disconnect();
     },
   };

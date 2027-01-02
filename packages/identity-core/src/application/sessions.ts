@@ -7,7 +7,7 @@ import { idleDeadlineAfterActivity, isLive, type RevocationReason, type SessionS
 import type { RefreshToken, SessionPosition, Transaction } from "../ports/persistence.js";
 import type { IdentityPorts } from "../ports/runtime.js";
 import type { RefreshedCredentials } from "./login.js";
-import { accessTimes, after, invalid, issueAccess, limited, record, takePerIp, type RequestContext } from "./shared.js";
+import { accessTimes, after, invalid, issueAccess, limited, record, recordAll, takePerIp, type RequestContext } from "./shared.js";
 
 declare const verified: unique symbol;
 /** Comes only from `authenticate`, for one request. A copy, or an object built from what a client sent, is refused with a TypeError. */
@@ -175,13 +175,19 @@ export class SessionService {
     assertIssued(principal);
     const { accountId, sessionId } = principal;
     return this.#ports.unitOfWork.run(async (tx) => {
+      const judge = async () => {
+        const now = await tx.now();
+        const session = await tx.sessions.find(sessionId);
+        const live = session !== undefined && isLive(session, await tx.accounts.find(accountId), now);
+        return { now, live, idleExpiresAt: live ? idleDeadlineAfterActivity(session, now) : undefined };
+      };
+      // Most calls end here, without a lock. That a write is due only counts once the row is locked.
+      const first = await judge();
+      if (!first.idleExpiresAt) return first.live;
       await tx.sessions.lock(sessionId);
-      const now = await tx.now();
-      const session = await tx.sessions.find(sessionId);
-      if (!session || !isLive(session, await tx.accounts.find(accountId), now)) return false;
-      const idleExpiresAt = idleDeadlineAfterActivity(session, now);
+      const { now, live, idleExpiresAt } = await judge();
       if (idleExpiresAt) await tx.sessions.recordActivity(sessionId, now, idleExpiresAt);
-      return true;
+      return live;
     });
   }
 
@@ -293,7 +299,8 @@ export class SessionService {
  */
 export async function endEverySession(ports: IdentityPorts, tx: Transaction, accountId: string, reason: "LOGOUT_ALL" | "SECURITY_CHANGE", now: Date, context: RequestContext): Promise<void> {
   await tx.accounts.raiseSecurityVersion(accountId, now);
-  for (const sessionId of await tx.sessions.revokeAll(accountId, reason, now)) await record(ports, tx, "SESSION_REVOKED", accountId, now, context, { reason, sessionId });
+  const ended = await tx.sessions.revokeAll(accountId, reason, now);
+  await recordAll(ports, tx, "SESSION_REVOKED", accountId, now, context, ended.map((sessionId) => ({ reason, sessionId })));
 }
 
 const summaryOf = ({ sessionId, deviceName, createdAt, lastActivityAt, idleExpiresAt, absoluteExpiresAt }: SessionState, principal: VerifiedPrincipal): SessionSummary =>

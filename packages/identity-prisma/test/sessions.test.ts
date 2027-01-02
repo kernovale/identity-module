@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { IdentityUnavailableError, type SessionCredentials, type VerifiedPrincipal } from "@kernovale/identity-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { endEverySession } from "../../identity-core/dist/application/sessions.js";
+import { createPersistence } from "../src/index.js";
 import { clear, clearLimits, CONTEXT, createApi, createDatabase, DONE, EMAIL, PASSWORD, server, type Api, type TestDatabase } from "./support.js";
 
 const INVALID = { ok: false, error: { code: "SESSION_INVALID" } };
@@ -95,6 +96,8 @@ describe("every protected request", () => {
       await expect(replica.identity.sessions.authenticate(mine.accessToken)).rejects.toMatchObject(down);
       await expect(replica.refresh(mine.refreshToken)).rejects.toMatchObject(down);
       await expect(replica.identity.sessions.logout(mine, CONTEXT)).rejects.toMatchObject(down);
+      // It may have been issued a moment ago, and "success" would leave its session alive.
+      await expect(replica.identity.sessions.logout({ refreshToken: randomBytes(32).toString("base64url") }, CONTEXT)).rejects.toMatchObject(down);
     } finally { await db.query(`ALTER ROLE ${server.id}_runtime IN DATABASE ${db.name} RESET default_transaction_read_only`); }
   });
   it("is an outage when nobody answers", async () => {
@@ -209,6 +212,13 @@ describe("refresh", () => {
 });
 
 describe("activity", () => {
+  it("waits for no lock while nothing is due", async () => {
+    const mine = await fresh();
+    const principal = await principalOf(mine);
+    const other = await db.session();
+    await other.query(`SELECT 1 FROM identity.sessions WHERE session_id = '${mine.sessionId}' FOR UPDATE`);
+    expect(await api().identity.sessions.recordActivity(principal)).toBe(true);
+  }, 2500);
   it("extends the session and nothing else, at most once a minute", async () => {
     const mine = await fresh();
     const principal = await principalOf(mine);
@@ -309,6 +319,15 @@ describe("ending sessions", () => {
     expect(await db.query(`SELECT security_version FROM identity.accounts WHERE ${ofOwner}`)).toEqual([{ security_version: 2 }]);
     expect(await api().internal.logoutAll(principal, CONTEXT)).toBe(false);
   });
+  it("all of very many sessions, or somebody with the password could prevent it by signing in often", async () => {
+    const mine = await fresh();
+    const principal = await principalOf(mine);
+    await db.query(`INSERT INTO identity.sessions (session_id, account_id, security_version, primary_method, created_at, last_activity_at, idle_timeout_seconds, idle_expires_at, absolute_expires_at)
+      SELECT gen_random_uuid(), account_id, 1, 'PASSWORD', created_at, last_activity_at, 1800, idle_expires_at, absolute_expires_at FROM identity.sessions, generate_series(1, 20000) WHERE session_id = $1`, [mine.sessionId]);
+    expect(await api().internal.logoutAll(principal, CONTEXT)).toBe(true);
+    expect(await db.query(`SELECT count(DISTINCT session_id)::integer AS n FROM identity.security_events WHERE event_type = 'SESSION_REVOKED' AND outcome = 'SUCCESS' AND metadata = '{"reason": "LOGOUT_ALL"}' AND trace_id = 'trace' AND subject_account_id = $1`, [principal.accountId])).toEqual([{ n: 20001 }]);
+    expect(await db.query(`SELECT 1 FROM identity.sessions WHERE ${ofOwner} AND revoked_at IS NULL`)).toEqual([]);
+  }, 30_000);
   it("a login that waited for the change gets a session of the new version or none", async () => {
     await fresh();
     const other = await db.session();
@@ -402,8 +421,49 @@ describe("counts of refused requests", () => {
     } finally { await db.query(`GRANT INSERT ON identity.rejection_counts TO ${role}`); }
     await expect.poll(counts, { timeout: 5000 }).toEqual([{ event_type: "RATE_LIMIT_EXCEEDED", scope: "LOGIN_IP", n: 2 }]);
   });
+  it("keep what arrives during a failed write, report the failure once, and end with the process", async () => {
+    const observed: string[] = [];
+    const persistence = createPersistence({ connectionString: db.url("runtime"), observe: ({ code }) => { observed.push(code); throw new Error("broken logger"); } });
+    const { refusals } = persistence;
+    const other = await db.session();
+    await other.query("LOCK TABLE identity.rejection_counts IN ACCESS EXCLUSIVE MODE");
+    refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+    await db.waiting(1);
+    refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+    const breakOff = () => db.query("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'");
+    await breakOff();
+    await expect.poll(() => observed).toEqual(["REFUSALS_NOT_WRITTEN"]);
+    await db.waiting(1);
+    await breakOff();
+    await new Promise((done) => { setTimeout(done, 300); });
+    // The next write waits as well. `close` has to wait for it, and writes what came later.
+    await db.waiting(1);
+    refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+    const closed = persistence.close();
+    refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+    await other.query("COMMIT");
+    await closed;
+    expect(await counts()).toEqual([{ event_type: "RATE_LIMIT_EXCEEDED", scope: "LOGIN_IP", n: 3 }]);
+    refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+    await new Promise((done) => { setTimeout(done, 1300); });
+    expect([(await counts())[0]?.["n"], observed]).toEqual([3, ["REFUSALS_NOT_WRITTEN"]]);
+  });
 });
 
+it("closes only after a count that is being written", async () => {
+  const persistence = createPersistence({ connectionString: db.url("runtime") });
+  const other = await db.session();
+  await other.query("LOCK TABLE identity.rejection_counts IN ACCESS EXCLUSIVE MODE");
+  persistence.refusals.add("RATE_LIMIT_EXCEEDED", "LOGIN_IP");
+  await db.waiting(1);
+  const state = { closed: false };
+  const closed = persistence.close().then(() => { state.closed = true; });
+  await new Promise((done) => { setTimeout(done, 200); });
+  expect(state.closed).toBe(false);
+  await other.query("COMMIT");
+  await closed;
+  expect(await db.query("SELECT count::integer FROM identity.rejection_counts")).toEqual([{ count: 1 }]);
+});
 it("peeks at a limit without counting, and agrees with the one that counts", async () => {
   const { rateLimits } = db.replica();
   const [id, rule] = [randomBytes(32), { limit: 2, windowSeconds: 60 }];

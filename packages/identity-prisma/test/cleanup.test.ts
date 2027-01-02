@@ -133,6 +133,27 @@ it("removes ended sessions with their tokens, expired devices and old counts aft
   expect(await ids("rejection_counts", "scope")).toEqual(["A"]);
   expect(await run()).toEqual(NOTHING);
 });
+/** Two sessions whose period is over, and a device. Deleting a session runs `body`. */
+async function withSlowSessions(body: string, check: () => Promise<void>) {
+  const owner = await account("ACTIVE", "400 days", true);
+  for (let i = 0; i < 2; i++) await db.query("INSERT INTO identity.sessions (session_id, account_id, security_version, primary_method, created_at, last_activity_at, idle_timeout_seconds, idle_expires_at, absolute_expires_at) SELECT $1, $2, 1, 'PASSWORD', t - interval '1 hour', t - interval '1 hour', 1800, t, t + interval '1 hour' FROM (SELECT now() - interval '31 days' AS t)", [randomUUID(), owner]);
+  await db.query("INSERT INTO identity.familiar_devices (device_id, account_id, token_digest, security_version, created_at, last_used_at, expires_at) VALUES ($1, $2, $3, 1, now() - interval '9 days', now() - interval '9 days', now() - interval '1 minute')", [randomUUID(), owner, randomBytes(32)]);
+  await db.query(`CREATE FUNCTION identity.test_slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN ${body} RETURN OLD; END $$`);
+  await db.query("CREATE TRIGGER test_slow BEFORE DELETE ON identity.sessions FOR EACH ROW EXECUTE FUNCTION identity.test_slow()");
+  try { await check(); } finally { await db.query("DROP FUNCTION identity.test_slow() CASCADE"); }
+}
+it("halves a batch that takes too long, because the next run would meet the same rows", () => withSlowSessions("PERFORM pg_sleep(2.5);", async () => {
+  expect(await run(2)).toEqual({ ...NOTHING, sessions: 2, familiarDevices: 1 });
+}), 30_000);
+it("cleans the other tables when one fails, and still fails", () => withSlowSessions("RAISE EXCEPTION 'no';", async () => {
+  await expect(run()).rejects.toMatchObject({ name: "IdentityDatabaseError" });
+  expect([await ids("sessions", "session_id"), await ids("familiar_devices", "device_id")]).toEqual([[expect.any(String), expect.any(String)], []]);
+}));
+it("stops at once when the database is away", async () => {
+  const url = new URL(db.url("maintenance"));
+  url.port = "1";
+  await expect(cleanUp({ connectionString: url.href })).rejects.toMatchObject({ reason: "DATABASE_UNAVAILABLE" });
+});
 it("keeps a device that is renewed while the cleanup waits for it", async () => {
   const owner = await account("ACTIVE", "1 day", true);
   await db.query("INSERT INTO identity.familiar_devices (device_id, account_id, token_digest, security_version, created_at, last_used_at, expires_at) VALUES ($1, $2, $3, 1, now() - interval '9 days', now(), now() - interval '1 minute')", [randomUUID(), owner, randomBytes(32)]);

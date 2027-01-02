@@ -19,6 +19,7 @@ export interface UnitOfWork {
 /** Callers lock the account before they read or change anything that belongs to it, except where a method says otherwise. */
 export interface Transaction {
   /** The database clock at this moment, not at the start of the transaction. */
+  /** Throws IdentityUnavailableError on a server that only reads. It can lag behind, so what it does not know may exist. */
   now(): Promise<Date>;
   readonly accounts: AccountStore;
   readonly credentials: CredentialStore;
@@ -184,7 +185,10 @@ export interface SecurityEvent {
   readonly reason?: "REGISTRATION_EXPIRED" | "WRONG_PASSWORD" | "WRONG_CODE" | "REGISTRATION_RESTARTED" | RevocationReason;
 }
 /** Only inserts, so it needs no account lock. */
-export interface EventStore { append(event: SecurityEvent): Promise<void> }
+export interface EventStore {
+  /** In one statement, because one security change can end thousands of sessions. */
+  append(events: readonly SecurityEvent[]): Promise<void>;
+}
 
 export interface LimitDecision {
   readonly allowed: boolean;

@@ -13,7 +13,7 @@ async function start(): Promise<void> {
   const input = identitySettings();
   const ring = { outbox: keys("IDENTITY_OUTBOX_KEYS"), rateLimit: keys("IDENTITY_RATE_LIMIT_KEYS"), accessToken: signingKeys("IDENTITY_ACCESS_TOKEN_KEYS"), ...(input.verification?.mode === "OTP" && { emailCode: keys("IDENTITY_EMAIL_CODE_KEYS") }) };
   // Never migrates. The README names the steps that come before.
-  const persistence = createPersistence({ connectionString: required("IDENTITY_DATABASE_URL") });
+  const persistence = createPersistence({ connectionString: required("IDENTITY_DATABASE_URL"), observe: log });
   try {
     let workerFingerprint = "";
     const identity = await createIdentity(input, (configuration) => {

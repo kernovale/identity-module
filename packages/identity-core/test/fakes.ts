@@ -57,6 +57,7 @@ export class World {
   before: Record<number, () => void | Promise<void>> = {};
   transactions = 0;
   databaseIsAway = false;
+  appends = 0;
   hashing: () => void = () => undefined;
   sealing: () => void = () => undefined;
   delay: (milliseconds: number) => Promise<void> = () => Promise.resolve();
@@ -206,7 +207,7 @@ export class World {
         assign: (id, role) => { s.assigned.set(id, role); return Promise.resolve(); },
         givesIdentityPermission: (id) => Promise.resolve(s.administrators.has(id)),
       },
-      events: { append: (event) => { this.recording(event); s.events.push(event); return Promise.resolve(); } },
+      events: { append: (events) => { this.appends++; for (const event of events) { this.recording(event); s.events.push(event); } return Promise.resolve(); } },
     };
   }
 

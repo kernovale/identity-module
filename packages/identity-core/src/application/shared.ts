@@ -19,9 +19,13 @@ export const limited = (decision: LimitDecision) => fail({ code: "RATE_LIMIT_EXC
 export const traceIdOf = (context: RequestContext): string | null =>
   context.traceId !== undefined && /^[A-Za-z0-9._-]{1,64}$/.test(context.traceId) ? context.traceId : null;
 
-export async function record(ports: IdentityPorts, tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext,
-  more: Partial<Pick<SecurityEvent, "outcome" | "reason" | "sessionId">> = {}): Promise<void> {
-  await tx.events.append({ eventId: ports.runtime.uuid(), type, outcome: "SUCCESS", accountId, occurredAt, traceId: traceIdOf(context), ...more });
+type EventDetails = Partial<Pick<SecurityEvent, "outcome" | "reason" | "sessionId">>;
+export async function record(ports: IdentityPorts, tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext, more: EventDetails = {}): Promise<void> {
+  await recordAll(ports, tx, type, accountId, occurredAt, context, [more]);
+}
+/** One event for each entry of `details`. */
+export async function recordAll(ports: IdentityPorts, tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext, details: readonly EventDetails[]): Promise<void> {
+  await tx.events.append(details.map((more) => ({ eventId: ports.runtime.uuid(), type, outcome: "SUCCESS", accountId, occurredAt, traceId: traceIdOf(context), ...more })));
 }
 
 const wholeSecond = (time: Date) => Math.floor(time.getTime() / 1000);

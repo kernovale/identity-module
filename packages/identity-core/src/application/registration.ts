@@ -341,7 +341,7 @@ export class RegistrationService {
 
   async #event(tx: Transaction, type: SecurityEvent["type"], accountId: string, occurredAt: Date, context: RequestContext,
     reason?: SecurityEvent["reason"], outcome: SecurityEvent["outcome"] = "SUCCESS"): Promise<void> {
-    await tx.events.append({ eventId: this.#ports.runtime.uuid(), type, outcome, accountId, occurredAt, traceId: traceIdOf(context), ...(reason ? { reason } : {}) });
+    await tx.events.append([{ eventId: this.#ports.runtime.uuid(), type, outcome, accountId, occurredAt, traceId: traceIdOf(context), ...(reason ? { reason } : {}) }]);
   }
 }
 

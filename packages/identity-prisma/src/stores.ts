@@ -65,9 +65,10 @@ export function createStores(tx: Tx): Transaction {
   return {
     // Cut to milliseconds like every Date, so that a stored time is never later than the clock it came from.
     async now() {
-      const rows = await tx.$queryRaw<{ now: Date }[]>`SELECT date_trunc('milliseconds', clock_timestamp()) AS now`;
-      if (!rows[0]) throw new Error("no time");
-      return rows[0].now;
+      const [row] = await tx.$queryRaw<{ now: Date; read_only: string }[]>`SELECT date_trunc('milliseconds', clock_timestamp()) AS now, current_setting('transaction_read_only') AS read_only`;
+      if (!row) throw new Error("no time");
+      if (row.read_only !== "off") throw new IdentityUnavailableError("DATABASE_UNAVAILABLE");
+      return row.now;
     },
 
     accounts: {
@@ -278,10 +279,14 @@ export function createStores(tx: Tx): Transaction {
     },
 
     events: {
-      async append(event) {
-        await tx.security_events.createMany({ data: {
-          event_id: event.eventId, event_type: event.type, outcome: event.outcome, occurred_at: event.occurredAt,
-          subject_account_id: event.accountId, session_id: event.sessionId ?? null, trace_id: event.traceId, metadata: event.reason === undefined ? {} : { reason: event.reason } } });
+      async append(events) {
+        // As arrays, because a statement holds no more than 65,535 parameters.
+        const of = <T>(read: (event: (typeof events)[number]) => T) => events.map(read);
+        await tx.$executeRaw`
+          INSERT INTO identity.security_events (event_id, event_type, outcome, occurred_at, subject_account_id, session_id, trace_id, metadata)
+          SELECT id::uuid, type, outcome, at, account::uuid, session::uuid, trace, CASE WHEN reason IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('reason', reason) END
+            FROM unnest(${of((e) => e.eventId)}::text[], ${of((e) => e.type)}::text[], ${of((e) => e.outcome)}::text[], ${of((e) => e.occurredAt)}::timestamptz[], ${of((e) => e.accountId)}::text[],
+              ${of((e) => e.sessionId ?? null)}::text[], ${of((e) => e.traceId)}::text[], ${of((e) => e.reason ?? null)}::text[]) AS e (id, type, outcome, at, account, session, trace, reason)`;
       },
     },
   };

@@ -170,7 +170,7 @@ describe("the answer to COMMIT is lost", () => {
       await expect(unitOfWork.run(async (tx) => {
         runs++;
         const now = await tx.now();
-        await tx.events.append({ eventId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a11", type: "ACCOUNT_REGISTERED", outcome: "SUCCESS", accountId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a12", occurredAt: now, traceId: null });
+        await tx.events.append([{ eventId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a11", type: "ACCOUNT_REGISTERED", outcome: "SUCCESS", accountId: "6b1f2f0e-3f0a-4a53-8f4c-0c8d1b6c2a12", occurredAt: now, traceId: null }]);
         arm();
       })).rejects.toMatchObject(reason("OUTCOME_UNKNOWN"));
       expect(runs).toBe(1);

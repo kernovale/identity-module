@@ -467,8 +467,11 @@ describe("what needs a grant of M4", () => {
     expect(await internal.revokeOther(principal, mine.sessionId, context)).toBe(false);
   });
   it("offers one function for every change that must sign the user out", async () => {
-    await signIn();
+    for (let i = 0; i < 3; i++) await signIn();
+    const before = world.appends;
     await world.ports.unitOfWork.run(async (tx) => { await endEverySession(world.ports, tx, world.only().accountId, "SECURITY_CHANGE", world.now, context); });
-    expect([world.only().securityVersion, row().reason, events()]).toEqual([2, "SECURITY_CHANGE", ["SESSION_REVOKED SUCCESS SECURITY_CHANGE"]]);
+    expect([world.only().securityVersion, row().reason, events()]).toEqual([2, "SECURITY_CHANGE", Array.from({ length: 3 }, () => "SESSION_REVOKED SUCCESS SECURITY_CHANGE")]);
+    // However many there are, or the change takes too long and fails.
+    expect(world.appends - before).toBe(1);
   });
 });
