@@ -1,5 +1,5 @@
 # M2 Report: Registration and Activation
-**Status: PASS, provided that CI passes on the last commit of [PR 5](https://github.com/kernovale/identity-module/pull/5).** Merging needs the maintainer.
+**Status: PASS. Merge readiness: READY**, as long as CI passes on the last commit of [PR 5](https://github.com/kernovale/identity-module/pull/5). See [section 12](#12-merge-readiness). The merge is the maintainer's decision.
 
 The first version of this report was BLOCKED by two decisions and by CI. The maintainer decided both on 2027-01-02, see [A9](M2-CHECKPOINT-A.md#a9-decisions-after-the-first-m2-report).
 
@@ -58,13 +58,13 @@ Specifications are in [`specs/`](../../specs/README.md), acceptance criteria in 
 One [migration](../../packages/identity-prisma/prisma/migrations/20270101000000_registration/migration.sql) creates 12 tables and the gate, without triggers or routines. Tested: an empty database, a repeated and a simultaneous run, a changed file, a failed run, wrong rights, and that product tables stay untouched. There is no earlier version to upgrade from.
 
 ## 6. Tests
-On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for commit `7f93d2c`:
+On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for commit `de37b47`, the last one that changes code:
 
 | Command | Result |
 |---|---|
 | `pnpm typecheck`, `pnpm lint` | Pass |
 | `pnpm test` | 641 passed |
-| `pnpm test:database` | 315 passed |
+| `pnpm test:database` | 322 passed |
 | `pnpm test:packed` | 2 passed |
 | `verify-clean.sh` (clean checkout, SP-001) | 48 passed |
 | `pnpm audit` | No known vulnerabilities |
@@ -101,7 +101,14 @@ On macOS (Apple M4), Node.js 24.24.0, PostgreSQL 18.7, for commit `7f93d2c`:
 - **Not measured:** a network, load, another machine.
 
 ## 7. CI and tested revision
-The [first run](https://github.com/kernovale/identity-module/actions/runs/53174111280) was on `e148933`: `quality`, `compatibility` and `spikes` passed, `database` failed. The tests used more than the 100 connections that PostgreSQL allows by default; the local database allowed 400. The tests now close their pools and used at most 65 in samples every 0.3 seconds. That fix changed no product code. Later runs are in [PR 5](https://github.com/kernovale/identity-module/pull/5).
+The [first run](https://github.com/kernovale/identity-module/actions/runs/53174111280) was on `e148933`: `quality`, `compatibility` and `spikes` passed, `database` failed. The tests used more than the 100 connections that PostgreSQL allows by default; the local database allowed 400. The tests now close their pools and used at most 65 in samples every 0.3 seconds. That fix changed no product code.
+
+| Commit | Run | Result |
+|---|---|---|
+| `b61c132` | [53178376151](https://github.com/kernovale/identity-module/actions/runs/53178376151) | All four jobs passed |
+| `de37b47`, last code | [53239863104](https://github.com/kernovale/identity-module/actions/runs/53239863104) | All four jobs passed |
+
+After `de37b47` only documents changed. The run for the last commit is in [PR 5](https://github.com/kernovale/identity-module/pull/5).
 
 The `database` job now also runs the packed Host; no existing check was removed. Local results are for the commit named in [section 6](#6-tests). The timing was measured at `8975ccd` (before) and `0eebe1e` (with the minimum time).
 
@@ -119,17 +126,33 @@ Separate Claude sub-agents, review-only. Details are in the [plan](M2-PLAN.md) a
 
 The final review found that API and worker accepted an unencrypted connection to a remote database without a warning. Now `sslmode` is required there, by the same rule as for `identity-migrate`. The three P3 were a missing test for start errors, no mention of `defaultRole` for Hosts, and a rare chance failure of the leak search.
 
-The same reviewer checked these fixes and closed all four. Three more P3 came up: `NODE_TLS_REJECT_UNAUTHORIZED=0` switched off the certificate check for PostgreSQL, a malformed URL could avoid the new rule, and this report named an old commit. They are corrected in `27bff4f` and in this file. A third round checked them together with the minimum answer time, at `0eebe1e`: no P0 to P2 and four P3, about the hash queue (see [Timing](#timing)), outdated lines in this report and in the plan, and an unclear error for some local TLS settings. They are corrected. **No reviewer has seen these last corrections**; a test covers the one in code.
+The same reviewer checked these fixes and closed all four. Three more P3 came up: `NODE_TLS_REJECT_UNAUTHORIZED=0` switched off the certificate check for PostgreSQL, a malformed URL could avoid the new rule, and this report named an old commit. They are corrected in `27bff4f` and in this file. A third round checked them together with the minimum answer time, at `0eebe1e`: no P0 to P2 and four P3, about the hash queue (see [Timing](#timing)), outdated lines in this report and in the plan, and an unclear error for some local TLS settings. They are corrected in `7f93d2c` and `b61c132`.
+
+### Final review of the last corrections
+A new reviewer without any part in M2 checked `0eebe1e` to `b61c132`, and then the fixes. **Last independently reviewed commit: `de37b4732175f36a087f425e3733072a716fdf4f`.** It contains all code of M2. No P0 or P1.
+
+| Finding | Severity | State |
+|---|---|---|
+| A local database URL with `sslrootcert` and no `sslmode` used clear text. `7f93d2c` caused it | P2 | Fixed: refused. Closed by the reviewer |
+| The rule for the minimum answer time was too low for two parallel hashes | P2 | Corrected, closed |
+| The missing code key in `OTP` mode can also reveal active accounts, and Hosts were not told | P2 | Documented and assigned, closed. The risk itself stays, see [section 9](#9-remaining-risks) |
+| `sslmode` got lost after `?` or a fragment; unclear error, no clear text | P3 | Fixed, closed |
+| `PGSSLNEGOTIATION=direct` broke a local database | P3 | Fixed, closed |
+| Risks had no milestone or gate | P3 | Assigned, closed |
+| Two outdated rows in the threat model | P3 | Corrected, closed |
+| The `fingerprint` does not show a different key state, and the advice after a leak had no starting point | P3 | Corrected in the README after the review, documentation only |
+
+The reviewer compared 415,800 generated database URLs: every accepted one means the same to the driver as before. 10 of 10 deliberate faults were noticed.
 
 Implementer and reviewers share a model family, so they can share blind spots.
 
 ## 9. Remaining risks
-The severities are the implementer's proposal. Release gate R3 requires that the maintainer reviews every low and medium risk; nothing here is accepted beyond what the table names.
+The severities and assignments are the implementer's proposal. Release gate R3 requires that the maintainer reviews every low and medium risk; nothing here is accepted beyond what the table names.
 
 | Risk | Severity | Handling now | Assigned to |
 |---|---|---|---|
 | **Answer times reveal accounts when the work takes longer than the minimum time.** One client can cause that for registrations, with nine requests, see [Timing](#timing) | Medium on slow servers | `limits.minimumAnswerMs`, rule for its value in the [README](../../packages/identity-nestjs/README.md) | M3: login shares the hash queue, decide together. M7: load test. Gates R3, R5 |
-| **In `OTP` mode, a missing code key reveals accounts:** 503 instead of 400. Pending addresses until the codes expire; active ones too while instances have different keys. Such requests use up no attempts, only the limit per IP. The owner cannot confirm meanwhile | Medium, `OTP` mode only | `LINK` is the default. Start refuses `OTP` without a key. Rotation order and warning in the [README](../../packages/identity-node/README.md), `KEY_UNAVAILABLE` events, `fingerprint` | M7: key operations and incident runbook. Gates R3, R5: decide before `OTP` is used in production |
+| **In `OTP` mode, a missing code key reveals accounts:** 503 instead of 400. Pending addresses until the codes expire; active ones too while instances have different keys. Such requests use up no attempts, only the limit per IP. The owner cannot confirm meanwhile | Medium, `OTP` mode only | `LINK` is the default. Start refuses `OTP` without a key. Rotation order and warning in the [README](../../packages/identity-node/README.md), `KEY_UNAVAILABLE` events. `fingerprint` shows missing and different keys, not different states | M7: key operations and incident runbook. Gates R3, R5: decide before `OTP` is used in production |
 | Email codes can be guessed or blocked by a stranger | Medium, `OTP` mode only | Limits; accepted with A6 | Gate R3 |
 | A mail can arrive twice, or up to 10 times when a provider always answers too late | Low | Accepted with SP-008. Only the newest proof works | M7: outbox under load. Gate R5 |
 | A stranger can trigger up to five mails an hour to an address | Low | Accepted limit (A7) | Gate R3 |
@@ -151,3 +174,17 @@ The severities are the implementer's proposal. Release gate R3 requires that the
 - **Did not work:** CI ran only at the end, because nothing was pushed. It then found at once that the tests depended on a local database setting.
 - **Did not work:** timing was measured last, although it can change the design.
 - **Next:** push early in M3, and measure login timing together with its first implementation.
+
+## 12. Merge readiness
+**READY**, as long as CI passes on the last commit.
+
+| Condition | State |
+|---|---|
+| 15 gates | Closed. Since `0eebe1e` only `identity-prisma` changed in code, and its tests pass |
+| SP-008 | Acceptance still valid: the worker has not changed since its review at `85b39a0`, and its tests pass |
+| Exit criteria of the [roadmap](../ROADMAP.md) | Met, see [section 2](#2-acceptance-and-gates) |
+| Blocking review findings | None open |
+| Merge into `main` | No conflicts |
+| Known risks | [Section 9](#9-remaining-risks). Two Medium ones about account enumeration stay open and need the maintainer's review at gate R3 |
+
+READY is about merging M2 into `main`. It is no release and no approval for production.
