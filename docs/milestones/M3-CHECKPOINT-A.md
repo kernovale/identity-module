@@ -238,7 +238,9 @@ erDiagram
 ```mermaid
 flowchart TD
   T[Refresh token] --> L{Look up digest, no lock}
-  L -->|Used, session still live| R
+  L -->|Used, session still live| F{Over 10 failed reuse<br/>commits this minute?}
+  F -->|Yes| Y
+  F -->|No| R
   L -->|Unknown, or session ended| A{Limit per IP}
   L -->|Current| B{Limits per IP and session}
   A -->|Exceeded| Y[429]
@@ -253,7 +255,7 @@ flowchart TD
 ```
 
 - **C5:** a used token of a live session passes no limit, so nobody can hide a reuse by exhausting one. The first one committed ends the session. Used tokens sent at the same moment wait for the account lock once, then find the session ended.
-- **If that reuse cannot be committed** (next point but one), the session stays alive and the request could be repeated without end. Only such failed attempts are therefore counted, 10 per minute and session; then 429. This hides nothing, because the failure was already reported. It can delay the detection by up to a minute after the key is back.
+- **If that reuse cannot be committed** (next point but one), the session stays alive and the request could be repeated without end. Only such failed attempts are therefore counted, 10 per minute and session; then 429, before the account lock is taken. Logout shares this count and then answers 503 without the lock. This hides nothing, because the failure was already reported. It can delay the detection by up to a minute after the key is back.
 - Tokens of an ended session take no account lock, so an old token cannot be used to block an account.
 - Reuse, event and notice commit together, as SES-003 requires. If the notice cannot be encrypted, nothing commits, the answer is 503, and the next use of the old token is detected again. **Until then the thief's session stays alive.** SES-003 and SEC-005 require one commit for all three, so changing this needs a decision. The start already refuses without that key.
 - The notice does not use the email limit of the address. Otherwise a stranger could use it up and suppress the warning. There is at most one per session.
@@ -334,7 +336,7 @@ A browser cookie is cleared with every 204. Each session ends in its own transac
 Logout has no rate limit. For a live session, a refusal would leave it alive. For an unknown token a limit would save nothing: counting costs a write, the lookup is one read by index.
 
 **Login over an existing session.** After a completed login in a browser, the module ends the session whose cookie came with the request, reason `REPLACED`, as ASVS V7.2.4 asks. Otherwise it would stay alive where nobody can reach it. Native clients log out first.
-- It runs after the login committed, in its own transaction, because the other session can belong to another account. If it fails, that session ends by its idle timeout.
+- It runs after the login committed, in its own transaction, because the other session can belong to another account. If it fails, `observe` raises an alert. The old session then ends by its idle timeout, or, if a thief keeps it active, at its absolute deadline at the latest.
 - In `WEB_BFF`, `BffSessions` supplies the old session, and it ends only after the Host stored the new one.
 - If the cookie holds a **used** token of a live session, SES-003 applies: reason `REFRESH_REUSE`, event and notice. The login still succeeds. This also happens after a lost refresh answer (C4), so that user gets a warning without a theft. The server cannot tell the two apart, and staying silent would hide a real theft.
 
@@ -421,6 +423,7 @@ sessions.recordActivity(principal): Promise<boolean>
 |---|---|---|
 | Login per IP | 30 per minute, 1 to 30 | SEC-001 |
 | Refresh per session, current token only | 10 per minute, 1 to 10 | SEC-001, C5 |
+| Reuse that could not be committed, per session | 10 per minute, fixed | **New**, see [A4](#a4-sessions-and-refresh-tokens) |
 | Refresh per IP | 300 per minute, 30 to 600 | **New**, because unknown tokens have no session to count. Not for a used token of a live session |
 
 Order for login: input, CSRF, limit per IP, then the paced part: read, hash, decide. No lock is held while hashing. Login and registration share the one bounded queue.
@@ -493,7 +496,7 @@ SEC-005 says "never by dropping them silently". The recommendation accepts the l
 | Login shows whether an address exists | Same answer, one hash, fixed time for database work (A2, A8) | Overloaded database; to be measured |
 | Stranger locks an owner out | Familiar devices (A1) | Owners without one |
 | Stolen refresh token | Rotation, reuse ends the session, limit cannot hide it (A4) | Use until the next refresh of the victim |
-| Reuse detected, but the notice cannot be encrypted | 503 and an alert; detected again at the next use (A4) | The thief's session until then |
+| Reuse detected, but the notice cannot be encrypted | 503 and an alert; detected again at the next use, up to a minute after the key is back (A4) | The thief's session until then. If the victim signed in again meanwhile, their old token is gone, so at worst until the absolute deadline (A6) |
 | Token accepted without the database | No such path; 503 (A6) | None known |
 | Missing MFA mistaken for success | No session, start refuses the modes (A2) | `DISABLED` does not meet ASVS V6.3.3 |
 | CSRF or wrong CORS | Own `Origin` check, header, `SameSite` (A7) | Scripts injected into the page of the product |
@@ -509,6 +512,6 @@ These change or interpret an approved rule, so they deserve a separate look:
 3. **C5:** reuse detection comes before the refresh limits of SEC-001.
 4. **C6:** an administrator without MFA gets the generic failure, not the 503 of SEC-006.
 5. **A3, rule 2:** after a lock, five new failures are needed.
-6. **A4:** a reuse that cannot be announced is not committed, as SES-003 requires, and the session stays alive until the next use.
+6. **A4:** a reuse that cannot be announced is not committed, as SES-003 requires, and the session stays alive until the next use, at worst until its absolute deadline.
 7. **A8:** fixed time for database work, also at registration.
 8. **A9:** a crash can lose refusal counts that were not written yet.
